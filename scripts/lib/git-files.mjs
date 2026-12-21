@@ -47,6 +47,8 @@ export function readTree(pathspecs, keep = () => true) {
 const git = (/** @type {string[]} */ ...args) =>
   execFileSync("git", args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
 
+let selectedBaseline = null;
+
 // <remote>/<branch> or refs/remotes/<remote>/<branch>: every segment starts with a letter, digit or underscore, so
 // there is no empty segment, no leading "-" or ".", and no ":", "~", "^", "@{" or whitespace anywhere.
 const REMOTE_REF = /^(?:refs\/remotes\/)?([A-Za-z0-9_][A-Za-z0-9._-]*)\/([A-Za-z0-9_][A-Za-z0-9._-]*(?:\/[A-Za-z0-9_][A-Za-z0-9._-]*)*)$/;
@@ -73,30 +75,115 @@ export const remoteTrackingRef = (/** @type {string} */ baseRef) =>
   baseRef.startsWith("refs/remotes/") ? baseRef : `refs/remotes/${baseRef}`;
 
 /**
- * A JSON file as it was at the merge base with the remote-tracking `baseRef`; null when it did not exist
- * there yet (bootstrap). Fails closed (exit 2) when the ref is not a remote-tracking ref that resolves, or
- * when the merge base or the file cannot be read.
+ * Select the committed baseline for one read. A missing ref permits first-run mode only in a complete,
+ * remote-free repository with no remote-tracking refs and a committed HEAD. Existing refs always require
+ * a usable merge base; their failures never fall through to first-run mode.
+ * @param {string} path repo-relative path of the file being compared
+ * @param {string} full normalized remote-tracking ref
+ * @param {string} baseRef configured ref, for diagnostics
+ * @returns {{full: string, mode: "merge-base" | "first-run", sha: string}}
+ */
+function selectBaseline(path, full, baseRef) {
+  let refExists = true;
+  try {
+    git("show-ref", "--verify", "--quiet", full);
+  } catch (err) {
+    if (err.status !== 1) {
+      return cannotRun(
+        `cannot verify remote-tracking ref ${full} while checking ${path}: ${err.message.split("\n")[0]}`,
+      );
+    }
+    refExists = false;
+  }
+
+  if (refExists) {
+    let sha = "";
+    try {
+      sha = git("merge-base", "HEAD", full).trim();
+    } catch (err) {
+      return cannotRun(
+        `cannot find the merge base to check ${path} against ${full}: no usable merge base; fetch ${baseRef} and confirm the checkout has complete history (CI needs fetch-depth: 0): ${err.message.split("\n")[0]}`,
+      );
+    }
+    if (!sha) {
+      return cannotRun(
+        `cannot find the merge base to check ${path} against ${full}: no usable merge base; fetch ${baseRef} and confirm the checkout has complete history (CI needs fetch-depth: 0)`,
+      );
+    }
+    return { full, mode: "merge-base", sha };
+  }
+
+  let remotes = "";
+  let trackingRefs = "";
+  let shallow = "";
+  try {
+    remotes = git("remote").trim();
+    trackingRefs = git("for-each-ref", "--count=1", "--format=%(refname)", "refs/remotes/").trim();
+    shallow = git("rev-parse", "--is-shallow-repository").trim();
+  } catch (err) {
+    return cannotRun(
+      `cannot establish first-run mode while checking ${path} against missing ${full}: could not verify repository state (${err.message.split("\n")[0]})`,
+    );
+  }
+  if (remotes || trackingRefs || shallow !== "false") {
+    return cannotRun(
+      `cannot find the merge base to check ${path} against: ${full} is missing; first-run mode requires no configured remotes, no remote-tracking refs, and complete history; fetch ${baseRef} (CI needs fetch-depth: 0)`,
+    );
+  }
+
+  let sha = "";
+  try {
+    sha = git("rev-parse", "--verify", "HEAD^{commit}").trim();
+  } catch (err) {
+    return cannotRun(
+      `cannot establish first-run baseline for ${path}: HEAD must name a committed, readable commit (${err.message.split("\n")[0]})`,
+    );
+  }
+  if (!sha) return cannotRun(`cannot establish first-run baseline for ${path}: HEAD did not resolve to a commit`);
+  return { full, mode: "first-run", sha };
+}
+
+/**
+ * Read a JSON file from the invocation's immutable committed baseline; null when the file did not exist
+ * there yet (bootstrap). Every call reselects the normalized ref, mode and full commit SHA, then requires
+ * them to match the first read for this working directory. A first-run selection is allowed only in a
+ * complete repository with no configured remotes or remote-tracking refs. Each production gate runs in
+ * its own process; the working-directory key also keeps direct reader tests isolated when they change cwd.
  * @param {string} path repo-relative path of the file
- * @param {string} [baseRef] the remote-tracking ref the merge base is taken against (default origin/main)
+ * @param {string} [baseRef] configured remote-tracking ref (default origin/main)
  * @returns {any}
  */
 export function readJsonAtMergeBase(path, baseRef = "origin/main") {
   const problem = baseRefProblem(baseRef);
-  if (problem) cannotRun(problem);
+  if (problem) return cannotRun(problem);
   const full = remoteTrackingRef(baseRef);
-  let base = "";
-  try {
-    git("rev-parse", "--verify", "--quiet", full);
-    base = git("merge-base", "HEAD", full).trim();
-  } catch {
-    cannotRun(
-      `cannot find the merge base to check ${path} against: ${full} is not a remote-tracking ref in this checkout; fetch ${baseRef} (CI needs fetch-depth: 0)`,
+  const current = selectBaseline(path, full, baseRef);
+  const cwd = process.cwd();
+
+  if (selectedBaseline?.cwd === cwd) {
+    const original = selectedBaseline.selection;
+    if (current.full !== original.full || current.mode !== original.mode || current.sha !== original.sha) {
+      return cannotRun(
+        `baseline changed while checking ${path}: originally ref ${original.full}, mode ${original.mode}, commit ${original.sha}; now ref ${current.full}, mode ${current.mode}, commit ${current.sha}; rerun the gate after Git activity finishes`,
+      );
+    }
+  } else {
+    selectedBaseline = { cwd, selection: current };
+  }
+
+  const baseline = selectedBaseline.selection;
+  if (baseline.mode === "first-run") {
+    console.error(
+      `first-run baseline: ${baseline.full} is missing while checking ${path}; comparing with committed HEAD ${baseline.sha}`,
     );
   }
+
   try {
-    if (!git("ls-tree", base, "--", path).trim()) return null;
-    return JSON.parse(git("show", `${base}:${path}`));
+    if (!git("ls-tree", baseline.sha, "--", path).trim()) return null;
+    return JSON.parse(git("show", `${baseline.sha}:${path}`));
   } catch (err) {
-    return cannotRun(`cannot read ${path} at merge base ${base}: ${err.message.split("\n")[0]}`);
+    return cannotRun(
+      `cannot read ${path} at ${baseline.mode} baseline ${baseline.sha}: ${err.message.split("\n")[0]}`,
+    );
   }
 }
