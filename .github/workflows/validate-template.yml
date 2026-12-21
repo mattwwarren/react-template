@@ -20,6 +20,7 @@ on:
       - 'scripts/templatize.sh'
       - 'src/**'
       - 'package.json'
+      - 'vitest.config.ts'
       - 'Dockerfile'
   pull_request:
     branches: [main]
@@ -65,7 +66,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '26'
 
       - name: Install Python for Copier
         uses: actions/setup-python@v5
@@ -86,6 +87,9 @@ jobs:
             --defaults --trust \
             --data project_name="Test Project" \
             ${{ matrix.data_args }}
+
+      - name: Assert generated Vitest config matches source
+        run: cmp vitest.config.ts /tmp/test-project/vitest.config.ts
 
       # .env.example is checked alongside .env.development: _tasks.py copies it to
       # .env.development.local, which Vite loads with higher precedence.
