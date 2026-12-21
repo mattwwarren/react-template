@@ -42,6 +42,7 @@ run 'biome: lint + format (warnings are errors)' npx biome check --error-on-warn
 # A clean clone or CI has no backend spec, so generate from the checked-in stub, but only when absent:
 # a developer's real generated types are never overwritten.
 run 'generate API types from the stub when absent' bash -c 'if [ ! -f src/api/generated/types.ts ]; then mkdir -p src/api/generated && npx openapi-typescript tests/fixtures/openapi-stub.json -o src/api/generated/types.ts; fi'
+run 'smoke: cold dev startup' npx playwright test --config playwright.smoke.config.ts
 run 'build: tsc -b is the real type gate' npm run build
 run 'unit tests' npx vitest run
 run 'e2e: playwright' npm run test:e2e

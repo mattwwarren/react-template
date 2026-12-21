@@ -17,9 +17,12 @@ on:
     paths:
       - 'copier.yaml'
       - '_tasks.py'
+      - 'tests/test_tasks.py'
       - 'scripts/templatize.sh'
+      - 'index.html'
       - 'src/**'
       - 'package.json'
+      - 'vitest.config.ts'
       - 'Dockerfile'
   pull_request:
     branches: [main]
@@ -65,12 +68,20 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '26'
 
       - name: Install Python for Copier
         uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+
+      - name: Install uv for Python task tests
+        if: matrix.name == 'default'
+        run: pipx install uv
+
+      - name: Run _tasks.py unit tests
+        if: matrix.name == 'default'
+        run: uvx --with pytest pytest tests/test_tasks.py -v --tb=short
 
       - name: Run templatize script
         run: |
@@ -86,6 +97,14 @@ jobs:
             --defaults --trust \
             --data project_name="Test Project" \
             ${{ matrix.data_args }}
+
+      - name: Assert generated HTML title
+        run: |
+          grep -qF '<title>Test Project</title>' /tmp/test-project/index.html \
+            || { echo "Expected <title>Test Project</title> in /tmp/test-project/index.html"; exit 1; }
+
+      - name: Assert generated Vitest config matches source
+        run: cmp vitest.config.ts /tmp/test-project/vitest.config.ts
 
       # .env.example is checked alongside .env.development: _tasks.py copies it to
       # .env.development.local, which Vite loads with higher precedence.

@@ -2,7 +2,8 @@
 // harness.config.json is itself a ratchet: a PR that loosens it must fail every gate that compares ratchet
 // files with the merge base, whichever of them is run.
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
+import { join } from "node:path";
 import { test } from "node:test";
 import { commitAll, makeRepo, runScript, write } from "./fixture.mjs";
 
@@ -16,6 +17,38 @@ const merged = (base, change) => {
     out[key] = value !== null && typeof value === "object" && !Array.isArray(value) ? { ...base[key], ...value } : value;
   return out;
 };
+
+function runScriptWithMutation(dir, script, mutationArgs) {
+  const instrumented = `
+import childProcess from "node:child_process";
+import { syncBuiltinESMExports } from "node:module";
+import { pathToFileURL } from "node:url";
+
+const originalExecFileSync = childProcess.execFileSync;
+const scriptPath = process.argv[1];
+const gitArgs = JSON.parse(process.argv[2]);
+const fixtureDir = process.argv[3];
+let mutated = false;
+childProcess.execFileSync = (...args) => {
+  const result = originalExecFileSync(...args);
+  const [command, commandArgs = []] = args;
+  if (!mutated && command === "git" && commandArgs[0] === "show" && /^[0-9a-f]{40,64}:/.test(commandArgs[1] ?? "")) {
+    mutated = true;
+    originalExecFileSync("git", gitArgs, { cwd: fixtureDir, encoding: "utf8" });
+    console.error("TEST_MUTATION_RAN");
+  }
+  return result;
+};
+syncBuiltinESMExports();
+await import(pathToFileURL(scriptPath).href);
+`;
+  const r = spawnSync(
+    "node",
+    ["--input-type=module", "-e", instrumented, join(dir, "scripts", script), JSON.stringify(mutationArgs), dir],
+    { cwd: dir, encoding: "utf8" },
+  );
+  return { status: r.status, out: r.stdout, err: r.stderr };
+}
 
 /** A repo whose merge base holds the gate's config, plus one commit that changes the config as `change` says. */
 function pr(gate, change, extraFiles = {}) {
@@ -41,7 +74,80 @@ export function defineConfigRatchetCases(gate) {
 
   test(`${gate.name}: an unchanged config passes`, () => {
     const dir = pr(gate, {}, { "unrelated.txt": "x\n" });
-    assert.equal(runScript(dir, gate.script).status, 0);
+    const r = runScript(dir, gate.script);
+    assert.equal(r.status, 0, r.err);
+    assert.doesNotMatch(r.err, /first-run/);
+  });
+
+  test(`${gate.name}: a remote-free first run compares config with committed HEAD`, () => {
+    const dir = makeRepo(gate.config, gate.files);
+    git(dir, "update-ref", "-d", "refs/remotes/origin/main");
+    const clean = runScript(dir, gate.script);
+    assert.equal(clean.status, 0, clean.err);
+    assert.match(clean.err, /first-run.*origin\/main.*HEAD.*[0-9a-f]{40}/i);
+
+    write(dir, CONFIG_FILE, JSON.stringify(merged(gate.config, { size: { limit: 500 } })));
+    const regression = runScript(dir, gate.script);
+    assert.equal(regression.status, 1, regression.err);
+    assert.match(regression.err, /"size\.limit" raised from 400 to 500/);
+  });
+
+  test(`${gate.name}: a changed merge-base SHA between reads stops the gate and a fresh invocation passes`, () => {
+    const dir = makeRepo(gate.config, gate.files);
+    const oldSha = git(dir, "rev-parse", "refs/remotes/origin/main").trim();
+    write(dir, "unrelated-baseline-move.txt", "x\n");
+    commitAll(dir, "advance HEAD without advancing the tracked base");
+    const newSha = git(dir, "rev-parse", "HEAD").trim();
+    const r = runScriptWithMutation(dir, gate.script, ["update-ref", "refs/remotes/origin/main", "HEAD"]);
+    assert.equal(r.status, 2, r.err);
+    assert.match(r.err, /TEST_MUTATION_RAN/);
+    assert.match(r.err, /baseline changed/);
+    assert.match(r.err, new RegExp(oldSha));
+    assert.match(r.err, new RegExp(newSha));
+    assert.match(r.err, /merge-base/);
+    assert.match(r.err, /rerun/i);
+    assert.equal(r.out, "");
+    assert.doesNotMatch(r.err, /first-run/);
+
+    const fresh = runScript(dir, gate.script);
+    assert.equal(fresh.status, 0, fresh.err);
+  });
+
+  test(`${gate.name}: a changed first-run SHA between reads stops the gate and a fresh invocation passes`, () => {
+    const dir = makeRepo(gate.config, gate.files);
+    git(dir, "update-ref", "-d", "refs/remotes/origin/main");
+    const oldSha = git(dir, "rev-parse", "HEAD").trim();
+    const r = runScriptWithMutation(dir, gate.script, ["commit", "--allow-empty", "-q", "-m", "move first-run baseline"]);
+    const newSha = git(dir, "rev-parse", "HEAD").trim();
+    assert.equal(r.status, 2, r.err);
+    assert.match(r.err, /TEST_MUTATION_RAN/);
+    assert.match(r.err, /baseline changed/);
+    assert.match(r.err, new RegExp(oldSha));
+    assert.match(r.err, new RegExp(newSha));
+    assert.match(r.err, /first-run/);
+    assert.match(r.err, /rerun/i);
+    assert.equal(r.out, "");
+
+    const fresh = runScript(dir, gate.script);
+    assert.equal(fresh.status, 0, fresh.err);
+  });
+
+  test(`${gate.name}: a mode change at the same SHA between reads stops the gate and a fresh invocation passes`, () => {
+    const dir = makeRepo(gate.config, gate.files);
+    git(dir, "update-ref", "-d", "refs/remotes/origin/main");
+    const sha = git(dir, "rev-parse", "HEAD").trim();
+    const r = runScriptWithMutation(dir, gate.script, ["update-ref", "refs/remotes/origin/main", "HEAD"]);
+    assert.equal(r.status, 2, r.err);
+    assert.match(r.err, /TEST_MUTATION_RAN/);
+    assert.match(r.err, /baseline changed/);
+    assert.match(r.err, new RegExp(sha));
+    assert.match(r.err, /first-run/);
+    assert.match(r.err, /merge-base/);
+    assert.match(r.err, /rerun/i);
+    assert.equal(r.out, "");
+
+    const fresh = runScript(dir, gate.script);
+    assert.equal(fresh.status, 0, fresh.err);
   });
 
   test(`${gate.name}: baseRef HEAD is a config error (exit 2), not a way to compare files with themselves`, () => {
