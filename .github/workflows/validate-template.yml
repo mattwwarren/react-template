@@ -18,6 +18,7 @@ on:
       - 'copier.yaml'
       - '_tasks.py'
       - 'scripts/templatize.sh'
+      - 'index.html'
       - 'src/**'
       - 'package.json'
       - 'vitest.config.ts'
@@ -87,6 +88,11 @@ jobs:
             --defaults --trust \
             --data project_name="Test Project" \
             ${{ matrix.data_args }}
+
+      - name: Assert generated HTML title
+        run: |
+          grep -qF '<title>Test Project</title>' /tmp/test-project/index.html \
+            || { echo "Expected <title>Test Project</title> in /tmp/test-project/index.html"; exit 1; }
 
       - name: Assert generated Vitest config matches source
         run: cmp vitest.config.ts /tmp/test-project/vitest.config.ts

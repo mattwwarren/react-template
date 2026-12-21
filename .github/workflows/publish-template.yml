@@ -88,9 +88,9 @@ jobs:
             exit 1
           fi
 
-          # Verify index.html has project_slug
-          if ! grep -q "{{ project_slug }}" ".templatized/index.html.jinja"; then
-            echo "ERROR: index.html.jinja missing project_slug variable"
+          # Verify index.html title uses project_name
+          if ! grep -qF '<title>{{ project_name }}</title>' ".templatized/index.html.jinja"; then
+            echo "ERROR: index.html.jinja missing project_name title variable"
             exit 1
           fi
 
