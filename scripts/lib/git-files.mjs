@@ -78,7 +78,7 @@ export const remoteTrackingRef = (/** @type {string} */ baseRef) =>
  * Select the committed baseline for one read. A missing ref permits first-run mode only in a complete,
  * remote-free repository with no remote-tracking refs and a committed HEAD. Existing refs always require
  * a usable merge base; their failures never fall through to first-run mode.
- * @param {string} path repo-relative path of the file being compared
+ * @param {string} path project-relative path of the file being compared
  * @param {string} full normalized remote-tracking ref
  * @param {string} baseRef configured ref, for diagnostics
  * @returns {{full: string, mode: "merge-base" | "first-run", sha: string}}
@@ -149,7 +149,7 @@ function selectBaseline(path, full, baseRef) {
  * them to match the first read for this working directory. A first-run selection is allowed only in a
  * complete repository with no configured remotes or remote-tracking refs. Each production gate runs in
  * its own process; the working-directory key also keeps direct reader tests isolated when they change cwd.
- * @param {string} path repo-relative path of the file
+ * @param {string} path project-relative path of the file
  * @param {string} [baseRef] configured remote-tracking ref (default origin/main)
  * @returns {any}
  */
@@ -180,7 +180,8 @@ export function readJsonAtMergeBase(path, baseRef = "origin/main") {
 
   try {
     if (!git("ls-tree", baseline.sha, "--", path).trim()) return null;
-    return JSON.parse(git("show", `${baseline.sha}:${path}`));
+    // A revision:path is repo-root-relative unless the path starts with ./.
+    return JSON.parse(git("show", `${baseline.sha}:./${path}`));
   } catch (err) {
     return cannotRun(
       `cannot read ${path} at ${baseline.mode} baseline ${baseline.sha}: ${err.message.split("\n")[0]}`,
