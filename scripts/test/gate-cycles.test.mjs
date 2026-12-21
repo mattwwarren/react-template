@@ -107,6 +107,25 @@ test("raising the ratchet above the merge base fails", () => {
   assert.match(r.err, /ratchet raised from 2 to 3/);
 });
 
+test("a nested project reads and enforces its cycle ratchet from the merge base", () => {
+  const dir = makeRepo(CONFIG, {
+    "scripts/import-cycles.json": "{}",
+    "src/a.ts": CYCLE["src/a.ts"],
+    "src/b.ts": "export const b = 1;",
+  }, "apps/web");
+  assert.equal(execFileSync("git", ["rev-parse", "--show-prefix"], { cwd: dir, encoding: "utf8" }).trim(), "apps/web/");
+
+  const clean = runScript(dir, "check-import-cycles.mjs");
+  assert.equal(clean.status, 0, clean.err);
+
+  write(dir, "src/b.ts", CYCLE["src/b.ts"]);
+  write(dir, "scripts/import-cycles.json", '{"cycle-1":2}');
+  commitAll(dir);
+  const raised = runScript(dir, "check-import-cycles.mjs");
+  assert.equal(raised.status, 1, raised.err);
+  assert.match(raised.err, /cycle-1: new ratchet entry/);
+});
+
 test("a shrunk cycle must be lowered in the ratchet", () => {
   const dir = makeRepo(CONFIG, { "scripts/import-cycles.json": '{"cycle-1":3}', ...CYCLE });
   const r = runScript(dir, "check-import-cycles.mjs");

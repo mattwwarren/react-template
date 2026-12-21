@@ -34,6 +34,21 @@ test("raising a ratchet above the merge base fails", () => {
   assert.match(r.err, /ratchet raised from 450 to 500/);
 });
 
+test("a nested project reads and enforces its size ratchet from the merge base", () => {
+  const dir = makeRepo({}, { "scripts/size-budget.json": '{"src/big.ts":450}', "src/big.ts": lines(450) }, "apps/web");
+  assert.equal(execFileSync("git", ["rev-parse", "--show-prefix"], { cwd: dir, encoding: "utf8" }).trim(), "apps/web/");
+
+  const clean = runScript(dir, "check-size-budget.mjs");
+  assert.equal(clean.status, 0, clean.err);
+
+  write(dir, "src/big.ts", lines(500));
+  write(dir, "scripts/size-budget.json", '{"src/big.ts":500}');
+  commitAll(dir);
+  const raised = runScript(dir, "check-size-budget.mjs");
+  assert.equal(raised.status, 1, raised.err);
+  assert.match(raised.err, /ratchet raised from 450 to 500/);
+});
+
 test("a missing ratchet file cannot run (exit 2, never a pass)", () => {
   const dir = makeRepo({}, { "src/a.ts": lines(3) });
   const r = runScript(dir, "check-size-budget.mjs");
