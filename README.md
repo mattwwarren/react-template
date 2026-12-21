@@ -20,9 +20,26 @@ npm install
 npm run dev:mock
 
 # Development with real API
-npm run generate:types  # Requires backend at localhost:8000
 npm run dev
 ```
+
+The repository includes a generated API type snapshot, so `npm run build` works without a running
+backend or a sibling checkout. `npm run check:types` verifies the snapshot against the bundled,
+backend-derived OpenAPI subset. `npm run generate:types` refreshes the snapshot from that specification.
+
+For a project using a local backend export, pass the same file to generation and verification:
+
+```bash
+OPENAPI_FILE=../specs/openapi.json npm run generate:types
+OPENAPI_FILE=../specs/openapi.json npm run check:types
+```
+
+A full backend export may generate additional schemas and API paths. Projects that adopt those generated
+types should select that same export consistently in development and CI. The template itself continues
+to ship and check the bundled subset. Updating that subset is a separate maintenance change: compare a
+newer backend export's wire shapes, review intended schema changes, update the fixture, regenerate the
+snapshot with the default command, and commit both reviewed files together. Routine generation and CI
+never refresh the fixture from a backend.
 
 ## Technology Stack
 
@@ -80,8 +97,10 @@ copier copy gh:mattwwarren/react-template --vcs-ref copier my-project \
 **npm install fails:**
 - Ensure you have Node.js 20+ installed
 
-**API types not generated:**
-- Run `npm run generate:types` after starting your backend at the configured `api_url`
+**API type check reports a stale snapshot:**
+- Review the selected specification and intended contract change, then run `npm run generate:types`.
+  When updating the bundled subset, commit the reviewed fixture and snapshot changes together.
+- For an integrated project using a local backend export, set `OPENAPI_FILE` to that export for both `npm run generate:types` and `npm run check:types`.
 
 ---
 

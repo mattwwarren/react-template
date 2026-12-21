@@ -18,10 +18,15 @@ on:
       - 'copier.yaml'
       - '_tasks.py'
       - 'tests/test_tasks.py'
+      - 'tests/fixtures/openapi-stub.json'
+      - 'scripts/test/generate-types.test.mjs'
+      - 'scripts/generate-types.sh'
+      - 'scripts/ci-local.sh'
       - 'scripts/templatize.sh'
       - 'index.html'
       - 'src/**'
       - 'package.json'
+      - 'package-lock.json'
       - 'vitest.config.ts'
       - 'Dockerfile'
   pull_request:
@@ -191,8 +196,11 @@ jobs:
       - name: Type check (tsc)
         run: cd /tmp/test-project && npm run typecheck
 
-      # Build step skipped: requires generated API types from backend OpenAPI spec
-      # Users run `npm run generate:types` after setting up backend integration
+      - name: Check API type snapshot
+        run: cd /tmp/test-project && npm run check:types
+
+      - name: Build production bundle
+        run: cd /tmp/test-project && npm run build
 
       - name: Summary
         if: always()
