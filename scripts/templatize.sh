@@ -68,6 +68,7 @@ EXCLUDE_PATTERNS=(
     ".github/workflows/publish-template.yml"
     ".github/workflows/validate-template.yml"
     "scripts/templatize.sh"
+    "tests/test_tasks.py"
 )
 
 # Build rsync exclude arguments
