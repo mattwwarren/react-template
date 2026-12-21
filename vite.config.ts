@@ -2,6 +2,16 @@ import path from 'node:path'
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
 
+// These SDKs are installed only for the selected auth provider, so skip packages
+// that may be absent during Vite's dev dependency scan and keep them external in builds.
+const optionalAuthSdks = [
+  '@ory/client-fetch',
+  '@auth0/auth0-react',
+  'keycloak-js',
+  'aws-amplify',
+  'aws-amplify/auth',
+]
+
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [react()],
@@ -9,6 +19,9 @@ export default defineConfig({
     alias: {
       '@': path.resolve(__dirname, './src'),
     },
+  },
+  optimizeDeps: {
+    exclude: optionalAuthSdks,
   },
   server: {
     port: 5173,
@@ -24,15 +37,7 @@ export default defineConfig({
   build: {
     sourcemap: false,
     rollupOptions: {
-      // Mark optional auth SDKs as external - they are installed conditionally
-      // based on the selected auth provider during project generation
-      external: [
-        '@ory/client-fetch',
-        '@auth0/auth0-react',
-        'keycloak-js',
-        'aws-amplify',
-        'aws-amplify/auth',
-      ],
+      external: optionalAuthSdks,
       output: {
         manualChunks: {
           vendor: ['react', 'react-dom', 'react-router-dom'],
