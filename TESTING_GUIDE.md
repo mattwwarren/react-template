@@ -362,6 +362,11 @@ TEMPLATE_REQUIRE_NPM_INSTALL=1 \
   bash scripts/test/copier-update.sh .templatized /tmp/update-project
 ```
 
+The default job runs the full gate and the image test on both the fresh copy
+(`/tmp/test-project`) and the updated project (`/tmp/update-project`). To
+reproduce the gate on the updated project, run the Docker command above with
+`cd /tmp/update-project` as its first line.
+
 After the full gate, the workflow builds the `prod` image
 from the generated directory. It publishes port 8080 on an ephemeral loopback
 port, waits up to 120 seconds for Docker health, checks the health probe URL and
