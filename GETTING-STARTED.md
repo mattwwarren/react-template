@@ -12,10 +12,14 @@ pip install copier
 # or
 uv tool install copier
 
-# Node.js 18+ and npm
+# Node.js 26 and npm
 # Via nvm (recommended):
-nvm install 18
-nvm use 18
+nvm install 26
+nvm use 26
+
+# Configure Git identity if it is not already set
+git config --global user.name "Your Name"
+git config --global user.email "you@example.com"
 
 # Optional: DevSpace for Kubernetes development
 curl -s https://raw.githubusercontent.com/loft-sh/devspace/main/install.sh | bash
@@ -27,16 +31,20 @@ curl -s https://raw.githubusercontent.com/loft-sh/devspace/main/install.sh | bas
 
 ```bash
 # From GitHub (recommended)
-copier copy gh:mattwwarren/react-template --vcs-ref copier my-new-app
+copier copy gh:mattwwarren/react-template --vcs-ref copier --trust my-new-app \
+  --data project_name="My New App"
 
 # Or with explicit options
-copier copy gh:mattwwarren/react-template --vcs-ref copier my-new-app \
+copier copy gh:mattwwarren/react-template --vcs-ref copier --trust my-new-app \
   --data project_name="My Dashboard" \
   --data port=5174 \
   --data api_url="http://localhost:8001" \
   --data auth_enabled=true \
   --data auth_provider=ory
 ```
+
+`--trust` allows the selected template revision's post-copy setup code to run.
+Use it only with a template revision you have reviewed and trust.
 
 ### Configuration Options
 
@@ -58,10 +66,14 @@ After Copier generates your project:
 ```bash
 cd my-new-app
 
-# 1. Install dependencies
+# Install dependencies and Playwright browsers
 npm install
+npx playwright install --with-deps
 
-# 2. Start development server
+# Run the generated project's full merge gate
+CI=1 scripts/ci-local.sh
+
+# Start development server
 npm run dev        # Connect to real API
 # or
 npm run dev:mock   # Use MSW mocks (no backend needed)

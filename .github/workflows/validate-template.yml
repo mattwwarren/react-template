@@ -4,7 +4,8 @@
 # all supported configuration combinations (auth providers, features).
 #
 # Runs on:
-# - Push to main (when template-related files change)
+# - Reusable validation before template publication
+# - Manual runs
 # - Pull requests to main
 
 name: Validate Template
@@ -12,29 +13,12 @@ name: Validate Template
 on:
   workflow_call:  # Allow reuse from publish-template.yml
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - 'copier.yaml'
-      - '_tasks.py'
-      - 'tests/test_tasks.py'
-      - 'tests/fixtures/openapi-stub.json'
-      - 'scripts/test/generate-types.test.mjs'
-      - 'scripts/generate-types.sh'
-      - 'scripts/ci-local.sh'
-      - 'scripts/templatize.sh'
-      - 'index.html'
-      - 'src/**'
-      - 'package.json'
-      - 'package-lock.json'
-      - 'vitest.config.ts'
-      - 'docker/**'
   pull_request:
     branches: [main]
 
 jobs:
   validate:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
@@ -96,8 +80,38 @@ jobs:
       - name: Install Copier
         run: pipx install copier
 
-      - name: Generate project (${{ matrix.name }})
+      - name: Prepare local copier Git ref
+        if: matrix.name == 'default'
+        env:
+          GIT_AUTHOR_NAME: github-actions[bot]
+          GIT_AUTHOR_EMAIL: github-actions[bot]@users.noreply.github.com
+          GIT_COMMITTER_NAME: github-actions[bot]
+          GIT_COMMITTER_EMAIL: github-actions[bot]@users.noreply.github.com
         run: |
+          rm -rf /tmp/copier-template
+          mkdir -p /tmp/copier-template
+          cp -a .templatized/. /tmp/copier-template/
+          git -C /tmp/copier-template init --initial-branch=copier
+          git -C /tmp/copier-template add -A
+          git -C /tmp/copier-template commit -m "Prepare local Copier test ref"
+
+      - name: Generate default project from copier Git ref
+        if: matrix.name == 'default'
+        env:
+          GIT_AUTHOR_NAME: github-actions[bot]
+          GIT_AUTHOR_EMAIL: github-actions[bot]@users.noreply.github.com
+          GIT_COMMITTER_NAME: github-actions[bot]
+          GIT_COMMITTER_EMAIL: github-actions[bot]@users.noreply.github.com
+        run: |
+          rm -rf /tmp/test-project
+          copier copy /tmp/copier-template /tmp/test-project \
+            --vcs-ref copier --defaults --trust \
+            --data project_name="Test Project"
+
+      - name: Generate project (${{ matrix.name }})
+        if: matrix.name != 'default'
+        run: |
+          rm -rf /tmp/test-project
           copier copy .templatized /tmp/test-project \
             --defaults --trust \
             --data project_name="Test Project" \
@@ -187,8 +201,61 @@ jobs:
           fi
           echo "OK: no unrendered template markers"
 
+      - name: Assert default project is standalone and gate-ready
+        if: matrix.name == 'default'
+        working-directory: /tmp/test-project
+        run: |
+          set -euo pipefail
+
+          head_sha="$(git rev-parse --verify 'HEAD^{commit}')"
+          [[ "$head_sha" =~ ^([[:xdigit:]]{40}|[[:xdigit:]]{64})$ ]]
+          test "$(git log -1 --format=%s)" = "Initial commit from react-template"
+          test -f package-lock.json
+          test -x scripts/ci-local.sh
+          test -f .github/workflows/ci.yml
+          test -f harness.config.json
+          test -f tests/fixtures/openapi-stub.json
+          test ! -e .github/workflows/publish-template.yml
+          test ! -e .github/workflows/validate-template.yml
+          test -f src/api/generated/types.ts
+
+          for harness_file in \
+            scripts/check-no-suppressions.sh \
+            scripts/check-size-budget.mjs \
+            scripts/check-layering.mjs \
+            scripts/check-import-cycles.mjs \
+            scripts/check-design-tokens.mjs \
+            scripts/check-ratchets.mjs \
+            scripts/run-harness-tests.mjs \
+            scripts/lib/run-gate.mjs; do
+            test -f "$harness_file"
+          done
+          test -d scripts/test
+
+          if grep -R -nE '__PROJECT_(NAME|SLUG|SLUG_UNDERSCORE)__' src/components/layout; then
+            echo "Unresolved layout name placeholder found" >&2
+            exit 1
+          fi
+
+          grep -qF 'copier copy gh:mattwwarren/react-template --vcs-ref copier --trust' README.md \
+            || { echo "Rendered README lost the trusted upstream Copier command" >&2; exit 1; }
+          echo "OK: default project has committed HEAD $head_sha and standalone gate inputs"
+
       - name: Install dependencies
+        if: matrix.name != 'default'
         run: cd /tmp/test-project && npm install
+
+      - name: Install default project dependencies and Playwright browsers
+        if: matrix.name == 'default'
+        working-directory: /tmp/test-project
+        run: npm ci && npx playwright install --with-deps
+
+      - name: Run generated default merge gate
+        if: matrix.name == 'default'
+        working-directory: /tmp/test-project
+        env:
+          CI: '1'
+        run: scripts/ci-local.sh
 
       - name: Lint (biome)
         run: cd /tmp/test-project && npm run lint
@@ -237,6 +304,7 @@ jobs:
         run: |
           set -euo pipefail
 
+          # The generated gate builds stub-generated API types before this image smoke test.
           if [ ! -f src/api/generated/types.ts ]; then
             mkdir -p src/api/generated
             npx openapi-typescript tests/fixtures/openapi-stub.json -o src/api/generated/types.ts
