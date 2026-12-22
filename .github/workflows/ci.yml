@@ -79,7 +79,9 @@ jobs:
           fi
 
           docker exec "$cid" nginx -t
-          server_header="$(curl --silent --show-error --max-time 2 --dump-header - --output /dev/null "$url" | awk -F': *' 'tolower($1) == "server" { sub(/\r$/, "", $2); print $2; exit }')"
+          # Capture before parsing: a reader that exits early makes curl fail with 23 under pipefail.
+          headers="$(curl --silent --show-error --max-time 2 --dump-header - --output /dev/null "$url")"
+          server_header="$(awk -F': *' 'tolower($1) == "server" { sub(/\r$/, "", $2); print $2 }' <<<"$headers" | head -n1)"
           if [[ "$server_header" != nginx ]]; then
             echo "Expected Server: nginx without version, got: ${server_header:-<missing>}" >&2
             exit 1
