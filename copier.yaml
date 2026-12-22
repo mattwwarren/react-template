@@ -116,7 +116,7 @@ _message_after: |
 
   Next Steps:
     - Review QUICKSTART.md for detailed setup
-    - Configure .env.development with your API URL
+    - To override the backend API URL locally, set VITE_API_URL in .env.development.local and restart the development server.
     - Run npm run generate:types to sync with backend API
 
   Happy coding!

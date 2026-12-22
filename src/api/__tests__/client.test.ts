@@ -162,18 +162,41 @@ describe('API client', () => {
         })
       )
     })
+  })
 
-    it('uses API_BASE_URL from environment', async () => {
-      global.fetch = vi.fn().mockResolvedValue({
-        ok: true,
-        status: 200,
-        json: async () => ({}),
-      })
+  describe('API_BASE_URL', () => {
+    // These env and module resets complement the fetch restoration above and
+    // src/test/setup.ts's afterEach MSW handler and mock-data reset.
+    afterEach(() => {
+      vi.unstubAllEnvs()
+      vi.resetModules()
+    })
 
-      await fetchApi('/users')
+    const loadApiBase = async (dev: boolean, apiUrl: string) => {
+      vi.stubEnv('DEV', dev)
+      vi.stubEnv('VITE_API_URL', apiUrl)
+      vi.resetModules()
+      const client = await import('../client')
+      return client.API_BASE_URL
+    }
 
-      // Should call with base URL + endpoint
-      expect(global.fetch).toHaveBeenCalledWith('http://localhost:4455/users', expect.any(Object))
+    it('uses the same-origin proxy path in development with any upstream setting', async () => {
+      expect(await loadApiBase(true, '')).toBe('/api')
+      expect(await loadApiBase(true, 'https://api.example.test/v1')).toBe('/api')
+    })
+
+    it('resolves an explicit production API base and trims trailing slashes', async () => {
+      expect(await loadApiBase(false, 'https://api.example.test/v1/')).toBe(
+        'https://api.example.test/v1'
+      )
+    })
+
+    it('resolves the production /api base against the current origin', async () => {
+      expect(await loadApiBase(false, '/api')).toBe(`${window.location.origin}/api`)
+    })
+
+    it('uses the production same-origin API route when the API URL is unset', async () => {
+      expect(await loadApiBase(false, '')).toBe(`${window.location.origin}/api`)
     })
   })
 

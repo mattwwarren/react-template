@@ -183,8 +183,8 @@ for file in "${ENV_TEMPLATE_FILES[@]}"; do
     fi
 done
 
-# vite.config.ts: dev-server port only. The /api proxy target deliberately stays
-# on raw process.env (see ARCHITECTURE.md Known gap).
+# vite.config.ts: dev-server port only. The proxy reads VITE_API_URL through
+# Vite loadEnv(), so the env-file substitutions above set its API target.
 if [[ -f "${OUTPUT_DIR}/vite.config.ts" ]]; then
     sed -i "s|port: ${DEFAULT_PORT},|port: ${PORT_TEMPLATE},|" "${OUTPUT_DIR}/vite.config.ts"
     assert_templated "${OUTPUT_DIR}/vite.config.ts" "port: ${PORT_TEMPLATE},"
