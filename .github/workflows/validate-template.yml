@@ -13,24 +13,6 @@ name: Validate Template
 on:
   workflow_call:  # Allow reuse from publish-template.yml
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - 'copier.yaml'
-      - '_tasks.py'
-      - 'tests/test_tasks.py'
-      - 'scripts/test/copier-update.sh'
-      - 'tests/fixtures/openapi-stub.json'
-      - 'scripts/test/generate-types.test.mjs'
-      - 'scripts/generate-types.sh'
-      - 'scripts/ci-local.sh'
-      - 'scripts/templatize.sh'
-      - 'index.html'
-      - 'src/**'
-      - 'package.json'
-      - 'package-lock.json'
-      - 'vitest.config.ts'
-      - 'docker/**'
   pull_request:
     branches: [main]
 
