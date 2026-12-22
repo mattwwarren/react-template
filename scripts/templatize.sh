@@ -53,6 +53,7 @@ echo -e "${GREEN}[1/7] Copying project (excluding dev artifacts)...${NC}"
 
 EXCLUDE_PATTERNS=(
     ".git"
+    ".cw"
     "node_modules"
     "dist"
     ".templatized"
@@ -95,6 +96,7 @@ PLACEHOLDER_SLUG_UNDERSCORE="__PROJECT_SLUG_UNDERSCORE__"
 SED_SLUG='\x7B\x7B project_slug \x7D\x7D'
 SED_NAME='\x7B\x7B project_name \x7D\x7D'
 SED_SLUG_UNDERSCORE='\x7B\x7B project_slug_underscore \x7D\x7D'
+DNS_LABEL='{{ project_slug | lower | replace("_", "-") | replace(".", "-") | select("in", "abcdefghijklmnopqrstuvwxyz0123456789-") | join | trim("-") | truncate(63, true, "", 0) | trim("-") }}'
 DEFAULT_PORT='5173'
 PORT_TEMPLATE='{{ port }}'
 
@@ -109,6 +111,14 @@ assert_templated() {
     fi
 }
 
+assert_key_default() {
+    local file="$1" key="$2" expected="$3"
+    if ! grep -A1 -Fx "  ${key}:" "${file}" | grep -qFx "    default: \"${expected}\""; then
+        echo -e "${RED}ERROR: expected ${key} default '${expected}' in ${file} after templating (source drifted?)${NC}"
+        exit 1
+    fi
+}
+
 # Step 2: Replace references in config files that become .jinja templates
 echo -e "${GREEN}[2/7] Templating config files (.jinja)...${NC}"
 
@@ -116,6 +126,8 @@ echo -e "${GREEN}[2/7] Templating config files (.jinja)...${NC}"
 JINJA_TEMPLATE_FILES=(
     "package.json"
     "devspace.yaml"
+    "scripts/k3d-up.sh"
+    "scripts/k3d-down.sh"
     "docker/Dockerfile"
     "index.html"
     ".copier-config.json"
@@ -125,6 +137,33 @@ JINJA_TEMPLATE_FILES=(
 
 for file in "${JINJA_TEMPLATE_FILES[@]}"; do
     if [[ -f "${OUTPUT_DIR}/${file}" ]]; then
+        # Deployment values use one DNS-safe form of project_slug. Replace
+        # these defaults by key or assignment before generic slug templating.
+        if [[ "${file}" == "devspace.yaml" ]]; then
+            sed -i \
+                -e "/^  CLUSTER_NAME:/,/^  NAMESPACE:/ s@react-template@${DNS_LABEL}@" \
+                -e "/^  NAMESPACE:/,/^  IMAGE_NAME:/ s@react-template@${DNS_LABEL}@" \
+                -e '/^  API_URL:/,/^localRegistry:/ s@http://fastapi-template.react-template.svc.cluster.local@{{ api_url }}@' \
+                "${OUTPUT_DIR}/${file}"
+            assert_key_default "${OUTPUT_DIR}/${file}" CLUSTER_NAME "${DNS_LABEL}"
+            assert_key_default "${OUTPUT_DIR}/${file}" NAMESPACE "${DNS_LABEL}"
+            assert_templated "${OUTPUT_DIR}/${file}" "default: \"${DNS_LABEL}\""
+            assert_templated "${OUTPUT_DIR}/${file}" 'default: "{{ api_url }}"'
+        elif [[ "${file}" == "scripts/k3d-up.sh" ]]; then
+            sed -i \
+                -e "/^cluster_name=/ s@react-template@${DNS_LABEL}@" \
+                -e "/^namespace=/ s@react-template@${DNS_LABEL}@" \
+                "${OUTPUT_DIR}/${file}"
+            printf -v expected_cluster 'cluster_name="${CLUSTER_NAME:-%s}"' "${DNS_LABEL}"
+            printf -v expected_namespace 'namespace="${NAMESPACE:-%s}"' "${DNS_LABEL}"
+            assert_templated "${OUTPUT_DIR}/${file}" "${expected_cluster}"
+            assert_templated "${OUTPUT_DIR}/${file}" "${expected_namespace}"
+        elif [[ "${file}" == "scripts/k3d-down.sh" ]]; then
+            sed -i "/^cluster_name=/ s@react-template@${DNS_LABEL}@" "${OUTPUT_DIR}/${file}"
+            printf -v expected_cluster 'cluster_name="${CLUSTER_NAME:-%s}"' "${DNS_LABEL}"
+            assert_templated "${OUTPUT_DIR}/${file}" "${expected_cluster}"
+        fi
+
         # Replace hardcoded values with Jinja2 variables
         if grep -q "react-template" "${OUTPUT_DIR}/${file}" 2>/dev/null; then
             sed -i "s/react-template/${SED_SLUG}/g" "${OUTPUT_DIR}/${file}"
@@ -140,14 +179,13 @@ for file in "${JINJA_TEMPLATE_FILES[@]}"; do
         fi
         if [[ "${file}" == "devspace.yaml" ]]; then
             # Wire k8s dev-container env defaults to the same copier answers as
-            # .env.development (ticket #14). Only the VITE_USE_MOCKS literal and
-            # the API_URL var default are templated; `value: ${API_URL}` is
+            # .env.development (ticket #14). Only the VITE_USE_MOCKS literal is
+            # handled here; the API_URL var default is targeted above. Its
+            # `value: ${API_URL}` is
             # DevSpace runtime interpolation and API_URL keeps `source: env`,
             # so an invocation-time env var still overrides the rendered default.
             sed -i "s|value: \"false\"|value: \"{{ 'true' if use_mocks else 'false' }}\"|" "${OUTPUT_DIR}/${file}"
-            sed -i "s|default: \"http://fastapi-template.warren-enterprises-ltd.svc.cluster.local\"|default: \"{{ api_url }}\"|" "${OUTPUT_DIR}/${file}"
             assert_templated "${OUTPUT_DIR}/${file}" "value: \"{{ 'true' if use_mocks else 'false' }}\""
-            assert_templated "${OUTPUT_DIR}/${file}" "default: \"{{ api_url }}\""
         fi
         if [[ "${file}" == "package.json" ]]; then
             assert_templated "${OUTPUT_DIR}/${file}" "\"description\": {{ description | tojson }}"
@@ -220,6 +258,14 @@ echo -e "${GREEN}[5/7] Templating markdown and config files (.jinja)...${NC}"
 MD_COUNT=0
 for mdfile in "${OUTPUT_DIR}"/*.md; do
     if [[ -f "$mdfile" ]]; then
+        if [[ "$mdfile" == "${OUTPUT_DIR}/README.md" ]]; then
+            sed -i \
+                -e "/^|.*CLUSTER_NAME.*|/ s@react-template@${DNS_LABEL}@" \
+                -e "/^|.*NAMESPACE.*|/ s@react-template@${DNS_LABEL}@" \
+                "$mdfile"
+            assert_templated "$mdfile" "CLUSTER_NAME"
+            assert_templated "$mdfile" "${DNS_LABEL}"
+        fi
         # Check for any Jinja2 or project references
         if grep -qE "react-template|React Template|\{\{|\{%" "$mdfile" 2>/dev/null; then
             sed -i "s/react-template/${SED_SLUG}/g" "$mdfile"
