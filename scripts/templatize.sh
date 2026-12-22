@@ -69,6 +69,10 @@ EXCLUDE_PATTERNS=(
     ".github/workflows/validate-template.yml"
     "scripts/templatize.sh"
     "tests/test_tasks.py"
+    # cw dispatch/review scratch artifacts (headless workers must not templatize these)
+    ".claude/cw-context.json*"
+    ".claude/review-verdict.*"
+    ".claude/prep-pr-state.json*"
 )
 
 # Build rsync exclude arguments
