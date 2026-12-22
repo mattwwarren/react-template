@@ -60,6 +60,8 @@ run 'API type generation tests' node --test scripts/test/generate-types.test.mjs
 run 'API type snapshot drift (bundled spec)' env -u OPENAPI_FILE npm run check:types
 run 'smoke: cold dev startup' npx playwright test --config playwright.smoke.config.ts
 run 'Playwright server lifecycle tests' node --test scripts/test/playwright-server.test.mjs
+run 'Playwright server identity tests' node --test scripts/test/playwright-server-identity.test.mjs
+run 'Playwright server port tests' node --test scripts/test/playwright-server-ports.test.mjs
 run 'build: tsc -b is the real type gate' npm run build
 run 'unit tests' npx vitest run
 run_timed 'e2e: playwright' npm run test:e2e
