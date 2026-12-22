@@ -332,16 +332,37 @@ commit. The workflow then checks the new lockfile and installed dependencies,
 the snapshot in that commit and on disk, and that the generated Git root is the
 project itself with a complete history and no remotes or remote-tracking refs.
 
-From `/tmp/test-project`, provision all configured browsers and run the same
-gate used by the workflow:
+CI runs the full gate for both answers inside the pinned Playwright container,
+which already holds the browsers, so it installs none on the host. From
+`/tmp/test-project`, run the same gate in that image (needs Docker):
 
 ```bash
 cd /tmp/test-project
-./node_modules/.bin/playwright install --with-deps chromium firefox webkit
-CI=1 scripts/ci-local.sh
+node_prefix="$(node -p 'require("node:path").dirname(require("node:path").dirname(process.execPath))')"
+docker run --rm \
+  --user "$(id -u):$(id -g)" \
+  -v "$PWD:/w" \
+  -w /w \
+  -e CI=1 \
+  -e HOME=/tmp \
+  -e NPM_CONFIG_CACHE=/tmp/.npm \
+  -v "$(npm config get cache):/tmp/.npm" \
+  -v "$node_prefix:/opt/node:ro" \
+  mcr.microsoft.com/playwright:v1.57.0-noble \
+  bash -c 'export PATH="/opt/node/bin:$PATH" && exec scripts/ci-local.sh'
 ```
 
-The workflow runs that full gate for both answers, then builds the `prod` image
+The image tag must match the locked `@playwright/test` version; the workflow
+fails on a mismatch. The default job also runs a separate Copier update check,
+which updates a project from a previous template tag. To reproduce it from the
+template checkout, give it a destination that does not exist yet:
+
+```bash
+TEMPLATE_REQUIRE_NPM_INSTALL=1 \
+  bash scripts/test/copier-update.sh .templatized /tmp/update-project
+```
+
+After the full gate, the workflow builds the `prod` image
 from the generated directory. It publishes port 8080 on an ephemeral loopback
 port, waits up to 120 seconds for Docker health, checks the health probe URL and
 `nginx -t`, then requests `/health` without following redirects. The request

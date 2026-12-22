@@ -90,7 +90,7 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '26'
-          cache: ${{ matrix.name == 'default' && 'npm' || '' }}
+          cache: ${{ matrix.full_gate && 'npm' || '' }}
 
       - name: Install Python for Copier
         uses: actions/setup-python@v5
@@ -422,14 +422,6 @@ jobs:
           fi
           echo "OK: no unrendered template markers"
 
-      - name: Run full generated project gate
-        if: matrix.full_gate
-        working-directory: /tmp/test-project
-        run: |
-          set -euo pipefail
-          ./node_modules/.bin/playwright install --with-deps chromium firefox webkit
-          CI=1 scripts/ci-local.sh
-
       - name: Assert default project is standalone and gate-ready
         if: matrix.name == 'default'
         working-directory: /tmp/test-project
@@ -470,8 +462,8 @@ jobs:
             || { echo "Rendered README lost the trusted upstream Copier command" >&2; exit 1; }
           echo "OK: default project has committed HEAD $head_sha and standalone gate inputs"
 
-      - name: Run generated default merge gate in Playwright container
-        if: matrix.name == 'default'
+      - name: Run full generated project gate in Playwright container
+        if: matrix.full_gate
         working-directory: /tmp/test-project
         timeout-minutes: 20
         env:
