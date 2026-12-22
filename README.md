@@ -266,6 +266,8 @@ npm run test:e2e
 npm run test:coverage
 ```
 
+The required coverage check is the `gate` job in the `CI` workflow. It enforces a global minimum of 80% for lines, functions, branches and statements; `image-smoke` is the companion job. After `CI` is green on `main`, an operator must add `gate` and `image-smoke` to the required status checks in branch protection.
+
 ## Documentation
 
 - [CLAUDE.md](./CLAUDE.md) - Development patterns and conventions
