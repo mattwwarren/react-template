@@ -23,7 +23,7 @@ test("the default gate keeps every check in its current order", () => {
     ["node", "--test", "scripts/test/playwright-server-identity.test.mjs"],
     ["node", "--test", "scripts/test/playwright-server-ports.test.mjs"],
     ["npm", "run", "build"],
-    ["npx", "vitest", "run"],
+    ["npm", "run", "test:coverage"],
     ["npm", "run", "test:e2e"],
   ]);
   const labels = [
@@ -43,7 +43,7 @@ test("the default gate keeps every check in its current order", () => {
     "==> Playwright server identity tests",
     "==> Playwright server port tests",
     "==> build: tsc -b is the real type gate",
-    "==> unit tests",
+    "==> unit tests and coverage",
     "==> e2e: playwright",
   ];
   let previous = -1;
@@ -93,7 +93,7 @@ test("parts run in caller order and share one dependency install", () => {
   assertSuccess(result);
   assert.deepEqual(env.calls(), [
     ["npm", "ci"],
-    ["npx", "vitest", "run"],
+    ["npm", "run", "test:coverage"],
     ...LINT_CALLS,
   ]);
   assert.equal(env.calls().filter(([command, ...args]) => command === "npm" && args[0] === "ci").length, 1);
@@ -190,7 +190,7 @@ test("shards compose with other parts in the exact caller order", () => {
   assert.deepEqual(env.calls(), [
     ["npm", "ci"],
     ["npm", "run", "test:e2e", "--", "--shard=1/2"],
-    ["npx", "vitest", "run"],
+    ["npm", "run", "test:coverage"],
     ["npm", "run", "test:e2e", "--", "--shard=2/2"],
   ]);
   assert.match(result.stdout, /GATE PARTS PASSED: e2e shard 1\/2, unit, e2e shard 2\/2/);
@@ -248,10 +248,10 @@ test("install, lint and shard failures name the failed step and stop", () => {
     ["npm", "ci"],
     ["npm", "run", "test:e2e", "--", "--shard=1/2"],
   ]);
-  const full = fixture({ fail: "npx vitest run" });
+  const full = fixture({ fail: "npm run test:coverage" });
   const fullResult = full.run();
   assert.equal(fullResult.status, 1);
-  assert.match(fullResult.stderr, /GATE FAILED at: unit tests/);
+  assert.match(fullResult.stderr, /GATE FAILED at: unit tests and coverage/);
   assert.ok(!full.calls().some(([command, ...args]) => command === "npm" && args.includes("test:e2e")));
 
   // Neither the full-gate banner nor the partial-run banner may follow a failure.

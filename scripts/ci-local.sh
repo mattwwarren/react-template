@@ -166,7 +166,7 @@ for part in "${PARTS[@]}"; do
       run_types
       ;;
     unit)
-      run 'unit tests' npx vitest run
+      run 'unit tests and coverage' npm run test:coverage
       ;;
     build)
       run_build
