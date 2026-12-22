@@ -51,17 +51,18 @@ export function copyGateScripts(from, to) {
   }
 }
 
-/** A throwaway git repo holding a copy of the gate scripts, a config and the given files; origin/main points at the first commit. */
-export function makeRepo(config, files) {
-  const dir = tempDir("harness-fixture-");
-  git(dir, "init", "-q", "-b", "main");
-  git(dir, "config", "user.email", "t@example.com");
-  git(dir, "config", "user.name", "t");
+/** A throwaway git repo holding a project with copied gate scripts; origin/main points at the first commit. */
+export function makeRepo(config, files, projectSubdir = ".") {
+  const root = tempDir("harness-fixture-");
+  const dir = join(root, projectSubdir);
+  git(root, "init", "-q", "-b", "main");
+  git(root, "config", "user.email", "t@example.com");
+  git(root, "config", "user.name", "t");
   copyGateScripts(SCRIPTS, join(dir, "scripts"));
   write(dir, "harness.config.json", JSON.stringify(config));
   for (const [path, text] of Object.entries(files)) write(dir, path, text);
-  commitAll(dir, "base");
-  git(dir, "update-ref", "refs/remotes/origin/main", "HEAD");
+  commitAll(root, "base");
+  git(root, "update-ref", "refs/remotes/origin/main", "HEAD");
   return dir;
 }
 

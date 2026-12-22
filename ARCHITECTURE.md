@@ -40,13 +40,7 @@ to the `copier` branch.
 >   conditional codegen, keeping the template a working demonstration of
 >   every supported pattern. Remaining, narrower gaps: production Docker /
 >   nginx ports, DevSpace/Docker/Playwright development port references, and
->   documentation examples remain fixed; and
->   `vite.config.ts`'s dev-server `/api` proxy target (line 18) still reads
->   raw `process.env.VITE_API_URL` at config-eval time rather than the wired
->   `.env.development` file, so it stays pinned to `http://localhost:8000`
->   regardless of the answered `api_url` unless a shell env var is set —
->   closing that would require converting `vite.config.ts` to the `loadEnv()`
->   function form, out of scope here.
+>   documentation examples remain fixed.
 
 ## Layering
 
@@ -242,13 +236,26 @@ a higher `size.limit`, a longer exclude or exempt list (`size.excludePrefixes`, 
 `tokens.tokenFiles`, `suppressions.excludePrefixes`, `layering.ignoreImporters`), a shorter scan scope, or a
 check switched off is a finding. Loosening one on purpose is its own reviewed change on the default branch.
 
+For a first run only, a missing `baseRef` may use committed `HEAD` when the repository has no configured
+remotes, no remote-tracking refs, and complete history. A committed `HEAD` is required. The gate prints a
+notice naming the missing ref, file being compared, and selected commit. This supports generated repositories
+before they have a remote; after a remote is configured and its base is fetched, gates return to the normal
+merge-base comparison. First-run mode compares working-tree changes with the latest commit and cannot detect
+ratchet or config changes already included in that commit.
+
+Each gate invocation requires all committed JSON reads to select the same normalized ref, mode (`merge-base`
+or `first-run`), and baseline commit SHA. If any selection changes between reads, the gate exits 2 and asks for
+a fresh run after Git activity finishes. Each new invocation selects its baseline again.
+
 ### When a gate cannot run
 
 A gate that cannot do its check exits 2, and that fails the gate; it never passes. Typical causes: a ratchet
 file or the axe allowlist is missing or malformed, `harness.config.json` is invalid or a scope list is empty
 (`tokens.tokenFiles`, `tokens.scopePrefixes`, `layering.layers`, `imports.sourceGlobs`, `cycles.scopePrefixes`),
-a scope matched no files, or there is no merge base (a shallow clone, or `baseRef` not fetched). Fix the
-configuration or the checkout. Never remove the step to get green.
+a scope matched no files, the required committed first-run `HEAD` is absent, or there is no merge base (a
+shallow clone, configured remote, remaining remote-tracking ref, or `baseRef` not fetched). Fix the
+configuration or the checkout. A remote-free first-run fallback applies only under the conditions above.
+Never remove the step to get green.
 
 ### Setting up ratchets
 

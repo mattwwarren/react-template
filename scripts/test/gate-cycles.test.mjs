@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { test } from "node:test";
 import { commitAll, makeRepo, runScript, write } from "./fixture.mjs";
 
@@ -24,6 +25,29 @@ test("a recorded cycle at its recorded size passes", () => {
 test("no cycles and an empty ratchet pass", () => {
   const dir = makeRepo(CONFIG, { "scripts/import-cycles.json": "{}", "src/a.ts": 'import "./b";', "src/b.ts": "export const b = 1;" });
   assert.equal(runScript(dir, "check-import-cycles.mjs").status, 0);
+});
+
+test("a remote-free first run uses committed HEAD and still catches cycle and ratchet regressions", () => {
+  const dir = makeRepo(CONFIG, {
+    "scripts/import-cycles.json": "{}",
+    "src/a.ts": 'import "./b";',
+    "src/b.ts": "export const b = 1;",
+  });
+  execFileSync("git", ["update-ref", "-d", "refs/remotes/origin/main"], { cwd: dir });
+  const clean = runScript(dir, "check-import-cycles.mjs");
+  assert.equal(clean.status, 0, clean.err);
+  assert.match(clean.out, /import cycles: none OK/);
+  assert.match(clean.err, /first-run.*origin\/main.*HEAD.*[0-9a-f]{40}/i);
+
+  write(dir, "src/b.ts", CYCLE["src/b.ts"]);
+  const cycle = runScript(dir, "check-import-cycles.mjs");
+  assert.equal(cycle.status, 1, cycle.err);
+  assert.match(cycle.err, /cycle-1: a new import cycle of 2/);
+
+  write(dir, "scripts/import-cycles.json", '{"cycle-1":2}');
+  const ratcheted = runScript(dir, "check-import-cycles.mjs");
+  assert.equal(ratcheted.status, 1, ratcheted.err);
+  assert.match(ratcheted.err, /new ratchet entry/);
 });
 
 test("--list prints the modules of each cycle", () => {
@@ -81,6 +105,25 @@ test("raising the ratchet above the merge base fails", () => {
   const r = runScript(dir, "check-import-cycles.mjs");
   assert.equal(r.status, 1);
   assert.match(r.err, /ratchet raised from 2 to 3/);
+});
+
+test("a nested project reads and enforces its cycle ratchet from the merge base", () => {
+  const dir = makeRepo(CONFIG, {
+    "scripts/import-cycles.json": "{}",
+    "src/a.ts": CYCLE["src/a.ts"],
+    "src/b.ts": "export const b = 1;",
+  }, "apps/web");
+  assert.equal(execFileSync("git", ["rev-parse", "--show-prefix"], { cwd: dir, encoding: "utf8" }).trim(), "apps/web/");
+
+  const clean = runScript(dir, "check-import-cycles.mjs");
+  assert.equal(clean.status, 0, clean.err);
+
+  write(dir, "src/b.ts", CYCLE["src/b.ts"]);
+  write(dir, "scripts/import-cycles.json", '{"cycle-1":2}');
+  commitAll(dir);
+  const raised = runScript(dir, "check-import-cycles.mjs");
+  assert.equal(raised.status, 1, raised.err);
+  assert.match(raised.err, /cycle-1: new ratchet entry/);
 });
 
 test("a shrunk cycle must be lowered in the ratchet", () => {

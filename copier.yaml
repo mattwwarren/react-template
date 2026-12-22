@@ -7,6 +7,7 @@ _exclude:
   # Template-maintainer tooling config (cw / auto-dev tracker pin), not for generated projects
   - ".claude/project-config.yaml"
   - "scripts/templatize.sh"
+  - "tests/test_tasks.py"
   - ".git"
   - ".git/**"
   - ".templatized"
@@ -22,6 +23,10 @@ _exclude:
   - "package-lock.json"
   # GitHub Actions uses ${{ }} which conflicts with Jinja2
   - ".github/workflows/publish-template.yml"
+  # cw dispatch/review scratch artifacts (headless workers must not commit these)
+  - ".claude/cw-context.json*"
+  - ".claude/review-verdict.*"
+  - ".claude/prep-pr-state.json*"
 
 project_name:
   type: str
@@ -115,7 +120,7 @@ _message_after: |
 
   Next Steps:
     - Review QUICKSTART.md for detailed setup
-    - Configure .env.development with your API URL
+    - To override the backend API URL locally, set VITE_API_URL in .env.development.local and restart the development server.
     - Run npm run generate:types to sync with backend API
 
   Happy coding!

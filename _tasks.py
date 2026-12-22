@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Post-generation tasks for React template.
 
 This script runs automatically after copier generates a new project.
@@ -14,6 +13,7 @@ from pathlib import Path
 # Copier provides these via environment or we read from answers file
 try:
     import yaml
+
     HAS_YAML = True
 except ImportError:
     HAS_YAML = False
@@ -125,7 +125,7 @@ def copy_env_file() -> None:
         shutil.copy2(env_example, env_file)
         log_success("Created .env.development.local from .env.example")
         log_warning("Edit .env.development.local to configure your API URL")
-    except Exception as exc:
+    except OSError as exc:
         log_error(f"Failed to copy .env.example: {exc}")
 
 
@@ -153,7 +153,7 @@ def run_npm_install() -> None:
         if exc.stderr:
             print(exc.stderr, file=sys.stderr)
         log_warning("You can manually install later with: npm install")
-    except Exception as exc:
+    except OSError as exc:
         log_error(f"Unexpected error during npm install: {exc}")
 
 
@@ -172,6 +172,15 @@ def init_git() -> None:
         return
 
     try:
+        repository_check = subprocess.run(
+            [git_path, "rev-parse", "--show-toplevel"],
+            check=False,
+            capture_output=True,
+        )
+        if repository_check.returncode == 0:
+            log_warning("Git repository already exists - skipping init")
+            return
+
         subprocess.run(
             [git_path, "init"],
             check=True,
@@ -198,7 +207,7 @@ def init_git() -> None:
         log_error(f"Failed to initialize git: {exc}")
         if exc.stderr:
             print(exc.stderr, file=sys.stderr)
-    except Exception as exc:
+    except OSError as exc:
         log_error(f"Unexpected error during git init: {exc}")
 
 
