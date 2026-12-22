@@ -263,6 +263,12 @@ jobs:
       - name: Type check (tsc)
         run: cd /tmp/test-project && npm run typecheck
 
+      - name: Check API type snapshot
+        run: cd /tmp/test-project && npm run check:types
+
+      - name: Build production bundle
+        run: cd /tmp/test-project && npm run build
+
       - name: Build and smoke test production image
         if: matrix.name == 'default'
         working-directory: /tmp/test-project

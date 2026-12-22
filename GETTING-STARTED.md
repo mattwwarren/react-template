@@ -144,19 +144,32 @@ devspace dev
 | `npm run test:e2e` | Run Playwright E2E tests |
 | `npm run lint` | Run Biome linter |
 | `npm run lint:fix` | Auto-fix linting issues |
-| `npm run generate:types` | Generate TypeScript types from OpenAPI |
+| `npm run generate:types` | Generate types from the bundled OpenAPI subset |
+| `npm run check:types` | Verify the generated snapshot without changing it |
 
 ## Type Generation from OpenAPI
 
-Keep frontend types in sync with your backend:
+The project includes a generated snapshot from a bundled, backend-derived subset. `npm run build`
+and the default drift check work without a backend or sibling checkout:
 
 ```bash
-# If backend exports OpenAPI spec to ../specs/openapi.json
+npm run check:types
 npm run generate:types
-
-# Or specify a URL
-npx openapi-typescript http://localhost:8000/openapi.json -o src/api/generated/types.ts
 ```
+
+For a project deliberately using a local backend export, select that file for both generation and checking:
+
+```bash
+OPENAPI_FILE=../specs/openapi.json npm run generate:types
+OPENAPI_FILE=../specs/openapi.json npm run check:types
+```
+
+A full backend export may produce additional schemas and paths. If an integrated project adopts those
+types, configure the same export in development and CI. The template keeps using its bundled subset.
+Updating the bundled specification is a separate maintenance operation: compare the newer export's
+wire shapes with the intended subset, review changes, update the fixture deliberately, regenerate the
+snapshot with the default command, and commit both changes together. Routine generation and CI do not
+fetch a backend export.
 
 Generated types are used throughout the app:
 
@@ -357,7 +370,20 @@ app.add_middleware(
 
 ### "Types don't match backend"
 
-Regenerate types from the OpenAPI spec:
+Check the snapshot against the bundled specification:
+
+```bash
+npm run check:types
+```
+
+For an intentional local backend export, use the same path for both commands:
+
+```bash
+OPENAPI_FILE=../specs/openapi.json npm run generate:types
+OPENAPI_FILE=../specs/openapi.json npm run check:types
+```
+
+After reviewing the intended contract change, regenerate from the selected spec:
 
 ```bash
 npm run generate:types

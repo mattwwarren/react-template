@@ -3,7 +3,7 @@
   "info": {
     "title": "Stub API",
     "version": "0.0.0",
-    "description": "Minimal schema stub for CI and clean clones, used only when src/api/generated/types.ts is absent. Real types come from the backend spec via npm run generate:types."
+    "description": "Standalone OpenAPI specification used by default by npm run generate:types and npm run check:types. Set OPENAPI_FILE to the path of a backend OpenAPI export to generate and verify types against that export instead."
   },
   "paths": {},
   "components": {

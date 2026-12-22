@@ -1,17 +1,15 @@
 import { type Page, test as unauthenticatedTest } from '@playwright/test'
 import { assertAccessible } from './support/axe.mjs'
+import { contrastRatio } from './support/contrast'
 import { expect, test } from './utils/fixtures'
 
 // Each test title is its scan label; the same label names the screenshot and the axe allowlist entry.
 // Scoped scans are preceded by a one-match guard so a selector that matches nothing cannot pass vacuously.
 
-// Sets the dark theme on <html>. A page.goto reload drops the class; SPA clicks do not.
 // Waits for finite CSS transitions and animations (colour transitions on buttons, menu items and
-// dialogs) to settle, so the screenshot and the axe scan read final colours, not mid-fade values.
-// Infinite animations are excluded so the wait cannot hang.
-async function enableDarkTheme(page: Page) {
-  await page.evaluate(() => document.documentElement.classList.add('dark'))
-  await expect(page.locator('html')).toHaveClass(/dark/)
+// dialogs) to settle, so assertions, screenshots and axe scans read final colours, not mid-fade
+// values. Infinite animations are excluded so the wait cannot hang.
+async function waitForFiniteAnimations(page: Page) {
   await page.evaluate(() =>
     Promise.all(
       document
@@ -20,6 +18,13 @@ async function enableDarkTheme(page: Page) {
         .map((a) => a.finished)
     )
   )
+}
+
+// Sets the dark theme on <html>. A page.goto reload drops the class; SPA clicks do not.
+async function enableDarkTheme(page: Page) {
+  await page.evaluate(() => document.documentElement.classList.add('dark'))
+  await expect(page.locator('html')).toHaveClass(/dark/)
+  await waitForFiniteAnimations(page)
 }
 
 // Asserts the page's theme matches the scan title: dark for `-dark`, light otherwise. It sits outside the
@@ -164,6 +169,85 @@ test.describe('Accessibility', () => {
   // Each state runs twice: light (unchanged titles and labels) and a `-dark` sibling with the dark class set.
   for (const dark of [false, true]) {
     const sfx = dark ? '-dark' : ''
+
+    // Focused Delete acceptance criteria:
+    // - Enter opens each first-row menu and End focuses Delete without activating it.
+    // - Focused Delete reaches 4.5:1 in both themes and keeps the accent highlight and trash icon unchanged.
+    // - Light focused text matches the unfocused text; Escape closes the menu and restores trigger focus.
+    // Each focused menu is screenshotted and axe-scanned under its own label.
+    for (const surface of [
+      { route: '/users', label: 'users-row-actions-menu-delete-focused' },
+      { route: '/organizations', label: 'organizations-row-actions-menu-delete-focused' },
+    ]) {
+      const label = `${surface.label}${sfx}`
+
+      test(label, async ({ page }) => {
+        await page.goto(surface.route)
+        await expect(page.getByRole('table')).toBeVisible()
+        await page.waitForSelector('table tbody tr')
+        if (dark) await enableDarkTheme(page)
+        await expectScheme(page, dark)
+
+        const trigger = page
+          .locator('table tbody tr')
+          .first()
+          .getByRole('button', { name: /open menu/i })
+        await trigger.press('Enter')
+        await expect(page.getByRole('menu')).toBeVisible()
+        await expect(page.locator('[role="menu"]')).toHaveCount(1)
+
+        const viewDetails = page.getByRole('menuitem', { name: 'View Details', exact: true })
+        const deleteItem = page.getByRole('menuitem', { name: 'Delete', exact: true })
+        await expect(viewDetails).toBeFocused()
+        await waitForFiniteAnimations(page)
+
+        const accentHighlight = await viewDetails.evaluate(
+          (item) => getComputedStyle(item).backgroundColor
+        )
+        const unfocusedDelete = await deleteItem.evaluate((item) => {
+          const icon = item.querySelector('svg')
+          return {
+            color: getComputedStyle(item).color,
+            iconColor: icon ? getComputedStyle(icon).color : null,
+          }
+        })
+        expect(unfocusedDelete.iconColor).not.toBeNull()
+
+        await page.keyboard.press('End')
+        await expect(deleteItem).toBeFocused()
+        await waitForFiniteAnimations(page)
+        await expect(deleteItem).toBeFocused()
+        await expectScheme(page, dark)
+
+        const focusedDelete = await deleteItem.evaluate((item) => {
+          const icon = item.querySelector('svg')
+          return {
+            color: getComputedStyle(item).color,
+            backgroundColor: getComputedStyle(item).backgroundColor,
+            iconColor: icon ? getComputedStyle(icon).color : null,
+          }
+        })
+        expect(focusedDelete.backgroundColor).toBe(accentHighlight)
+        expect(focusedDelete.iconColor).toBe(unfocusedDelete.iconColor)
+        if (!dark) expect(focusedDelete.color).toBe(unfocusedDelete.color)
+
+        const ratio = contrastRatio(focusedDelete.color, focusedDelete.backgroundColor)
+        expect
+          .soft(
+            ratio,
+            `${label}: focused Delete contrast ${ratio.toFixed(4)}:1 for text ${focusedDelete.color} on ${focusedDelete.backgroundColor}`
+          )
+          .toBeGreaterThanOrEqual(4.5)
+
+        await page.screenshot({ path: `test-results/a11y-${label}.png` })
+        await assertAccessible(page, label, { within: '[role="menu"]' })
+
+        await page.keyboard.press('Escape')
+        await expect(page.getByRole('menu')).toHaveCount(0)
+        await expect(trigger).toBeFocused()
+        await expect(page.getByRole('alertdialog')).toHaveCount(0)
+      })
+    }
 
     test(`users-create-dialog-errors${sfx}`, async ({ page }) => {
       await page.goto('/users')

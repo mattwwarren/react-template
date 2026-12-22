@@ -117,9 +117,9 @@ const UserActions = memo(function UserActions({ user }: { user: User }): React.R
           </DropdownMenuItem>
           <DropdownMenuItem
             onSelect={() => setIsDeleteOpen(true)}
-            className="text-destructive-text focus:text-destructive-text"
+            className="text-destructive-text focus:text-destructive-text-focus"
           >
-            <Trash2 className="mr-2 h-4 w-4" />
+            <Trash2 className="mr-2 h-4 w-4 text-destructive-text" />
             Delete
           </DropdownMenuItem>
         </DropdownMenuContent>

@@ -193,14 +193,30 @@ npm run build
 
 ## Type Generation
 
-Generate TypeScript types from your backend's OpenAPI spec:
+The project ships a generated API type snapshot from the bundled, backend-derived OpenAPI subset.
+Builds and default checks need no backend or sibling checkout:
 
 ```bash
-# Ensure backend is running at {{ api_url }}
-npm run generate:types
+# Verify the snapshot against the bundled specification without changing it
+npm run check:types
 
-# Types are written to src/api/generated/types.ts
+# Regenerate the snapshot from the bundled specification
+npm run generate:types
 ```
+
+To generate from a local backend export, pass its path to both commands:
+
+```bash
+OPENAPI_FILE=../specs/openapi.json npm run generate:types
+OPENAPI_FILE=../specs/openapi.json npm run check:types
+```
+
+A full backend export may add schemas and API paths. If an integrated project adopts that output, use
+the same `OPENAPI_FILE` for its generation and verification in development and CI. The template
+continues to ship and check the bundled subset. Updating the bundled specification is a separate
+maintenance operation: compare a newer backend export's wire shapes, review changes to the intended
+subset, update the fixture deliberately, regenerate with the default command, and commit the fixture
+and snapshot together. Generation and CI do not fetch or refresh the fixture.
 
 ---
 
@@ -251,7 +267,8 @@ docker run -p 8080:80 \
 | `npm run test:e2e` | Run E2E tests |
 | `npm run lint` | ESLint check |
 | `npm run typecheck` | TypeScript check |
-| `npm run generate:types` | Generate types from OpenAPI |
+| `npm run generate:types` | Generate types from the bundled OpenAPI subset |
+| `npm run check:types` | Check the generated snapshot without changing it |
 | `npm run docker:prod` | Build production image |
 
 ---
@@ -320,11 +337,11 @@ upstream request. Change CORS for direct cross-origin calls only; use
 
 **Solution**:
 ```bash
-# Regenerate types
-npm run generate:types
+# Verify the generated snapshot against its selected OpenAPI file
+npm run check:types
 
-# Check for breaking changes
-npm run typecheck
+# Regenerate after reviewing an intended API contract change
+npm run generate:types
 ```
 
 ---
