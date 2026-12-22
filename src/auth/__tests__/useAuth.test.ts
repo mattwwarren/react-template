@@ -6,6 +6,16 @@ import { resetMockAuth } from '../providers/mock'
 import type { AuthProviderType } from '../types'
 import { useAuth } from '../useAuth'
 
+const SDK_PROVIDERS = ['ory', 'auth0', 'keycloak', 'cognito'] as const
+
+// Generated projects install their provider's SDK, so force the load failure here.
+function makeProviderUnavailable(providerType: (typeof SDK_PROVIDERS)[number]) {
+  vi.resetModules()
+  vi.doMock(`../providers/${providerType}`, () => {
+    throw new Error('SDK missing')
+  })
+}
+
 describe('useAuth', () => {
   beforeEach(() => {
     localStorage.clear()
@@ -13,6 +23,10 @@ describe('useAuth', () => {
   })
 
   afterEach(() => {
+    for (const providerType of SDK_PROVIDERS) {
+      vi.doUnmock(`../providers/${providerType}`)
+    }
+    vi.resetModules()
     vi.unstubAllEnvs()
     localStorage.clear()
   })
@@ -140,6 +154,7 @@ describe('useAuth', () => {
   })
 
   it('loads a configured provider asynchronously and falls back when its SDK is missing', async () => {
+    makeProviderUnavailable('auth0')
     vi.stubEnv('VITE_AUTH_PROVIDER', 'auth0')
     const warning = vi.spyOn(console, 'warn').mockImplementation(() => {})
 
@@ -152,9 +167,10 @@ describe('useAuth', () => {
     warning.mockRestore()
   })
 
-  it.each(['ory', 'auth0', 'keycloak', 'cognito'] as const)(
+  it.each(SDK_PROVIDERS)(
     'falls back to mock when the optional %s SDK is unavailable',
     async (providerType) => {
+      makeProviderUnavailable(providerType)
       const warning = vi.spyOn(console, 'warn').mockImplementation(() => {})
 
       const provider = await createAuthProvider(providerType)
