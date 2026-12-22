@@ -279,21 +279,8 @@ if [[ -d "${OUTPUT_DIR}/.claude" ]]; then
     echo "  Updated ${CLAUDE_COUNT} files in .claude/"
 fi
 
-# deployment/ directory - Kubernetes manifests
-if [[ -d "${OUTPUT_DIR}/deployment" ]]; then
-    DEPLOY_COUNT=0
-    while IFS= read -r -d '' file; do
-        if grep -qE "react-template|react_template" "$file" 2>/dev/null; then
-            sed -i "s/react-template/${SED_SLUG}/g" "$file"
-            sed -i "s/react_template/${SED_SLUG_UNDERSCORE}/g" "$file"
-            # Rename so copier renders it (_templates_suffix: ".jinja");
-            # otherwise the Jinja above ships verbatim.
-            mv "$file" "${file}.jinja"
-            ((DEPLOY_COUNT++)) || true
-        fi
-    done < <(find "${OUTPUT_DIR}/deployment" -type f \( -name "*.yaml" -o -name "*.yml" \) -print0 2>/dev/null)
-    echo "  Templated ${DEPLOY_COUNT} files in deployment/ (.jinja)"
-fi
+# Kubernetes manifest rendering is part of the deployment templating helper.
+template_deployment_manifests "${OUTPUT_DIR}" "${SED_SLUG}" "${SED_SLUG_UNDERSCORE}"
 
 # tests/ directory - test files that reference project name.
 # Only .ts/.js: these get real Jinja + a .jinja rename. .tsx is excluded because
