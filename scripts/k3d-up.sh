@@ -6,8 +6,8 @@ if [ -f .env ]; then
   set -a; source .env; set +a
 fi
 
-cluster_name="${CLUSTER_NAME:-react_template}"
-namespace="${NAMESPACE:-warren-enterprises-ltd}"
+cluster_name="${CLUSTER_NAME:-react-template}"
+namespace="${NAMESPACE:-react-template}"
 
 # Validate names (RFC 1123 DNS label: lowercase alphanumeric and hyphens only)
 validate_k8s_name() {

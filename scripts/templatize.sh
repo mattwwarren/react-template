@@ -53,6 +53,7 @@ echo -e "${GREEN}[1/7] Copying project (excluding dev artifacts)...${NC}"
 
 EXCLUDE_PATTERNS=(
     ".git"
+    ".cw"
     "node_modules"
     "dist"
     ".templatized"
@@ -68,6 +69,7 @@ EXCLUDE_PATTERNS=(
     ".github/workflows/publish-template.yml"
     ".github/workflows/validate-template.yml"
     "scripts/templatize.sh"
+    "scripts/templatize-deployment.sh"
     "tests/test_tasks.py"
     "scripts/test/copier-update.sh"
     ".cw"
@@ -111,6 +113,9 @@ assert_templated() {
     fi
 }
 
+# shellcheck source=scripts/templatize-deployment.sh
+source "${SCRIPT_DIR}/templatize-deployment.sh"
+
 # Step 2: Replace references in config files that become .jinja templates
 echo -e "${GREEN}[2/7] Templating config files (.jinja)...${NC}"
 
@@ -118,6 +123,8 @@ echo -e "${GREEN}[2/7] Templating config files (.jinja)...${NC}"
 JINJA_TEMPLATE_FILES=(
     "package.json"
     "devspace.yaml"
+    "scripts/k3d-up.sh"
+    "scripts/k3d-down.sh"
     "docker/Dockerfile"
     "index.html"
     ".copier-config.json"
@@ -127,6 +134,8 @@ JINJA_TEMPLATE_FILES=(
 
 for file in "${JINJA_TEMPLATE_FILES[@]}"; do
     if [[ -f "${OUTPUT_DIR}/${file}" ]]; then
+        template_deployment_defaults "${file}" "${OUTPUT_DIR}/${file}"
+
         # Replace hardcoded values with Jinja2 variables
         if grep -q "react-template" "${OUTPUT_DIR}/${file}" 2>/dev/null; then
             sed -i "s/react-template/${SED_SLUG}/g" "${OUTPUT_DIR}/${file}"
@@ -142,14 +151,13 @@ for file in "${JINJA_TEMPLATE_FILES[@]}"; do
         fi
         if [[ "${file}" == "devspace.yaml" ]]; then
             # Wire k8s dev-container env defaults to the same copier answers as
-            # .env.development (ticket #14). Only the VITE_USE_MOCKS literal and
-            # the API_URL var default are templated; `value: ${API_URL}` is
+            # .env.development (ticket #14). Only the VITE_USE_MOCKS literal is
+            # handled here; the API_URL var default is targeted above. Its
+            # `value: ${API_URL}` is
             # DevSpace runtime interpolation and API_URL keeps `source: env`,
             # so an invocation-time env var still overrides the rendered default.
             sed -i "s|value: \"false\"|value: \"{{ 'true' if use_mocks else 'false' }}\"|" "${OUTPUT_DIR}/${file}"
-            sed -i "s|default: \"http://fastapi-template.warren-enterprises-ltd.svc.cluster.local\"|default: \"{{ api_url }}\"|" "${OUTPUT_DIR}/${file}"
             assert_templated "${OUTPUT_DIR}/${file}" "value: \"{{ 'true' if use_mocks else 'false' }}\""
-            assert_templated "${OUTPUT_DIR}/${file}" "default: \"{{ api_url }}\""
         fi
         if [[ "${file}" == "package.json" ]]; then
             assert_templated "${OUTPUT_DIR}/${file}" "\"description\": {{ description | tojson }}"
@@ -230,6 +238,7 @@ echo -e "${GREEN}[5/7] Templating markdown and config files (.jinja)...${NC}"
 MD_COUNT=0
 for mdfile in "${OUTPUT_DIR}"/*.md; do
     if [[ -f "$mdfile" ]]; then
+        template_deployment_defaults "$(basename "$mdfile")" "$mdfile"
         # Check for any Jinja2 or project references
         if grep -qE "react-template|React Template|\{\{|\{%" "$mdfile" 2>/dev/null; then
             # Keep the public template locator on Copier command lines literal.

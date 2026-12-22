@@ -31,18 +31,26 @@ jobs:
         include:
           - name: default
             data_args: ""
+            expect_k8s_label: "test-project"
+            expect_package_slug: "test-project"
             expect_env: "VITE_AUTH_PROVIDER=mock|VITE_USE_MOCKS=true|VITE_API_URL=http://localhost:8000"
             expect_devspace: "VITE_USE_MOCKS=true|API_URL_DEFAULT=http://localhost:8000"
             expect_description: "A React frontend application"
           - name: auth-ory
             data_args: "--data auth_enabled=true --data auth_provider=ory"
+            expect_k8s_label: "test-project"
+            expect_package_slug: "test-project"
             expect_env: "VITE_AUTH_PROVIDER=ory"
           - name: no-mocks
             data_args: "--data use_mocks=false"
+            expect_k8s_label: "test-project"
+            expect_package_slug: "test-project"
             expect_env: "VITE_USE_MOCKS=false"
             expect_devspace: "VITE_USE_MOCKS=false|API_URL_DEFAULT=http://localhost:8000"
           - name: custom-port-and-api
-            data_args: '--data port=4000 --data api_url=http://backend.internal:9000 --data description="Custom Test App"'
+            data_args: '--data port=4000 --data api_url=http://backend.internal:9000 --data description="Custom Test App" --data project_slug=ops_portal'
+            expect_k8s_label: "ops-portal"
+            expect_package_slug: "ops_portal"
             expect_env: "VITE_API_URL=http://backend.internal:9000"
             expect_vite_port: "4000"
             expect_devspace: "VITE_USE_MOCKS=true|API_URL_DEFAULT=http://backend.internal:9000"
@@ -96,6 +104,121 @@ jobs:
             --data project_name="Test Project" \
             ${{ matrix.data_args }}
 
+      - name: Assert deployment labels and generated docs agree
+        env:
+          EXPECT_K8S_LABEL: ${{ matrix.expect_k8s_label }}
+          EXPECT_PACKAGE_SLUG: ${{ matrix.expect_package_slug }}
+        run: |
+          set -euo pipefail
+
+          jq -e --arg expected "$EXPECT_PACKAGE_SLUG" '.name == $expected' /tmp/test-project/package.json >/dev/null
+          grep -A2 '^  CLUSTER_NAME:' devspace.yaml | grep -x '    default: "react-template"' >/dev/null
+          grep -A2 '^  NAMESPACE:' devspace.yaml | grep -x '    default: "react-template"' >/dev/null
+          grep -A3 '^  API_URL:' devspace.yaml \
+            | grep -x '    default: "http://fastapi-template.react-template.svc.cluster.local"' >/dev/null
+          for key in CLUSTER_NAME NAMESPACE API_URL; do
+            grep -A3 "^  ${key}:" devspace.yaml | grep -x '    source: env' >/dev/null
+          done
+          grep -F "value: \${API_URL}" devspace.yaml >/dev/null
+          grep -x "cluster_name=\"\${CLUSTER_NAME:-react-template}\"" scripts/k3d-up.sh >/dev/null
+          grep -x "namespace=\"\${NAMESPACE:-react-template}\"" scripts/k3d-up.sh >/dev/null
+          grep -x "cluster_name=\"\${CLUSTER_NAME:-react-template}\"" scripts/k3d-down.sh >/dev/null
+
+          for script in scripts/k3d-up.sh scripts/k3d-down.sh; do
+            test -x "/tmp/test-project/${script}"
+          done
+
+          for key in CLUSTER_NAME NAMESPACE; do
+            grep -A2 "^  ${key}:" /tmp/test-project/devspace.yaml \
+              | grep -x "    default: \"${EXPECT_K8S_LABEL}\"" >/dev/null
+            grep -qF "| \`${key}\` | \`${EXPECT_K8S_LABEL}\` |" /tmp/test-project/README.md
+          done
+          for key in CLUSTER_NAME NAMESPACE API_URL; do
+            grep -A3 "^  ${key}:" /tmp/test-project/devspace.yaml \
+              | grep -x '    source: env' >/dev/null
+          done
+          grep -F "value: \${API_URL}" /tmp/test-project/devspace.yaml >/dev/null
+          grep -x "cluster_name=\"\${CLUSTER_NAME:-${EXPECT_K8S_LABEL}}\"" \
+            /tmp/test-project/scripts/k3d-up.sh >/dev/null
+          grep -x "namespace=\"\${NAMESPACE:-${EXPECT_K8S_LABEL}}\"" \
+            /tmp/test-project/scripts/k3d-up.sh >/dev/null
+          grep -x "cluster_name=\"\${CLUSTER_NAME:-${EXPECT_K8S_LABEL}}\"" \
+            /tmp/test-project/scripts/k3d-down.sh >/dev/null
+
+          author_namespace="warren-enterprises-""ltd"
+          if grep -rnF --exclude-dir=.git --exclude-dir=node_modules \
+            -- "$author_namespace" devspace.yaml scripts/k3d-up.sh scripts/k3d-down.sh \
+            scripts/templatize.sh \
+            scripts/templatize-deployment.sh README.md /tmp/test-project; then
+            echo "Author-specific namespace found in checkout or generated project"
+            exit 1
+          else
+            result=$?
+            if [ "$result" -ne 1 ]; then
+              echo "Could not scan checkout or generated project (grep exit $result)"
+              exit "$result"
+            fi
+          fi
+
+      # PATH is an empty directory, so a run that passes name validation stops at
+      # the k3d availability check without touching a cluster.
+      - name: Assert startup scripts validate names
+        run: |
+          set -euo pipefail
+
+          env_bin="$(command -v env)"
+          bash_bin="$(command -v bash)"
+          scripts=("$PWD/scripts/k3d-up.sh" /tmp/test-project/scripts/k3d-up.sh)
+          isolated_dir="$(mktemp -d)"
+          cd "$isolated_dir"
+          missing_k3d="k3d is required but not installed."
+
+          expect_failure() {
+            local script="$1" expected="$2" output
+            shift 2
+            if output="$("$env_bin" -u CLUSTER_NAME -u NAMESPACE "$@" \
+              PATH="$isolated_dir" "$bash_bin" "$script" 2>&1)"; then
+              echo "Expected ${script} to fail with: ${expected}"
+              exit 1
+            fi
+            if ! grep -qxF -- "$expected" <<< "$output"; then
+              echo "Expected ${script} to report: ${expected}"
+              printf '%s\n' "$output"
+              exit 1
+            fi
+          }
+
+          for script in "${scripts[@]}"; do
+            expect_failure "$script" "$missing_k3d"
+            expect_failure "$script" "$missing_k3d" CLUSTER_NAME=other-cluster NAMESPACE=other-namespace
+            expect_failure "$script" "ERROR: Invalid cluster name 'bad_cluster'" CLUSTER_NAME=bad_cluster
+            expect_failure "$script" "ERROR: Invalid namespace 'bad_namespace'" NAMESPACE=bad_namespace
+          done
+          echo "OK: startup scripts validate default and overridden names"
+
+      # k3d rejects cluster names over 32 characters. This slug has a hyphen at
+      # position 32, so truncation must also trim it.
+      - name: Assert long slug is capped for k3d
+        if: matrix.name == 'default'
+        run: |
+          set -euo pipefail
+
+          slug="customer-onboarding-portal-webx-frontend"
+          label="customer-onboarding-portal-webx"
+          dest="$(mktemp -d)/long-slug"
+          copier copy .templatized "$dest" --defaults --trust --skip-tasks \
+            --data project_name="Test Project" --data project_slug="$slug"
+
+          for key in CLUSTER_NAME NAMESPACE; do
+            grep -A2 "^  ${key}:" "$dest/devspace.yaml" \
+              | grep -x "    default: \"${label}\"" >/dev/null
+            grep -qF "| \`${key}\` | \`${label}\` |" "$dest/README.md"
+          done
+          grep -x "cluster_name=\"\${CLUSTER_NAME:-${label}}\"" "$dest/scripts/k3d-up.sh" >/dev/null
+          grep -x "namespace=\"\${NAMESPACE:-${label}}\"" "$dest/scripts/k3d-up.sh" >/dev/null
+          grep -x "cluster_name=\"\${CLUSTER_NAME:-${label}}\"" "$dest/scripts/k3d-down.sh" >/dev/null
+          echo "OK: long slug capped to ${label}"
+
       - name: Assert generated HTML title
         run: |
           grep -qF '<title>Test Project</title>' /tmp/test-project/index.html \
@@ -139,11 +262,11 @@ jobs:
             key="${pair%%=*}"; val="${pair#*=}"
             case "$key" in
               VITE_USE_MOCKS)
-                grep -A1 'name: VITE_USE_MOCKS' /tmp/test-project/devspace.yaml | grep -qF "value: \"${val}\"" \
+                grep -A1 'name: VITE_USE_MOCKS' /tmp/test-project/devspace.yaml | grep -F "value: \"${val}\"" >/dev/null \
                   || { echo "Missing devspace.yaml VITE_USE_MOCKS=${val}"; exit 1; }
                 ;;
               API_URL_DEFAULT)
-                grep -A1 '  API_URL:' /tmp/test-project/devspace.yaml | grep -qF "default: \"${val}\"" \
+                grep -A1 '  API_URL:' /tmp/test-project/devspace.yaml | grep -F "default: \"${val}\"" >/dev/null \
                   || { echo "Missing devspace.yaml API_URL default=${val}"; exit 1; }
                 ;;
               *)
@@ -173,6 +296,9 @@ jobs:
             /tmp/test-project/.env.example \
             /tmp/test-project/vite.config.ts \
             /tmp/test-project/devspace.yaml \
+            /tmp/test-project/README.md \
+            /tmp/test-project/scripts/k3d-up.sh \
+            /tmp/test-project/scripts/k3d-down.sh \
             /tmp/test-project/deployment \
             /tmp/test-project/tests; then
             echo "Unrendered template marker found"
@@ -399,6 +525,8 @@ jobs:
       - name: Summary
         if: always()
         run: |
-          echo "## Validation: ${{ matrix.name }}" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "Configuration: \`${{ matrix.data_args || 'defaults' }}\`" >> $GITHUB_STEP_SUMMARY
+          {
+            echo "## Validation: ${{ matrix.name }}"
+            echo ""
+            echo "Configuration: \`${{ matrix.data_args || 'defaults' }}\`"
+          } >> "$GITHUB_STEP_SUMMARY"

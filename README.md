@@ -151,8 +151,10 @@ devspace dev
 ```
 
 **Configuration:**
-- Uses own cluster: `react_template`
-- API URL defaults to mock service or external URL
+- Cluster and namespace default to the same DNS-safe label derived from the project slug.
+- The label is lowercase; dots and underscores become hyphens, unsupported characters are removed, and the result is capped at 32 characters because k3d rejects longer cluster names.
+- Set `CLUSTER_NAME` and `NAMESPACE` explicitly for a shared cluster or when another project resolves to the same label.
+- The runnable checkout points `API_URL` at its sibling API service in the checkout namespace. Generated projects use the Copier `api_url` answer instead, defaulting to `http://localhost:8000`.
 - Set `VITE_USE_MOCKS=true` for mock data
 
 ### Option B: Full-Stack Deployment
@@ -170,7 +172,8 @@ CLUSTER_NAME=fullstack devspace dev
 
 # Terminal 2: Start frontend (same cluster)
 cd react-template
-CLUSTER_NAME=fullstack API_URL=http://fastapi-template.warren-enterprises-ltd.svc.cluster.local devspace dev
+CLUSTER_NAME=fullstack API_URL=http://fastapi-template.backend.svc.cluster.local devspace dev
+# Replace "backend" with the namespace containing the API service if needed.
 ```
 
 **Method 2: Workspace DevSpace (Recommended)**
@@ -200,9 +203,9 @@ See [Workspace DevSpace Configuration](#workspace-devspace-configuration) below.
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `CLUSTER_NAME` | `react_template` | k3d cluster name |
-| `NAMESPACE` | `warren-enterprises-ltd` | Kubernetes namespace |
-| `API_URL` | (in-cluster service) | Backend API URL |
+| `CLUSTER_NAME` | `react-template` | DNS-safe label derived from the project slug |
+| `NAMESPACE` | `react-template` | Same DNS-safe label as `CLUSTER_NAME` |
+| `API_URL` | Checkout: sibling API service; generated: Copier `api_url` answer | Backend API URL |
 | `VITE_USE_MOCKS` | `false` | Enable MSW mock handlers |
 
 ---
