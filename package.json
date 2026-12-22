@@ -16,7 +16,7 @@
     "test:coverage": "vitest run --coverage",
     "test:e2e": "playwright test",
     "test:integration": "playwright test --config playwright.integration.config.ts",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc -b --noEmit",
     "generate:types": "bash scripts/generate-types.sh",
     "check:types": "bash scripts/generate-types.sh --check",
     "docker:dev": "docker build -f docker/Dockerfile --target dev -t react-template:dev .",
