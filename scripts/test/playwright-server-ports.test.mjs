@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { createServer } from "node:http";
 import { join } from "node:path";
 import { test } from "node:test";
 import {
@@ -54,17 +53,18 @@ test("explicit occupied ports fail before tests, while an occupied starting port
   }
 });
 
-test("--list does not launch a server", { skip: !existsSync(SERVER_HELPER) }, async () => {
+test("--list does not launch a server", { timeout: 60000, skip: !existsSync(SERVER_HELPER) }, async () => {
   const project = makeProject("discovery");
-  const port = await freePort();
-  const result = await runAsync(project, "playwright.config.ts", ["--list"], { E2E_PORT: String(port) });
-  assert.equal(result.status, 0, `test discovery failed\n${result.stdout}\n${result.stderr}`);
-  assert.equal(existsSync(sentinelPath(project)), false, "--list must not run test bodies");
-  const listener = createServer();
-  const connected = await new Promise((resolve) => {
-    listener.once("error", () => resolve(false));
-    listener.listen(port, "127.0.0.1", () => resolve(true));
-  });
-  if (connected) await closeHttp(listener);
-  assert.equal(connected, true, "--list must not start the configured Vite server");
+  // Held for the whole run: an owned launch passes --strictPort, so starting a server would fail the command.
+  const listener = await startHttp(0, (_req, res) => res.writeHead(200).end("foreign"));
+  try {
+    const result = await runAsync(project, "playwright.config.ts", ["--list"], {
+      E2E_PORT: String(listener.address().port),
+      E2E_TEST_BODY_SENTINEL: sentinelPath(project),
+    });
+    assert.equal(result.status, 0, `test discovery failed\n${result.stdout}\n${result.stderr}`);
+    assert.equal(existsSync(sentinelPath(project)), false, "--list must not run test bodies");
+  } finally {
+    await closeHttp(listener);
+  }
 });
