@@ -180,6 +180,42 @@ jobs:
             fi
           fi
 
+      # PATH is an empty directory, so a run that passes name validation stops at
+      # the k3d availability check without touching a cluster.
+      - name: Assert startup scripts validate names
+        run: |
+          set -euo pipefail
+
+          env_bin="$(command -v env)"
+          bash_bin="$(command -v bash)"
+          scripts=("$PWD/scripts/k3d-up.sh" /tmp/test-project/scripts/k3d-up.sh)
+          isolated_dir="$(mktemp -d)"
+          cd "$isolated_dir"
+          missing_k3d="k3d is required but not installed."
+
+          expect_failure() {
+            local script="$1" expected="$2" output
+            shift 2
+            if output="$("$env_bin" -u CLUSTER_NAME -u NAMESPACE "$@" \
+              PATH="$isolated_dir" "$bash_bin" "$script" 2>&1)"; then
+              echo "Expected ${script} to fail with: ${expected}"
+              exit 1
+            fi
+            if ! grep -qxF -- "$expected" <<< "$output"; then
+              echo "Expected ${script} to report: ${expected}"
+              printf '%s\n' "$output"
+              exit 1
+            fi
+          }
+
+          for script in "${scripts[@]}"; do
+            expect_failure "$script" "$missing_k3d"
+            expect_failure "$script" "$missing_k3d" CLUSTER_NAME=other-cluster NAMESPACE=other-namespace
+            expect_failure "$script" "ERROR: Invalid cluster name 'bad_cluster'" CLUSTER_NAME=bad_cluster
+            expect_failure "$script" "ERROR: Invalid namespace 'bad_namespace'" NAMESPACE=bad_namespace
+          done
+          echo "OK: startup scripts validate default and overridden names"
+
       - name: Assert generated HTML title
         run: |
           grep -qF '<title>Test Project</title>' /tmp/test-project/index.html \
