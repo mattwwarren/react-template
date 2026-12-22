@@ -63,8 +63,8 @@ jobs:
     name: Validate (${{ matrix.name }})
 
     env:
-      # Trees that get the full gate and the image smoke test. The default row
-      # also checks the Copier-updated project.
+      # Trees that get the static assertions, full gate and image smoke test. The
+      # default row also checks the Copier-updated project.
       PROJECT_DIRS: ${{ matrix.name == 'default' && '/tmp/test-project /tmp/update-project' || '/tmp/test-project' }}
 
     steps:
@@ -214,7 +214,6 @@ jobs:
         run: |
           set -euo pipefail
 
-          jq -e --arg expected "$EXPECT_PACKAGE_SLUG" '.name == $expected' /tmp/test-project/package.json >/dev/null
           grep -A2 '^  CLUSTER_NAME:' devspace.yaml | grep -x '    default: "react-template"' >/dev/null
           grep -A2 '^  NAMESPACE:' devspace.yaml | grep -x '    default: "react-template"' >/dev/null
           grep -A3 '^  API_URL:' devspace.yaml \
@@ -227,32 +226,37 @@ jobs:
           grep -x "namespace=\"\${NAMESPACE:-react-template}\"" scripts/k3d-up.sh >/dev/null
           grep -x "cluster_name=\"\${CLUSTER_NAME:-react-template}\"" scripts/k3d-down.sh >/dev/null
 
-          for script in scripts/k3d-up.sh scripts/k3d-down.sh; do
-            test -x "/tmp/test-project/${script}"
-          done
+          read -ra projects <<< "$PROJECT_DIRS"
+          for project in "${projects[@]}"; do
+            jq -e --arg expected "$EXPECT_PACKAGE_SLUG" '.name == $expected' "$project"/package.json >/dev/null
 
-          for key in CLUSTER_NAME NAMESPACE; do
-            grep -A2 "^  ${key}:" /tmp/test-project/devspace.yaml \
-              | grep -x "    default: \"${EXPECT_K8S_LABEL}\"" >/dev/null
-            grep -qF "| \`${key}\` | \`${EXPECT_K8S_LABEL}\` |" /tmp/test-project/README.md
+            for script in scripts/k3d-up.sh scripts/k3d-down.sh; do
+              test -x "$project/${script}"
+            done
+
+            for key in CLUSTER_NAME NAMESPACE; do
+              grep -A2 "^  ${key}:" "$project"/devspace.yaml \
+                | grep -x "    default: \"${EXPECT_K8S_LABEL}\"" >/dev/null
+              grep -qF "| \`${key}\` | \`${EXPECT_K8S_LABEL}\` |" "$project"/README.md
+            done
+            for key in CLUSTER_NAME NAMESPACE API_URL; do
+              grep -A3 "^  ${key}:" "$project"/devspace.yaml \
+                | grep -x '    source: env' >/dev/null
+            done
+            grep -F "value: \${API_URL}" "$project"/devspace.yaml >/dev/null
+            grep -x "cluster_name=\"\${CLUSTER_NAME:-${EXPECT_K8S_LABEL}}\"" \
+              "$project"/scripts/k3d-up.sh >/dev/null
+            grep -x "namespace=\"\${NAMESPACE:-${EXPECT_K8S_LABEL}}\"" \
+              "$project"/scripts/k3d-up.sh >/dev/null
+            grep -x "cluster_name=\"\${CLUSTER_NAME:-${EXPECT_K8S_LABEL}}\"" \
+              "$project"/scripts/k3d-down.sh >/dev/null
           done
-          for key in CLUSTER_NAME NAMESPACE API_URL; do
-            grep -A3 "^  ${key}:" /tmp/test-project/devspace.yaml \
-              | grep -x '    source: env' >/dev/null
-          done
-          grep -F "value: \${API_URL}" /tmp/test-project/devspace.yaml >/dev/null
-          grep -x "cluster_name=\"\${CLUSTER_NAME:-${EXPECT_K8S_LABEL}}\"" \
-            /tmp/test-project/scripts/k3d-up.sh >/dev/null
-          grep -x "namespace=\"\${NAMESPACE:-${EXPECT_K8S_LABEL}}\"" \
-            /tmp/test-project/scripts/k3d-up.sh >/dev/null
-          grep -x "cluster_name=\"\${CLUSTER_NAME:-${EXPECT_K8S_LABEL}}\"" \
-            /tmp/test-project/scripts/k3d-down.sh >/dev/null
 
           author_namespace="warren-enterprises-""ltd"
           if grep -rnF --exclude-dir=.git --exclude-dir=node_modules \
             -- "$author_namespace" devspace.yaml scripts/k3d-up.sh scripts/k3d-down.sh \
             scripts/templatize.sh \
-            scripts/templatize-deployment.sh README.md /tmp/test-project; then
+            scripts/templatize-deployment.sh README.md "${projects[@]}"; then
             echo "Author-specific namespace found in checkout or generated project"
             exit 1
           else
@@ -271,7 +275,11 @@ jobs:
 
           env_bin="$(command -v env)"
           bash_bin="$(command -v bash)"
-          scripts=("$PWD/scripts/k3d-up.sh" /tmp/test-project/scripts/k3d-up.sh)
+          scripts=("$PWD/scripts/k3d-up.sh")
+          read -ra projects <<< "$PROJECT_DIRS"
+          for project in "${projects[@]}"; do
+            scripts+=("$project/scripts/k3d-up.sh")
+          done
           isolated_dir="$(mktemp -d)"
           cd "$isolated_dir"
           missing_k3d="k3d is required but not installed."
@@ -324,11 +332,20 @@ jobs:
 
       - name: Assert generated HTML title
         run: |
-          grep -qF '<title>Test Project</title>' /tmp/test-project/index.html \
-            || { echo "Expected <title>Test Project</title> in /tmp/test-project/index.html"; exit 1; }
+          set -euo pipefail
+          read -ra projects <<< "$PROJECT_DIRS"
+          for project in "${projects[@]}"; do
+            grep -qF '<title>Test Project</title>' "$project/index.html" \
+              || { echo "Expected <title>Test Project</title> in $project/index.html"; exit 1; }
+          done
 
       - name: Assert generated Vitest config matches source
-        run: cmp vitest.config.ts /tmp/test-project/vitest.config.ts
+        run: |
+          set -euo pipefail
+          read -ra projects <<< "$PROJECT_DIRS"
+          for project in "${projects[@]}"; do
+            cmp vitest.config.ts "$project/vitest.config.ts"
+          done
 
       # .env.example is checked alongside .env.development: _tasks.py copies it to
       # .env.development.local, which Vite loads with higher precedence.
@@ -337,14 +354,18 @@ jobs:
         env:
           EXPECT_ENV: ${{ matrix.expect_env }}
         run: |
-          IFS='|' read -ra LINES <<< "${EXPECT_ENV}"
-          for envfile in .env.development .env.example; do
-            for line in "${LINES[@]}"; do
-              grep -qxF "${line}" "/tmp/test-project/${envfile}" \
-                || { echo "Missing ${envfile} line: ${line}"; exit 1; }
+          set -euo pipefail
+          read -ra projects <<< "$PROJECT_DIRS"
+          for project in "${projects[@]}"; do
+            IFS='|' read -ra LINES <<< "${EXPECT_ENV}"
+            for envfile in .env.development .env.example; do
+              for line in "${LINES[@]}"; do
+                grep -qxF "${line}" "$project/${envfile}" \
+                  || { echo "Missing ${envfile} line: ${line}"; exit 1; }
+              done
             done
+            echo "OK: env wiring (${EXPECT_ENV})"
           done
-          echo "OK: env wiring (${EXPECT_ENV})"
 
       - name: Assert vite.config.ts port wiring
         if: matrix.expect_vite_port
@@ -360,94 +381,114 @@ jobs:
         env:
           EXPECT_DEVSPACE: ${{ matrix.expect_devspace }}
         run: |
-          IFS='|' read -ra PAIRS <<< "${EXPECT_DEVSPACE}"
-          for pair in "${PAIRS[@]}"; do
-            key="${pair%%=*}"; val="${pair#*=}"
-            case "$key" in
-              VITE_USE_MOCKS)
-                grep -A1 'name: VITE_USE_MOCKS' /tmp/test-project/devspace.yaml | grep -F "value: \"${val}\"" >/dev/null \
-                  || { echo "Missing devspace.yaml VITE_USE_MOCKS=${val}"; exit 1; }
-                ;;
-              API_URL_DEFAULT)
-                grep -A1 '  API_URL:' /tmp/test-project/devspace.yaml | grep -F "default: \"${val}\"" >/dev/null \
-                  || { echo "Missing devspace.yaml API_URL default=${val}"; exit 1; }
-                ;;
-              *)
-                echo "Unknown expect_devspace key: ${key}"; exit 1
-                ;;
-            esac
+          set -euo pipefail
+          read -ra projects <<< "$PROJECT_DIRS"
+          for project in "${projects[@]}"; do
+            IFS='|' read -ra PAIRS <<< "${EXPECT_DEVSPACE}"
+            for pair in "${PAIRS[@]}"; do
+              key="${pair%%=*}"; val="${pair#*=}"
+              case "$key" in
+                VITE_USE_MOCKS)
+                  grep -A1 'name: VITE_USE_MOCKS' "$project/devspace.yaml" | grep -F "value: \"${val}\"" >/dev/null \
+                    || { echo "Missing devspace.yaml VITE_USE_MOCKS=${val}"; exit 1; }
+                  ;;
+                API_URL_DEFAULT)
+                  grep -A1 '  API_URL:' "$project/devspace.yaml" | grep -F "default: \"${val}\"" >/dev/null \
+                    || { echo "Missing devspace.yaml API_URL default=${val}"; exit 1; }
+                  ;;
+                *)
+                  echo "Unknown expect_devspace key: ${key}"; exit 1
+                  ;;
+              esac
+            done
+            echo "OK: devspace.yaml wiring (${EXPECT_DEVSPACE})"
           done
-          echo "OK: devspace.yaml wiring (${EXPECT_DEVSPACE})"
 
       - name: Assert package.json description wiring
         if: matrix.expect_description
         env:
           EXPECT_DESCRIPTION: ${{ matrix.expect_description }}
         run: |
-          grep -qF "\"description\": \"${EXPECT_DESCRIPTION}\"" /tmp/test-project/package.json \
-            || { echo "Missing package.json description=${EXPECT_DESCRIPTION}"; exit 1; }
-          echo "OK: package.json description"
+          set -euo pipefail
+          read -ra projects <<< "$PROJECT_DIRS"
+          for project in "${projects[@]}"; do
+            grep -qF "\"description\": \"${EXPECT_DESCRIPTION}\"" "$project/package.json" \
+              || { echo "Missing package.json description=${EXPECT_DESCRIPTION}"; exit 1; }
+            echo "OK: package.json description"
+          done
 
       # Scoped to the paths ticket #14 touches -- a repo-wide grep would
       # false-positive on JSX {{ }} object literals and Actions ${{ }} syntax.
       - name: Check no unrendered template markers in fixed paths
         run: |
-          # --exclude=axe.mjs: the installer-managed helper's JSDoc `{{ within?: string }}`
-          # is a TS type, not a Copier marker; the helper ships verbatim and is never edited.
-          if grep -rnE --exclude=axe.mjs '\{\{|\{%|__PROJECT_(NAME|SLUG|SLUG_UNDERSCORE)__' \
-            /tmp/test-project/.env.development \
-            /tmp/test-project/.env.example \
-            /tmp/test-project/vite.config.ts \
-            /tmp/test-project/devspace.yaml \
-            /tmp/test-project/README.md \
-            /tmp/test-project/scripts/k3d-up.sh \
-            /tmp/test-project/scripts/k3d-down.sh \
-            /tmp/test-project/deployment \
-            /tmp/test-project/tests; then
-            echo "Unrendered template marker found"
-            exit 1
-          fi
-          echo "OK: no unrendered template markers"
+          set -euo pipefail
+          read -ra projects <<< "$PROJECT_DIRS"
+          for project in "${projects[@]}"; do
+            # --exclude=axe.mjs: the installer-managed helper's JSDoc `{{ within?: string }}`
+            # is a TS type, not a Copier marker; the helper ships verbatim and is never edited.
+            if grep -rnE --exclude=axe.mjs '\{\{|\{%|__PROJECT_(NAME|SLUG|SLUG_UNDERSCORE)__' \
+              "$project/.env.development" \
+              "$project/.env.example" \
+              "$project/vite.config.ts" \
+              "$project/devspace.yaml" \
+              "$project/README.md" \
+              "$project/scripts/k3d-up.sh" \
+              "$project/scripts/k3d-down.sh" \
+              "$project/deployment" \
+              "$project/tests"; then
+              echo "Unrendered template marker found"
+              exit 1
+            fi
+            echo "OK: no unrendered template markers"
+          done
 
       - name: Assert default project is standalone and gate-ready
         if: matrix.name == 'default'
-        working-directory: /tmp/test-project
         run: |
           set -euo pipefail
 
-          head_sha="$(git rev-parse --verify 'HEAD^{commit}')"
-          [[ "$head_sha" =~ ^([[:xdigit:]]{40}|[[:xdigit:]]{64})$ ]]
-          test "$(git log -1 --format=%s)" = "Initial commit from react-template"
-          test -f package-lock.json
-          test -x scripts/ci-local.sh
-          test -f .github/workflows/ci.yml
-          test -f harness.config.json
-          test -f tests/fixtures/openapi-stub.json
-          test ! -e .github/workflows/publish-template.yml
-          test ! -e .github/workflows/validate-template.yml
-          test -f src/api/generated/types.ts
+          # A subshell body gives each project its own directory and EXIT trap.
+          check_project() (
+            cd "$1"
+            head_sha="$(git rev-parse --verify 'HEAD^{commit}')"
+            [[ "$head_sha" =~ ^([[:xdigit:]]{40}|[[:xdigit:]]{64})$ ]]
+            test "$(git log -1 --format=%s)" = "Initial commit from react-template"
+            test -f package-lock.json
+            test -x scripts/ci-local.sh
+            test -f .github/workflows/ci.yml
+            test -f harness.config.json
+            test -f tests/fixtures/openapi-stub.json
+            test ! -e .github/workflows/publish-template.yml
+            test ! -e .github/workflows/validate-template.yml
+            test -f src/api/generated/types.ts
 
-          for harness_file in \
-            scripts/check-no-suppressions.sh \
-            scripts/check-size-budget.mjs \
-            scripts/check-layering.mjs \
-            scripts/check-import-cycles.mjs \
-            scripts/check-design-tokens.mjs \
-            scripts/check-ratchets.mjs \
-            scripts/run-harness-tests.mjs \
-            scripts/lib/run-gate.mjs; do
-            test -f "$harness_file"
+            for harness_file in \
+              scripts/check-no-suppressions.sh \
+              scripts/check-size-budget.mjs \
+              scripts/check-layering.mjs \
+              scripts/check-import-cycles.mjs \
+              scripts/check-design-tokens.mjs \
+              scripts/check-ratchets.mjs \
+              scripts/run-harness-tests.mjs \
+              scripts/lib/run-gate.mjs; do
+              test -f "$harness_file"
+            done
+            test -d scripts/test
+
+            if grep -R -nE '__PROJECT_(NAME|SLUG|SLUG_UNDERSCORE)__' src/components/layout; then
+              echo "Unresolved layout name placeholder found" >&2
+              exit 1
+            fi
+
+            grep -qF 'copier copy gh:mattwwarren/react-template --vcs-ref copier --trust' README.md \
+              || { echo "Rendered README lost the trusted upstream Copier command" >&2; exit 1; }
+            echo "OK: default project has committed HEAD $head_sha and standalone gate inputs"
+          )
+
+          read -ra projects <<< "$PROJECT_DIRS"
+          for project in "${projects[@]}"; do
+            check_project "$project"
           done
-          test -d scripts/test
-
-          if grep -R -nE '__PROJECT_(NAME|SLUG|SLUG_UNDERSCORE)__' src/components/layout; then
-            echo "Unresolved layout name placeholder found" >&2
-            exit 1
-          fi
-
-          grep -qF 'copier copy gh:mattwwarren/react-template --vcs-ref copier --trust' README.md \
-            || { echo "Rendered README lost the trusted upstream Copier command" >&2; exit 1; }
-          echo "OK: default project has committed HEAD $head_sha and standalone gate inputs"
 
       - name: Run full generated project gate in Playwright container
         if: matrix.full_gate
@@ -509,24 +550,33 @@ jobs:
 
       - name: Ensure typecheck rejects source errors
         if: matrix.name == 'default'
-        working-directory: /tmp/test-project
         run: |
           set -euo pipefail
-          probe="$(mktemp src/typecheck-probe-XXXXXX.ts)"
-          trap 'rm -f "$probe"' EXIT
-          printf '%s\n' "export const probe: number = 'invalid'" > "$probe"
 
-          if typecheck_output="$(npm run typecheck 2>&1)"; then
-            printf '%s\n' "$typecheck_output"
-            echo "Expected npm run typecheck to fail for $probe"
-            exit 1
-          fi
+          # A subshell body gives each project its own directory and EXIT trap.
+          check_project() (
+            cd "$1"
+            probe="$(mktemp src/typecheck-probe-XXXXXX.ts)"
+            trap 'rm -f "$probe"' EXIT
+            printf '%s\n' "export const probe: number = 'invalid'" > "$probe"
 
-          if ! printf '%s\n' "$typecheck_output" | grep -F "$probe" | grep -F 'TS2322'; then
-            printf '%s\n' "$typecheck_output"
-            echo "Expected a TS2322 diagnostic for $probe"
-            exit 1
-          fi
+            if typecheck_output="$(npm run typecheck 2>&1)"; then
+              printf '%s\n' "$typecheck_output"
+              echo "Expected npm run typecheck to fail for $probe"
+              exit 1
+            fi
+
+            if ! printf '%s\n' "$typecheck_output" | grep -F "$probe" | grep -F 'TS2322'; then
+              printf '%s\n' "$typecheck_output"
+              echo "Expected a TS2322 diagnostic for $probe"
+              exit 1
+            fi
+          )
+
+          read -ra projects <<< "$PROJECT_DIRS"
+          for project in "${projects[@]}"; do
+            check_project "$project"
+          done
 
       - name: Check API type snapshot
         if: ${{ !matrix.full_gate }}
