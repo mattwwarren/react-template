@@ -47,7 +47,8 @@ test('Vite skips optional auth SDKs in development and externalizes them in buil
   expect(loaded?.config.optimizeDeps?.exclude).toEqual(optionalAuthSdks)
 })
 
-test('Vite proxies the configured API URL only for the development server', async (_fixtures, testInfo) => {
+test('Vite proxies the configured API URL only for the development server', async () => {
+  const testInfo = test.info()
   const sourceConfig = fileURLToPath(new URL('../../vite.config.ts', import.meta.url))
   const configDir = testInfo.outputPath('vite-proxy-config')
   const configPath = join(configDir, 'vite.config.ts')
