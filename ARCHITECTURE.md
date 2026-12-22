@@ -40,13 +40,7 @@ to the `copier` branch.
 >   conditional codegen, keeping the template a working demonstration of
 >   every supported pattern. Remaining, narrower gaps: production Docker /
 >   nginx ports, DevSpace/Docker/Playwright development port references, and
->   documentation examples remain fixed; and
->   `vite.config.ts`'s dev-server `/api` proxy target (line 18) still reads
->   raw `process.env.VITE_API_URL` at config-eval time rather than the wired
->   `.env.development` file, so it stays pinned to `http://localhost:8000`
->   regardless of the answered `api_url` unless a shell env var is set —
->   closing that would require converting `vite.config.ts` to the `loadEnv()`
->   function form, out of scope here.
+>   documentation examples remain fixed.
 
 ## Layering
 

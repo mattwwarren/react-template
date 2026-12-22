@@ -20,9 +20,14 @@ npm install
 npm run dev:mock
 
 # Development with real API
-npm run generate:types  # Requires backend at localhost:8000
-npm run dev
+VITE_USE_MOCKS=false npm run dev
+
+# Optional: generate API types from the backend OpenAPI spec
+npm run generate:types
 ```
+
+Vite proxies same-origin `/api` to `VITE_API_URL`; edit `.env.development.local` and restart for overrides.
+See [CONFIGURATION-GUIDE.md](CONFIGURATION-GUIDE.md) for precedence and production settings.
 
 ## Technology Stack
 

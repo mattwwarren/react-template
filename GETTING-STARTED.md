@@ -87,17 +87,25 @@ npm run dev:mock
 
 ### Option B: Connected Development (Real API)
 
-Connect to a running backend:
+Connect to a running backend by setting `VITE_API_URL` in
+`.env.development.local`; update only that value, not the whole file:
+
+```env
+# In .env.development.local, update only this setting without replacing other values
+VITE_API_URL=http://localhost:8000
+```
+
+Then disable the generated project's default MSW setting for this run and
+start the frontend:
 
 ```bash
-# Configure API URL in .env.development
-echo "VITE_API_URL=http://localhost:8000" > .env.development
-
-# Start frontend
-npm run dev
-
-# Backend must be running at configured URL
+VITE_USE_MOCKS=false npm run dev
 ```
+
+Browser requests use same-origin `/api/...`; Vite strips the prefix before
+proxying. Shell values override `.env.development.local`, `.env.development`,
+`.env.local`, and `.env`. Restart after edits; generate types separately with
+`npm run generate:types`.
 
 ### Option C: DevSpace Development (Kubernetes)
 
@@ -277,7 +285,7 @@ VITE_USE_MOCKS=false
 VITE_USE_MOCKS=true
 
 # .env.production
-VITE_API_URL=https://api.example.com
+VITE_API_URL=/api
 
 # Auth variables (when auth_enabled=true)
 VITE_ORY_URL=https://your-ory-instance.com
@@ -320,7 +328,10 @@ npx shadcn@latest add form
 
 ### "CORS error when connecting to API"
 
-Configure your backend to allow the frontend origin:
+Before changing CORS, confirm in browser DevTools that requests use same-origin
+`/api/...` and Vite forwards the prefix-stripped path to the configured target.
+CORS applies to direct cross-origin browser calls; configure it only for that
+case:
 
 ```python
 # FastAPI backend
