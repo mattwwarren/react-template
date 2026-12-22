@@ -182,6 +182,8 @@ Parts run in the order you pass them:
 - `build`: API type checks, cold-start smoke test, Playwright server checks and production build.
 - `e2e`: full Playwright suite. Add `shard N/M` immediately after `e2e` to select a shard.
 
+Both `types` and `build` create API types from the bundled stub only when the generated regular file is missing. An existing regular file, including one created while stub generation runs, is preserved.
+
 Unknown parts and invalid shard fractions (including zero or `N > M`) print usage and exit 2 before dependency installation.
 
 ```bash

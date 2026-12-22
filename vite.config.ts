@@ -1,6 +1,41 @@
+import { createHash } from 'node:crypto'
+import { realpathSync } from 'node:fs'
 import path from 'node:path'
 import react from '@vitejs/plugin-react'
 import { defineConfig, loadEnv } from 'vite'
+
+const REUSABLE_ID = 'e2e-reusable-mock'
+
+function e2eIdentityPlugin(id: string, mock: boolean) {
+  let rootSha256 = ''
+  return {
+    name: 'playwright-server-identity',
+    configResolved(config: { root: string }) {
+      rootSha256 = createHash('sha256').update(realpathSync(config.root)).digest('hex')
+    },
+    configureServer(server: import('vite').ViteDevServer) {
+      server.middlewares.use((request, response, next) => {
+        if (request.method !== 'GET' || request.url !== '/__e2e/identity') {
+          next()
+          return
+        }
+        response.statusCode = 200
+        response.setHeader('content-type', 'application/json; charset=utf-8')
+        response.setHeader('cache-control', 'no-store, no-cache, must-revalidate')
+        response.setHeader('pragma', 'no-cache')
+        response.end(JSON.stringify({ id, mock, rootSha256 }))
+      })
+
+      server.httpServer?.once('listening', () => {
+        const address = server.httpServer?.address()
+        if (!address || typeof address === 'string') {
+          throw new Error('Playwright Vite server did not bind a TCP port')
+        }
+        console.log(`E2E_SERVER_READY port=${address.port}`)
+      })
+    },
+  }
+}
 
 // These SDKs are installed only for the selected auth provider, so skip packages
 // that may be absent during Vite's dev dependency scan and keep them external in builds.
@@ -31,10 +66,15 @@ function getDevApiTarget(apiUrl: string | undefined): string {
 // https://vite.dev/config/
 export default defineConfig(({ command, mode, isPreview }) => {
   const isDevServer = command === 'serve' && !isPreview
+  const viteEnv = loadEnv(mode, __dirname, 'VITE_')
+  const isMock = viteEnv.VITE_USE_MOCKS === 'true'
+  const serverId =
+    process.env.E2E_SERVER_ID ??
+    (process.env.E2E_REUSE_SERVER === '1' && isMock ? REUSABLE_ID : undefined)
   const proxy = isDevServer
     ? {
         '/api': {
-          target: getDevApiTarget(loadEnv(mode, __dirname, 'VITE_').VITE_API_URL),
+          target: getDevApiTarget(viteEnv.VITE_API_URL),
           changeOrigin: true,
           rewrite: (reqPath: string) => reqPath.replace(/^\/api/, ''),
         },
@@ -42,7 +82,8 @@ export default defineConfig(({ command, mode, isPreview }) => {
     : undefined
 
   return {
-    plugins: [react()],
+    plugins: [react(), ...(isDevServer && serverId ? [e2eIdentityPlugin(serverId, isMock)] : [])],
+    ...(process.env.E2E_VITE_CACHE_DIR ? { cacheDir: process.env.E2E_VITE_CACHE_DIR } : {}),
     resolve: {
       alias: {
         '@': path.resolve(__dirname, './src'),
