@@ -216,6 +216,14 @@ test("plain and sharded e2e forward only their own Playwright arguments", () => 
   ]);
   assert.match(shardResult.stdout, /e2e shard 1\/2/);
   assert.match(shardResult.stdout, /E2E elapsed: \d+s \(Playwright limit: 1800s\)/);
+
+  const whole = fixture();
+  const wholeResult = whole.run("e2e", "shard", "1/1");
+  assertSuccess(wholeResult);
+  assert.deepEqual(whole.calls(), [
+    ["npm", "ci"],
+    ["npm", "run", "test:e2e", "--", "--shard=1/1"],
+  ]);
 });
 
 test("shards compose with other parts in the exact caller order", () => {
