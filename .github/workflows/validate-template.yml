@@ -18,6 +18,7 @@ on:
       - 'copier.yaml'
       - '_tasks.py'
       - 'tests/test_tasks.py'
+      - 'scripts/test/copier-update.sh'
       - 'tests/fixtures/openapi-stub.json'
       - 'scripts/test/generate-types.test.mjs'
       - 'scripts/generate-types.sh'
@@ -69,6 +70,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -96,7 +99,12 @@ jobs:
       - name: Install Copier
         run: pipx install copier
 
+      - name: Generate and update the default project from a template tag
+        if: matrix.name == 'default'
+        run: bash scripts/test/copier-update.sh .templatized /tmp/test-project
+
       - name: Generate project (${{ matrix.name }})
+        if: matrix.name != 'default'
         run: |
           copier copy .templatized /tmp/test-project \
             --defaults --trust \
