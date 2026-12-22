@@ -53,6 +53,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -81,33 +83,9 @@ jobs:
       - name: Install Copier
         run: pipx install copier
 
-      - name: Prepare local copier Git ref
+      - name: Generate and update the default project from a template tag
         if: matrix.name == 'default'
-        env:
-          GIT_AUTHOR_NAME: github-actions[bot]
-          GIT_AUTHOR_EMAIL: github-actions[bot]@users.noreply.github.com
-          GIT_COMMITTER_NAME: github-actions[bot]
-          GIT_COMMITTER_EMAIL: github-actions[bot]@users.noreply.github.com
-        run: |
-          rm -rf /tmp/copier-template
-          mkdir -p /tmp/copier-template
-          cp -a .templatized/. /tmp/copier-template/
-          git -C /tmp/copier-template init --initial-branch=copier
-          git -C /tmp/copier-template add -A
-          git -C /tmp/copier-template commit -m "Prepare local Copier test ref"
-
-      - name: Generate default project from copier Git ref
-        if: matrix.name == 'default'
-        env:
-          GIT_AUTHOR_NAME: github-actions[bot]
-          GIT_AUTHOR_EMAIL: github-actions[bot]@users.noreply.github.com
-          GIT_COMMITTER_NAME: github-actions[bot]
-          GIT_COMMITTER_EMAIL: github-actions[bot]@users.noreply.github.com
-        run: |
-          rm -rf /tmp/test-project
-          copier copy /tmp/copier-template /tmp/test-project \
-            --vcs-ref copier --defaults --trust \
-            --data project_name="Test Project"
+        run: bash scripts/test/copier-update.sh .templatized /tmp/test-project
 
       - name: Generate project (${{ matrix.name }})
         if: matrix.name != 'default'
