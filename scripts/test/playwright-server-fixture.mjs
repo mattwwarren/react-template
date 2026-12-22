@@ -1,7 +1,7 @@
 // Fixture projects and process helpers shared by the Playwright server lifecycle tests.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { spawn, spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import {
   copyFileSync,
   existsSync,
@@ -92,15 +92,8 @@ export function cleanEnv(overrides = {}) {
   return { ...env, ...overrides };
 }
 
-export function run(project, config = "playwright.config.ts", args = [], env = {}, timeout = 45000) {
-  return spawnSync(process.execPath, [PLAYWRIGHT_CLI, "test", "--config", config, ...args], {
-    cwd: project,
-    encoding: "utf8",
-    env: cleanEnv(env),
-    timeout,
-  });
-}
-
+// Async only: a synchronous spawn blocks the event loop, so a listener held by the test process would never
+// answer the Playwright run it is there to reject.
 export function runAsync(project, config, args, env, timeout = 45000) {
   const child = spawn(process.execPath, [PLAYWRIGHT_CLI, "test", "--config", config, ...args], {
     cwd: project,

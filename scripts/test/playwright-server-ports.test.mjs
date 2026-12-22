@@ -8,7 +8,7 @@ import {
   closeHttp,
   freePort,
   makeProject,
-  run,
+  runAsync,
   sentinelPath,
   startHttp,
 } from "./playwright-server-fixture.mjs";
@@ -20,7 +20,7 @@ test("explicit occupied ports fail before tests, while an occupied starting port
   const project = makeProject("port-checkout");
   const available = await freePort();
   const freeProject = makeProject("explicit-free-port");
-  const freeResult = run(freeProject, "playwright.config.ts", ["--project=chromium", "--workers=1"], {
+  const freeResult = await runAsync(freeProject, "playwright.config.ts", ["--project=chromium", "--workers=1"], {
     E2E_PORT: String(available),
     E2E_TEST_BODY_SENTINEL: sentinelPath(freeProject),
   });
@@ -29,7 +29,7 @@ test("explicit occupied ports fail before tests, while an occupied starting port
   const busy = await freePort();
   const listener = await startHttp(busy, (_req, res) => res.writeHead(200).end("foreign"));
   try {
-    const explicit = run(project, "playwright.config.ts", ["--project=chromium", "--workers=1"], {
+    const explicit = await runAsync(project, "playwright.config.ts", ["--project=chromium", "--workers=1"], {
       E2E_PORT: String(busy),
       E2E_TEST_BODY_SENTINEL: sentinelPath(project),
     });
@@ -41,7 +41,7 @@ test("explicit occupied ports fail before tests, while an occupied starting port
       `export default createPlaywrightConfig('mock', { startingPort: ${busy} })\n`;
     writeFileSync(join(project, "playwright.collision.config.ts"), generatedConfig);
     const fallbackResultPath = join(project, "fallback.json");
-    const fallback = run(project, "playwright.collision.config.ts", ["--project=chromium", "--workers=1"], {
+    const fallback = await runAsync(project, "playwright.collision.config.ts", ["--project=chromium", "--workers=1"], {
       E2E_TEST_RESULT: fallbackResultPath,
       E2E_TEST_BODY_SENTINEL: join(project, "fallback-ran"),
     });
@@ -57,7 +57,7 @@ test("explicit occupied ports fail before tests, while an occupied starting port
 test("--list does not launch a server", { skip: !existsSync(SERVER_HELPER) }, async () => {
   const project = makeProject("discovery");
   const port = await freePort();
-  const result = run(project, "playwright.config.ts", ["--list"], { E2E_PORT: String(port) });
+  const result = await runAsync(project, "playwright.config.ts", ["--list"], { E2E_PORT: String(port) });
   assert.equal(result.status, 0, `test discovery failed\n${result.stdout}\n${result.stderr}`);
   assert.equal(existsSync(sentinelPath(project)), false, "--list must not run test bodies");
   const listener = createServer();

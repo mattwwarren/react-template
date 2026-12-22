@@ -12,7 +12,7 @@ import {
   freePort,
   identity,
   makeProject,
-  run,
+  runAsync,
   sentinelPath,
   startHttp,
   startProcess,
@@ -27,40 +27,36 @@ test("identity probe rejects unverified reusable servers before a test body", {
   const project = makeProject("reuse-checkout");
   const bodySentinel = sentinelPath(project);
   const rootSha256 = identity(project).rootSha256;
+  const json = (value) => (_req, res) => {
+    res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(value));
+  };
+  const mismatch = "server identity did not match this run";
   const variants = [
-    { name: "server absent", absent: true },
-    { name: "missing endpoint", respond: (_req, res) => { res.writeHead(404).end(); } },
-    { name: "redirect", respond: (_req, res) => { res.writeHead(302, { location: "/" }).end(); } },
-    { name: "HTML response", respond: (_req, res) => { res.writeHead(200, { "content-type": "text/html" }).end("<html />"); } },
-    { name: "wrong token", identity: { id: "other-run", mock: true, rootSha256 } },
-    { name: "wrong mode", identity: { id: REUSABLE_ID, mock: false, rootSha256 } },
-    { name: "other root", identity: { id: REUSABLE_ID, mock: true, rootSha256: "0".repeat(64) } },
+    { name: "server absent", reason: "request did not complete" },
+    { name: "missing endpoint", reason: "expected HTTP 200, received 404", respond: (_req, res) => { res.writeHead(404).end(); } },
+    { name: "redirect", reason: "expected HTTP 200, received 302", respond: (_req, res) => { res.writeHead(302, { location: "/" }).end(); } },
+    { name: "HTML response", reason: "response was not JSON", respond: (_req, res) => { res.writeHead(200, { "content-type": "text/html" }).end("<html />"); } },
+    { name: "wrong token", reason: mismatch, respond: json({ id: "other-run", mock: true, rootSha256 }) },
+    { name: "wrong mode", reason: mismatch, respond: json({ id: REUSABLE_ID, mock: false, rootSha256 }) },
+    { name: "other root", reason: mismatch, respond: json({ id: REUSABLE_ID, mock: true, rootSha256: "0".repeat(64) }) },
   ];
   for (const variant of variants) {
-    let listener;
-    let port;
-    if (variant.absent) port = await freePort();
-    if (variant.respond) {
-      listener = await startHttp(await freePort(), variant.respond);
-      port = listener.address().port;
-    } else {
-      if (!variant.absent) {
-        listener = await startHttp(await freePort(), (_req, res) => {
-          res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(variant.identity));
-        });
-        port = listener.address().port;
-      }
-    }
-    const result = run(project, "playwright.config.ts", ["--project=chromium", "--workers=1"], {
-      E2E_REUSE_SERVER: "1",
-      E2E_PORT: String(port),
-      E2E_TEST_BODY_SENTINEL: bodySentinel,
-    });
-    assert.notEqual(result.status, 0, `${variant.name} must be rejected\n${result.stdout}\n${result.stderr}`);
-    assert.equal(existsSync(bodySentinel), false, `${variant.name} reached the test body`);
-    if (listener) {
-      assert.equal(listener.listening, true, `${variant.name} listener was stopped by Playwright`);
-      await closeHttp(listener);
+    const listener = variant.respond ? await startHttp(0, variant.respond) : undefined;
+    const port = listener ? listener.address().port : await freePort();
+    try {
+      const result = await runAsync(project, "playwright.config.ts", ["--project=chromium", "--workers=1"], {
+        E2E_REUSE_SERVER: "1",
+        E2E_PORT: String(port),
+        E2E_TEST_BODY_SENTINEL: bodySentinel,
+      });
+      const output = `${result.stdout}\n${result.stderr}`;
+      assert.notEqual(result.status, 0, `${variant.name} must be rejected\n${output}`);
+      const failure = `identity probe failed at http://127.0.0.1:${port}: ${variant.reason}`;
+      assert.ok(output.includes(failure), `${variant.name} must fail with "${failure}"\n${output}`);
+      assert.equal(existsSync(bodySentinel), false, `${variant.name} reached the test body`);
+      if (listener) assert.equal(listener.listening, true, `${variant.name} listener was stopped by Playwright`);
+    } finally {
+      if (listener) await closeHttp(listener);
     }
   }
 });
@@ -79,7 +75,7 @@ test("same-root mock reuse stays external and smoke starts a verified plain serv
     const identityResponse = await fetch(`http://127.0.0.1:${port}/__e2e/identity`);
     assert.equal(identityResponse.status, 200);
     assert.deepEqual(await identityResponse.json(), identity(project));
-    const result = run(project, "playwright.config.ts", ["--project=chromium", "--workers=1"], {
+    const result = await runAsync(project, "playwright.config.ts", ["--project=chromium", "--workers=1"], {
       E2E_REUSE_SERVER: "1",
       E2E_PORT: String(port),
       E2E_TEST_BODY_SENTINEL: sentinelPath(project),
@@ -91,7 +87,7 @@ test("same-root mock reuse stays external and smoke starts a verified plain serv
   }
 
   const smoke = makeProject("plain-smoke");
-  const smokeResult = run(smoke, "playwright.smoke.config.ts", ["--project=chromium", "--workers=1"], {
+  const smokeResult = await runAsync(smoke, "playwright.smoke.config.ts", ["--project=chromium", "--workers=1"], {
     E2E_TEST_BODY_SENTINEL: sentinelPath(smoke),
   });
   assert.equal(smokeResult.status, 0, `smoke launch failed\n${smokeResult.stdout}\n${smokeResult.stderr}`);

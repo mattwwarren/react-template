@@ -10,7 +10,6 @@ import {
   assertPortFree,
   identity,
   makeProject,
-  run,
   runAsync,
   sentinelPath,
 } from "./playwright-server-fixture.mjs";
@@ -108,7 +107,7 @@ test("CI retries keep the verified origin stable across workers", { timeout: 600
     `  if (test.info().retry === 0) { writeFileSync(result, baseURL); throw new Error('exercise configured retry') }\n` +
     `  assert.equal(readFileSync(result, 'utf8'), baseURL)\n` +
     `})\n`);
-  const result = run(project, "playwright.config.ts", [], { CI: "1", E2E_RETRY_RESULT_DIR: resultDir });
+  const result = await runAsync(project, "playwright.config.ts", [], { CI: "1", E2E_RETRY_RESULT_DIR: resultDir });
   assert.equal(result.status, 0, `CI retries failed\n${result.stdout}\n${result.stderr}`);
   assert.match(result.stdout, /Running 6 tests using 2 workers/);
   for (const projectName of ["chromium", "firefox", "webkit"]) {
