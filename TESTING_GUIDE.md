@@ -1,6 +1,6 @@
 # Testing Guide
 
-This template includes a comprehensive test suite with production-grade patterns. This guide explains the testing architecture and how to extend it.
+This project includes a comprehensive test suite with production-grade patterns. This guide explains the testing architecture and how to extend it.
 
 ## Test Architecture
 

@@ -63,6 +63,14 @@ EXCLUDE_PATTERNS=(
     ".env.*.local"
     ".DS_Store"
     ".devspace"
+    ".agents"
+    ".aws"
+    ".codex"
+    ".cw"
+    ".*_cache"
+    ".claude/cw-context.json*"
+    ".claude/review-verdict.*"
+    ".claude/commands/ship-it.md"
     "*.log"
     # Template infrastructure files (not for generated projects)
     ".github/workflows/publish-template.yml"
@@ -81,6 +89,13 @@ done
 rsync -a "${RSYNC_EXCLUDES[@]}" "${PROJECT_ROOT}/" "${OUTPUT_DIR}/"
 
 echo "  Copied $(find "${OUTPUT_DIR}" -type f | wc -l) files"
+
+# Drop staging/worker ignores only; preserve project exclusions.
+[[ -f "${OUTPUT_DIR}/.gitignore" ]] && sed -i -E '/^(# Copier|\.templatized\/|# cw dispatch\/review scratch artifacts|\.claude\/cw-context\.json.*|\.claude\/review-verdict\.(json|md))$/d' "${OUTPUT_DIR}/.gitignore"
+if [[ -f "${OUTPUT_DIR}/biome.json" ]]; then
+    sed -i -E '/^[[:space:]]*"(!\*\*\/\.templatized|!\*\*\/\.claude\/cw-context\.json\*|!\*\*\/\.claude\/review-verdict\.(json|md)|!\.cw)",[[:space:]]*$/d' "${OUTPUT_DIR}/biome.json"
+    python3 -c 'import json, sys; json.load(open(sys.argv[1], encoding="utf-8"))' "${OUTPUT_DIR}/biome.json"
+fi
 
 # Placeholder syntax for TSX files (avoids Jinja2 conflict with JSX)
 PLACEHOLDER_NAME="__PROJECT_NAME__"
@@ -114,7 +129,6 @@ JINJA_TEMPLATE_FILES=(
     "devspace.yaml"
     "docker/Dockerfile"
     "index.html"
-    ".copier-config.json"
     "playwright.config.ts"
     "playwright.integration.config.ts"
 )
@@ -210,8 +224,31 @@ for file in "${UI_FILES[@]}"; do
     fi
 done
 
-# Step 5: Update markdown documentation and other files
+# Step 5: Remove maintainer-only Markdown blocks, then template project names
 echo -e "${GREEN}[5/7] Templating markdown and config files (.jinja)...${NC}"
+
+strip_template_only_blocks() {
+    local markdown_file="$1" temporary_file
+    grep -qE '^[[:space:]]*<!-- template-only:(start|end) -->[[:space:]]*$' "${markdown_file}" || return 0
+    temporary_file="$(mktemp "${markdown_file}.tmp.XXXXXX")"
+    if awk -v file="${markdown_file}" '
+        /^[[:space:]]*<!-- template-only:start -->[[:space:]]*$/ { if (inside) fail("nested template-only block"); inside=1; next }
+        /^[[:space:]]*<!-- template-only:end -->[[:space:]]*$/ { if (!inside) fail("unmatched template-only end marker"); inside=0; next }
+        !inside { print }
+        function fail(message) { printf "ERROR: %s in %s\n", message, file > "/dev/stderr"; invalid=1; exit 1 }
+        END { if (invalid) exit 1; if (inside) { printf "ERROR: unterminated template-only block in %s\n", file > "/dev/stderr"; exit 1 } }
+    ' "${markdown_file}" > "${temporary_file}"; then
+        chmod --reference="${markdown_file}" "${temporary_file}"
+        mv "${temporary_file}" "${markdown_file}"
+    else
+        rm -f "${temporary_file}"
+        return 1
+    fi
+}
+
+while IFS= read -r -d '' mdfile; do
+    strip_template_only_blocks "${mdfile}"
+done < <(find "${OUTPUT_DIR}" -type f -name '*.md' -print0)
 
 MD_COUNT=0
 for mdfile in "${OUTPUT_DIR}"/*.md; do
@@ -235,6 +272,7 @@ if [[ -d "${OUTPUT_DIR}/.claude" ]]; then
         if grep -qE "react-template|React Template" "$file" 2>/dev/null; then
             sed -i "s/react-template/${SED_SLUG}/g" "$file"
             sed -i "s/React Template/${SED_NAME}/g" "$file"
+            mv "$file" "${file}.jinja"
             ((CLAUDE_COUNT++)) || true
         fi
     done < <(find "${OUTPUT_DIR}/.claude" -type f \( -name "*.md" -o -name "*.yaml" -o -name "*.yml" \) -print0 2>/dev/null)
@@ -284,19 +322,17 @@ echo "  Created ${JINJA_COUNT} .jinja template files"
 PLACEHOLDER_COUNT=$(grep -r "${PLACEHOLDER_NAME}" "${OUTPUT_DIR}/src" 2>/dev/null | wc -l || echo 0)
 echo "  Added ${PLACEHOLDER_COUNT} placeholder references in TSX files"
 
-# Verify copier.yaml preserved
+# Verify copier source files are preserved for Copier to read and execute
 if [[ -f "${OUTPUT_DIR}/copier.yaml" ]]; then
     echo "  Preserved: copier.yaml"
 else
     echo -e "${RED}  ERROR: copier.yaml not found${NC}"
+    exit 1
 fi
 
 # Verify _tasks.py preserved
-if [[ -f "${OUTPUT_DIR}/_tasks.py" ]]; then
-    echo "  Preserved: _tasks.py"
-else
-    echo -e "${RED}  ERROR: _tasks.py not found${NC}"
-fi
+[[ -f "${OUTPUT_DIR}/_tasks.py" ]] || { echo -e "${RED}  ERROR: _tasks.py not found${NC}"; exit 1; }
+echo "  Preserved: _tasks.py"
 
 # Verify the harness UI files survive templatizing byte-for-byte (not renamed to .jinja, not rewritten)
 HARNESS_PATHS=(.claude/skills/ui-change/SKILL.md .claude/agents/ux-reviewer.md UX-CONVENTIONS.md docs/ux-baseline.md harness.lock harness.config.json)

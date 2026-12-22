@@ -1,16 +1,18 @@
-# Getting Started with React Template
+# Getting Started with React Project
 
-Create a new React frontend application from this template using Copier.
+Set up and develop the React frontend application.
 
 ## Prerequisites
 
 Install these tools before starting:
 
 ```bash
+<!-- template-only:start -->
 # Copier - template engine
 pip install copier
 # or
 uv tool install copier
+<!-- template-only:end -->
 
 # Node.js 18+ and npm
 # Via nvm (recommended):
@@ -23,6 +25,7 @@ curl -s https://raw.githubusercontent.com/loft-sh/devspace/main/install.sh | bas
 
 ## Quick Start
 
+<!-- template-only:start -->
 ### Create a New Project
 
 ```bash
@@ -50,23 +53,20 @@ copier copy gh:mattwwarren/react-template --vcs-ref copier my-new-app \
 | `auth_enabled` | bool | false | Enable authentication UI |
 | `auth_provider` | string | none | Auth provider: none, ory, auth0, keycloak, cognito |
 | `use_mocks` | bool | true | Include MSW mocks for standalone development |
+<!-- template-only:end -->
 
-### Post-Generation Steps
+### Install and Run
 
-After Copier generates your project:
+From the project directory:
 
 ```bash
-cd my-new-app
-
-# 1. Install dependencies
 npm install
 
-# 2. Start development server
 npm run dev        # Connect to real API
 # or
 npm run dev:mock   # Use MSW mocks (no backend needed)
 
-# 3. Open http://localhost:5173
+# Open http://localhost:5173
 ```
 
 ## Development Workflow
@@ -285,6 +285,7 @@ VITE_AUTH0_DOMAIN=your-tenant.auth0.com
 VITE_AUTH0_CLIENT_ID=your-client-id
 ```
 
+<!-- template-only:start -->
 ## Updating from Template
 
 When the template receives improvements:
@@ -302,10 +303,11 @@ copier update
 git diff
 git add -A && git commit -m "chore: update from template"
 ```
+<!-- template-only:end -->
 
 ## Adding shadcn/ui Components
 
-This template uses shadcn/ui for UI components:
+This project uses shadcn/ui for UI components:
 
 ```bash
 # Add a new component

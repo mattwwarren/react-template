@@ -1,16 +1,16 @@
 # Architecture
 
-This document describes how the React template is put together: the layering
+This document describes how the React application is put together: the layering
 rules, the data and auth flow, the mock/test strategy, and the invariants
-that keep generated projects consistent. It mirrors the section structure of
-`fastapi-template/ARCHITECTURE.md` — this template is the reference frontend
-for that backend.
+that keep projects consistent. It covers the reference frontend for the
+FastAPI backend.
 
 Stack (as shipped in `package.json`): Vite 7, React 19, react-router-dom 7
 (declarative `<BrowserRouter>`/`<Routes>`), TanStack Query 5, Tailwind CSS 4
 + shadcn/ui, react-hook-form + zod, socket.io-client, MSW 2, Biome
 (lint + format — there is no ESLint), Vitest + Playwright.
 
+<!-- template-only:start -->
 ## The template model: runnable-first
 
 The repository is a **directly runnable app** on `main`. There are no
@@ -47,6 +47,8 @@ to the `copier` branch.
 >   regardless of the answered `api_url` unless a shell env var is set —
 >   closing that would require converting `vite.config.ts` to the `loadEnv()`
 >   function form, out of scope here.
+
+<!-- template-only:end -->
 
 ## Layering
 
@@ -337,4 +339,6 @@ The rationale behind each of these, and the failure modes they exist to prevent,
 2. **Hand-edited shadcn primitives** — editing a file under `src/components/ui/` directly (business logic, prop renames, style overrides) instead of composing around it from `src/components/shared/` or a feature directory. A recorded token-role edit listed in §7.3 is not this anti-pattern. Governs `src/components/ui/`.
 3. **Undeliberate pinned-dependency bumps** — bumping Biome (or any future pinned-exact tool) in a commit that doesn't also resolve what the new version newly flags, deferring fallout to an unrelated PR's CI run. Governs `package.json`, `biome.json`.
 4. **A second mock/fixture mechanism** — per-test `fetch` mocks, a second faker seed, or any handler bypassing `src/mocks/handlers/`, because it immediately diverges from the dataset every other test and the dev-mode session share. Governs `src/mocks/`, `tests/`.
+<!-- template-only:start -->
 5. **Template variables with no code branch** — a new Copier variable in `copier.yaml`/`_tasks.py` that only branches documentation templating (Jinja in `QUICKSTART.md`) without a corresponding runtime env var or source-file branch, per the existing "Known gap" under "The template model: runnable-first" (today only `project_name`/`project_slug` shape generated code; `auth_enabled`, `auth_provider`, `use_mocks`, `port`, `api_url` do not). Governs `copier.yaml`, `_tasks.py`, `QUICKSTART.md`.
+<!-- template-only:end -->

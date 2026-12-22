@@ -86,17 +86,140 @@ jobs:
       - name: Run templatize script
         run: |
           chmod +x ./scripts/templatize.sh
-          ./scripts/templatize.sh .templatized
+          ./scripts/templatize.sh ".cw/tmp/templatized source"
+
+      - name: Reproduce published Copier source layout
+        if: matrix.name == 'default'
+        run: |
+          test -f ".cw/tmp/templatized source/README.md.jinja" \
+            || { echo "Project README template is missing"; exit 1; }
+          printf '%s\n' '# React Template (Copier Branch)' \
+            > ".cw/tmp/templatized source/README.md"
 
       - name: Install Copier
         run: pipx install copier
 
       - name: Generate project (${{ matrix.name }})
         run: |
-          copier copy .templatized /tmp/test-project \
+          copier copy ".cw/tmp/templatized source" /tmp/test-project \
             --defaults --trust \
             --data project_name="Test Project" \
             ${{ matrix.data_args }}
+
+      - name: Assert generated project contents
+        run: |
+          python3 - /tmp/test-project <<'PY'
+          import os
+          import re
+          import sys
+          from pathlib import Path
+
+          root = Path(sys.argv[1])
+          errors = []
+          forbidden = (
+              "copier.yaml", "_tasks.py", ".copier-config.json",
+              ".github/workflows/validate-template.yml", ".github/workflows/publish-template.yml",
+              "scripts/templatize.sh", ".claude/project-config.yaml", ".claude/commands/ship-it.md",
+              ".claude/cw-context.json", ".claude/cw-context.json.lock",
+              ".claude/review-verdict.json", ".claude/review-verdict.md",
+              ".cw", ".agents", ".aws", ".codex", ".mypy_cache", ".pytest_cache", ".ruff_cache",
+          )
+          errors.extend(f"forbidden path exists: {p}" for p in forbidden if os.path.lexists(root / p))
+          names = {"branch-protection.md", "branch_protection.md", "branch-protection-notes.md", "branch_protection_notes.md", "template-testing.md"}
+          entries = []
+          walk_errors = []
+          skipped = {".git", "node_modules", "dist", "coverage", ".cw", ".agents", ".aws", ".codex", ".mypy_cache", ".pytest_cache", ".ruff_cache"}
+          for base, dirs, files in os.walk(root, onerror=walk_errors.append):
+              dirs[:] = [d for d in dirs if d not in skipped]
+              entries.extend(Path(base) / n for n in dirs + files)
+          errors += [f"scan error: {e}" for e in walk_errors]
+          for p in entries:
+              rel = p.relative_to(root).as_posix()
+              if p.name.casefold() in names:
+                  errors.append(f"forbidden maintenance document: {rel}")
+              if rel.startswith((".claude/review-verdict.", ".claude/cw-context.json")):
+                  errors.append(f"forbidden worker file: {rel}")
+              if p.is_symlink() and not p.exists():
+                  errors.append(f"dangling symlink: {rel}")
+          banned = re.compile(
+              r"template variables|copier template|the template model:\s*runnable-first|"
+              r"create new project from template|updating from template|updating existing instances|"
+              r"copier copy|copier update|scripts/templatize\.sh|copier\.yaml|_tasks\.py|"
+              r"validate-template\.yml|publish-template\.yml|validate \(\*\)|branch protection|"
+              r"template-testing|react template \(copier branch\)|template-only:(start|end)|"
+              r"__PROJECT_(?:NAME|SLUG(?:_UNDERSCORE)?)__|"
+              r"\{\{\s*project_(?:name|slug(?:_underscore)?)\b|\{%[^%]*(?:project_name|project_slug)[^%]*%}",
+              re.I,
+          )
+          suffixes = {".md", ".yml", ".yaml", ".sh", ".py", ".mjs", ".js"}
+          scanned = 0
+          for p in entries:
+              if not p.is_file() or p.suffix.casefold() not in suffixes:
+                  continue
+              rel = p.relative_to(root).as_posix()
+              try:
+                  lines = p.read_text(encoding="utf-8").splitlines()
+              except (OSError, UnicodeError) as e:
+                  errors.append(f"scan error in {rel}: {e}")
+                  continue
+              scanned += 1
+              errors.extend(
+                  f"maintenance text at {rel}:{n}: {line.strip()}"
+                  for n, line in enumerate(lines, 1) if banned.search(line)
+              )
+          if not scanned:
+              errors.append("scan error: no first-party documentation or project scripts were scanned")
+          sections = {
+              "AGENTS.md": ("Interface development and review",),
+              "CLAUDE.md": ("Development Commands", "Code Patterns"),
+              "ARCHITECTURE.md": ("Layering", "Testing architecture"),
+              "README.md": ("Quick Start", "Deployment Options", "Testing"),
+              "GETTING-STARTED.md": ("Quick Start", "Install and Run", "Development Workflow", "Testing"),
+              "INSTANCES.md": ("DevSpace Deployment", "Docker Builds", "Verification Steps"),
+              "QUICKSTART.md": ("Quick Start (2 minutes)", "Runtime Configuration"),
+              "TESTING_GUIDE.md": ("Test Architecture", "Running Tests"),
+          }
+          for rel, headings in sections.items():
+              p = root / rel
+              if not p.is_file():
+                  errors.append(f"required project file is missing: {rel}")
+                  continue
+              content = p.read_text(encoding="utf-8").casefold()
+              errors.extend(f"retained section is missing from {rel}: {h}" for h in headings if h.casefold() not in content)
+          required = (
+              ".github/workflows/ci.yml", "scripts/ci-local.sh", "scripts/generate-types.sh",
+              "scripts/run-harness-tests.mjs", ".claude/commands/react-implement.md",
+              ".claude/commands/react-component.md", ".claude/commands/react-e2e.md",
+              ".claude/commands/react-msw.md", ".claude/settings.json", ".claude/hooks/auto-format.sh",
+              ".claude/README.md",
+          )
+          errors.extend(f"required project file is missing: {p}" for p in required if not (root / p).is_file())
+          env = root / ".env.example"
+          local = root / ".env.development.local"
+          if not env.is_file() or not local.is_file():
+              errors.append("generated environment files are missing")
+          elif env.read_bytes() != local.read_bytes():
+              errors.append(".env.development.local differs from .env.example")
+          quickstart = root / "QUICKSTART.md"
+          if env.is_file() and quickstart.is_file() and "VITE_USE_MOCKS=true" in env.read_text(encoding="utf-8") and "Mock Data (MSW)" not in quickstart.read_text(encoding="utf-8"):
+              errors.append("retained section is missing from QUICKSTART.md: Mock Data (MSW)")
+          harness = (
+              ".claude/skills/ui-change/SKILL.md", ".claude/agents/ux-reviewer.md",
+              "UX-CONVENTIONS.md", "docs/ux-baseline.md", "harness.lock", "harness.config.json",
+          )
+          source = Path.cwd()
+          for rel in harness:
+              generated = root / rel
+              original = source / rel
+              if not generated.is_file() or not original.is_file() or generated.read_bytes() != original.read_bytes():
+                  errors.append(f"harness file missing or changed: {rel}")
+          for rel in ("src/components/layout/Header.tsx", "src/components/layout/Sidebar.tsx", "src/components/layout/MobileSidebar.tsx", ".claude/README.md"):
+              p = root / rel
+              if not p.is_file() or "Test Project" not in p.read_text(encoding="utf-8") or "__PROJECT_NAME__" in p.read_text(encoding="utf-8"): errors.append(f"project name missing or placeholder remains in {rel}")
+          if errors:
+              print("Generated-project assertions failed:\n" + "\n".join(f"- {e}" for e in errors)); raise SystemExit(1)
+          print(f"Generated-project assertions passed ({scanned} files scanned).")
+          PY
 
       - name: Assert generated HTML title
         run: |

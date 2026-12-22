@@ -1,10 +1,10 @@
 # React Template
 
-React UI template for consuming FastAPI backends.
+React UI project for consuming FastAPI backends.
 
 ## Overview
 
-This template provides a production-ready React frontend that integrates with the [fastapi-template](../fastapi-template) backend. It demonstrates:
+This project provides a production-ready React frontend that integrates with the [FastAPI backend](../fastapi-template). It demonstrates:
 
 - Type-safe API consumption (generated from OpenAPI)
 - Authentication UI (Ory, Auth0, Keycloak, Cognito)
@@ -39,6 +39,7 @@ npm run dev
 
 ---
 
+<!-- template-only:start -->
 ## Create New Project from Template
 
 Use [Copier](https://copier.readthedocs.io/) to generate a new project:
@@ -82,12 +83,13 @@ copier copy gh:mattwwarren/react-template --vcs-ref copier my-project \
 
 **API types not generated:**
 - Run `npm run generate:types` after starting your backend at the configured `api_url`
+<!-- template-only:end -->
 
 ---
 
 ## Deployment Options
 
-This template supports two deployment modes:
+This project supports two deployment modes:
 
 ### Option A: Independent Deployment (Default)
 

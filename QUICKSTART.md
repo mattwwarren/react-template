@@ -1,6 +1,6 @@
 # Quick Start Guide
 
-Welcome! This is a production-ready React template with TypeScript, TanStack Query, and MSW mocks.
+Welcome! This is a production-ready React project with TypeScript, TanStack Query, and MSW mocks.
 
 ## Prerequisites
 
@@ -106,13 +106,15 @@ All routes except `/login` require authentication. The `ProtectedRoute` componen
 {% else %}
 ## Authentication
 
-**Status**: Disabled
+**Default provider**: Mock
 
-To enable authentication, regenerate the project with `auth_enabled=true`:
+To use a real authentication provider, set `VITE_AUTH_PROVIDER` in your runtime environment:
 
 ```bash
-copier update --data auth_enabled=true --data auth_provider=ory
+VITE_AUTH_PROVIDER=ory
 ```
+
+Set provider credentials in `.env.development.local` and restart the dev server.
 
 {% endif %}
 

@@ -1,12 +1,14 @@
-# React Template - Claude Code Configuration
+# React Project - Claude Code Configuration
 
-React UI template for consuming FastAPI backends. Reference implementation demonstrating API consumption, authentication, and modern React patterns.
+React frontend project for consuming FastAPI backends. Reference implementation demonstrating API consumption, authentication, and modern React patterns.
 
+<!-- template-only:start -->
 ## Project Status
 
 **Completed:** Phase 1 (Scaffolding), Phase 2 (OpenAPI Types), Phase 3 (Faker Factories), Phase 4 (MSW Handlers)
 **Current Phase:** Phase 5 (DevOps - Docker & DevSpace)
 **Plan:** `~/.claude/plans/react-template/main.md`
+<!-- template-only:end -->
 
 ## Technology Stack
 
@@ -245,6 +247,7 @@ VITE_AUTH0_CLIENT_ID=xxx
 # etc.
 ```
 
+<!-- template-only:start -->
 ## Copier Template
 
 This project uses the same workflow as fastapi-template:
@@ -257,12 +260,15 @@ Template variables:
 - `project_slug` - Package name (hyphens)
 - `auth_enabled` - Enable auth UI
 - `auth_provider` - ory/auth0/keycloak/cognito
+<!-- template-only:end -->
 
 ## Related Files
 
+<!-- template-only:start -->
 - Main plan: `~/.claude/plans/react-template/main.md`
 - Backend template: `/home/matthew/workspace/meta-work/fastapi-template`
-- Shared OpenAPI spec: `../specs/openapi.json` (exported by fastapi-template)
+<!-- template-only:end -->
+- Shared OpenAPI spec: `../specs/openapi.json` (exported by the backend)
 - Pre-seeded mock dataset: `src/mocks/factories/dataset.ts` (25 users, 5 orgs, 50 docs)
 
 ## Key Conventions
