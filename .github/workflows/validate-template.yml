@@ -193,8 +193,37 @@ jobs:
       - name: Lint (biome)
         run: cd /tmp/test-project && npm run lint
 
+      - name: Prepare generated API types for type check
+        working-directory: /tmp/test-project
+        run: |
+          if [ ! -f src/api/generated/types.ts ]; then
+            mkdir -p src/api/generated
+            npx openapi-typescript tests/fixtures/openapi-stub.json -o src/api/generated/types.ts
+          fi
+
       - name: Type check (tsc)
         run: cd /tmp/test-project && npm run typecheck
+
+      - name: Ensure typecheck rejects source errors
+        if: matrix.name == 'default'
+        working-directory: /tmp/test-project
+        run: |
+          set -euo pipefail
+          probe="$(mktemp src/typecheck-probe-XXXXXX.ts)"
+          trap 'rm -f "$probe"' EXIT
+          printf '%s\n' "export const probe: number = 'invalid'" > "$probe"
+
+          if typecheck_output="$(npm run typecheck 2>&1)"; then
+            printf '%s\n' "$typecheck_output"
+            echo "Expected npm run typecheck to fail for $probe"
+            exit 1
+          fi
+
+          if ! printf '%s\n' "$typecheck_output" | grep -F "$probe" | grep -F 'TS2322'; then
+            printf '%s\n' "$typecheck_output"
+            echo "Expected a TS2322 diagnostic for $probe"
+            exit 1
+          fi
 
       - name: Check API type snapshot
         run: cd /tmp/test-project && npm run check:types
