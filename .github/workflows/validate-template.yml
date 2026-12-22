@@ -216,6 +216,29 @@ jobs:
           done
           echo "OK: startup scripts validate default and overridden names"
 
+      # k3d rejects cluster names over 32 characters. This slug has a hyphen at
+      # position 32, so truncation must also trim it.
+      - name: Assert long slug is capped for k3d
+        if: matrix.name == 'default'
+        run: |
+          set -euo pipefail
+
+          slug="customer-onboarding-portal-webx-frontend"
+          label="customer-onboarding-portal-webx"
+          dest="$(mktemp -d)/long-slug"
+          copier copy .templatized "$dest" --defaults --trust --skip-tasks \
+            --data project_name="Test Project" --data project_slug="$slug"
+
+          for key in CLUSTER_NAME NAMESPACE; do
+            grep -A2 "^  ${key}:" "$dest/devspace.yaml" \
+              | grep -x "    default: \"${label}\"" >/dev/null
+            grep -qF "| \`${key}\` | \`${label}\` |" "$dest/README.md"
+          done
+          grep -x "cluster_name=\"\${CLUSTER_NAME:-${label}}\"" "$dest/scripts/k3d-up.sh" >/dev/null
+          grep -x "namespace=\"\${NAMESPACE:-${label}}\"" "$dest/scripts/k3d-up.sh" >/dev/null
+          grep -x "cluster_name=\"\${CLUSTER_NAME:-${label}}\"" "$dest/scripts/k3d-down.sh" >/dev/null
+          echo "OK: long slug capped to ${label}"
+
       - name: Assert generated HTML title
         run: |
           grep -qF '<title>Test Project</title>' /tmp/test-project/index.html \

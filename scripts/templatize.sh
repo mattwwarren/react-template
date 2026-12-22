@@ -96,7 +96,7 @@ PLACEHOLDER_SLUG_UNDERSCORE="__PROJECT_SLUG_UNDERSCORE__"
 SED_SLUG='\x7B\x7B project_slug \x7D\x7D'
 SED_NAME='\x7B\x7B project_name \x7D\x7D'
 SED_SLUG_UNDERSCORE='\x7B\x7B project_slug_underscore \x7D\x7D'
-DNS_LABEL='{{ project_slug | lower | replace("_", "-") | replace(".", "-") | select("in", "abcdefghijklmnopqrstuvwxyz0123456789-") | join | trim("-") | truncate(63, true, "", 0) | trim("-") }}'
+DNS_LABEL='{{ project_slug | lower | replace("_", "-") | replace(".", "-") | select("in", "abcdefghijklmnopqrstuvwxyz0123456789-") | join | trim("-") | truncate(32, true, "", 0) | trim("-") }}'
 DEFAULT_PORT='5173'
 PORT_TEMPLATE='{{ port }}'
 
