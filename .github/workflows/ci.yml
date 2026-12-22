@@ -39,7 +39,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          image="react-template:ci-${GITHUB_RUN_ID:-local}-${GITHUB_RUN_ATTEMPT:-1}-${RANDOM}"
+          image="ci-image:${GITHUB_RUN_ID:-local}-${GITHUB_RUN_ATTEMPT:-1}-${RANDOM}"
           docker build -f docker/Dockerfile --target prod -t "$image" .
           cid="$(docker run -d -p 127.0.0.1::8080 "$image")"
           cleanup() {
