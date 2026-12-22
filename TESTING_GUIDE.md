@@ -196,22 +196,31 @@ describe('UserForm', () => {
 
 ## E2E Testing with Playwright
 
-### Configuration
+### Server ownership and configuration
 
-```typescript
-// playwright.config.ts
-export default defineConfig({
-  testDir: './e2e',
-  use: {
-    baseURL: 'http://localhost:5173',
-  },
-  webServer: {
-    command: 'npm run dev:mock',
-    url: 'http://localhost:5173',
-    reuseExistingServer: !process.env.CI,
-  },
-});
+`playwright.config.ts` and `playwright.smoke.config.ts` share
+`tests/playwright-server.ts`. A run starts its own Vite process on a random
+high starting port. Vite can move to the next port if that candidate is busy;
+the runner waits for the bound-port announcement and verifies the server's
+identity, mode and canonical project root before assigning `baseURL`. A
+foreign, redirected or malformed response fails before test bodies run.
+Vite keeps its optimizer cache under that checkout's `node_modules` tree.
+
+`E2E_PORT=<port> npm run test:e2e` requests that exact decimal port and fails
+if another process owns it. Do not set it when parallel runs need independent
+ports. Reuse is available only for a local mock server when opted into on both
+sides:
+
+```bash
+E2E_REUSE_SERVER=1 npm run dev:mock -- --host 127.0.0.1 --port 5173 --strictPort
+E2E_REUSE_SERVER=1 npm run test:e2e
 ```
+
+CI and cold smoke always launch owned servers. CI runs Chromium, Firefox and
+WebKit with two workers and two retries. Playwright has a 30-minute global
+limit; the full CI gate has a 45-minute job limit. `scripts/ci-local.sh` prints
+E2E elapsed seconds on both success and failure. These values are limits; they
+are not a measured runtime baseline.
 
 ### E2E Test Pattern
 

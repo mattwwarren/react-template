@@ -228,9 +228,11 @@ Before creating or editing any file under `src/`, run the new spec and confirm i
 - Test critical user flows (CRUD, navigation, auth)
 - Use page object pattern for complex pages
 - Specs import `test` and `expect` from `tests/e2e/utils/fixtures`; the `signedIn` fixture is auto and signs in through the real Sign in form
-- `E2E_PORT=<free port> npm run test:e2e` runs on a free port (default 5173, `--strictPort`, never reuses an existing server)
-- `CI=1 npm run test:e2e` is the CI-equivalent run (3 browsers, retries 2, 1 worker)
-- There is no Vite warm-up step. On a cold dependency cache (no `node_modules/.vite`) Vite's optimizer can reload the page mid-test, so a first local run (0 retries) can fail sign-in; re-run, or use `CI=1` (retries 2)
+- Each Playwright run starts its own Vite server on a random high starting port. It verifies the announced server's run id, mock mode and canonical project-root digest before tests; a foreign server fails before test bodies.
+- `E2E_PORT=<port> npm run test:e2e` requests one exact decimal port and fails if it is occupied.
+- Reuse only local mock E2E with `E2E_REUSE_SERVER=1` on both sides: start `E2E_REUSE_SERVER=1 npm run dev:mock -- --host 127.0.0.1 --port 5173 --strictPort`, then run `E2E_REUSE_SERVER=1 npm run test:e2e`.
+- `CI=1 npm run test:e2e` runs all three browsers, with two workers, two retries and a 30-minute Playwright limit. The full CI gate has a 45-minute job limit; `scripts/ci-local.sh` prints measured E2E elapsed seconds. The limits are not measured runtime claims.
+- There is no Vite warm-up step. Each checkout uses `node_modules/.vite-playwright`; on the first run after a clean install Vite's optimizer can reload the page mid-test, so a first local run (0 retries) can fail sign-in. CI retries twice.
 
 ## Environment Variables
 
@@ -255,8 +257,8 @@ VITE_AUTH0_CLIENT_ID=xxx
 This project uses the same workflow as fastapi-template:
 
 1. **Develop** on real, runnable code
-2. **Templatize** via `scripts/templatize.sh` before release
-3. **Release** publishes templatized version
+2. **Validate and publish** the templatized project after each push to `main`
+3. **Release** additionally publishes a version tag for the Copier template
 
 Template variables:
 - `project_slug` - Package name (hyphens)

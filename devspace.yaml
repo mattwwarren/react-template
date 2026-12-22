@@ -6,7 +6,7 @@ vars:
     default: "react-template"
     source: env
   NAMESPACE:
-    default: warren-enterprises-ltd
+    default: "react-template"
     source: env
   IMAGE_NAME:
     default: "react-template"
@@ -19,7 +19,7 @@ vars:
     source: env
   # API URL for backend service (in-cluster or external)
   API_URL:
-    default: "http://fastapi-template.warren-enterprises-ltd.svc.cluster.local"
+    default: "http://fastapi-template.react-template.svc.cluster.local"
     source: env
 
 localRegistry:
