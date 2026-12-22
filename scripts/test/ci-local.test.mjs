@@ -1,34 +1,12 @@
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { fixture, GENERATED_TYPES, LINT_CALLS, TYPE_SUPPORT_CALLS } from "./ci-local-fixture.mjs";
+import { fixture, LINT_CALLS, TYPE_SUPPORT_CALLS } from "./ci-local-fixture.mjs";
 
 function assertSuccess(result) {
   assert.equal(result.status, 0, result.stdout + result.stderr);
   assert.equal(result.stderr, "");
-}
-
-function assertTypePublication(env, calls, generationIndex) {
-  const generation = calls[generationIndex];
-  assert.deepEqual(generation.slice(0, 4), [
-    "npx",
-    "openapi-typescript",
-    "tests/fixtures/openapi-stub.json",
-    "-o",
-  ]);
-  const temporary = generation[4];
-  assert.ok(temporary.startsWith(`${GENERATED_TYPES}.tmp.`));
-  assert.notEqual(temporary, GENERATED_TYPES);
-
-  const publication = calls[generationIndex + 1];
-  assert.equal(publication[0], "node");
-  assert.equal(publication[1], "-e");
-  assert.equal(publication[3], temporary);
-  assert.equal(publication[4], GENERATED_TYPES);
-  assert.match(publication[2], /linkSync\(source,destination\)/);
-  assert.deepEqual(readdirSync(join(env.root, "src/api/generated")), ["types.ts"]);
-  return generationIndex + 2;
 }
 
 test("the default gate keeps every check in its current order", () => {
@@ -75,40 +53,29 @@ test("the default gate keeps every check in its current order", () => {
     previous = index;
   }
   assert.equal((result.stdout.match(/^GATE PASSED$/gm) ?? []).length, 1);
-  assert.equal(
-    readFileSync(join(env.root, GENERATED_TYPES), "utf8"),
-    "developer-generated-types\n",
-  );
 });
 
-test("types prepares stub types, runs API checks and project type build only", () => {
-  const env = fixture({ withGeneratedTypes: false });
+test("types runs API checks and project type build only", () => {
+  const env = fixture();
   const result = env.run("types");
 
   assertSuccess(result);
-  const calls = env.calls();
-  assert.deepEqual(calls[0], ["npm", "ci"]);
-  const nextCall = assertTypePublication(env, calls, 1);
-  assert.deepEqual(calls.slice(nextCall), [
+  assert.deepEqual(env.calls(), [
+    ["npm", "ci"],
     ...TYPE_SUPPORT_CALLS,
     ["npx", "tsc", "-b"],
   ]);
-  const generatedFiles = readdirSync(join(env.root, "src/api/generated"));
-  assert.deepEqual(generatedFiles, ["types.ts"]);
-  assert.equal(readFileSync(join(env.root, GENERATED_TYPES), "utf8"), "stub-generated-types\n");
   assert.match(result.stdout, /GATE PARTS PASSED: types/);
   assert.doesNotMatch(result.stdout, /^GATE PASSED$/m);
 });
 
-test("build prepares stub types and keeps API checks, smoke startup and production build in order", () => {
-  const env = fixture({ withGeneratedTypes: false });
+test("build keeps API checks, smoke startup and production build in order", () => {
+  const env = fixture();
   const result = env.run("build");
 
   assertSuccess(result);
-  const calls = env.calls();
-  assert.deepEqual(calls[0], ["npm", "ci"]);
-  const nextCall = assertTypePublication(env, calls, 1);
-  assert.deepEqual(calls.slice(nextCall), [
+  assert.deepEqual(env.calls(), [
+    ["npm", "ci"],
     ...TYPE_SUPPORT_CALLS,
     ["npx", "playwright", "test", "--config", "playwright.smoke.config.ts"],
     ["node", "--test", "scripts/test/playwright-server.test.mjs"],
@@ -116,7 +83,6 @@ test("build prepares stub types and keeps API checks, smoke startup and producti
     ["node", "--test", "scripts/test/playwright-server-ports.test.mjs"],
     ["npm", "run", "build"],
   ]);
-  assert.equal(readFileSync(join(env.root, GENERATED_TYPES), "utf8"), "stub-generated-types\n");
   assert.match(result.stdout, /GATE PARTS PASSED: build/);
 });
 
@@ -152,50 +118,32 @@ test("types followed by build runs both parts after one install", () => {
   ]);
 });
 
-test("types then build preserves concurrently generated developer types", () => {
-  const env = fixture({ withGeneratedTypes: false, generatorMode: "concurrent" });
-  const result = env.run("types", "build");
+test("types and build do not recreate a missing generated type snapshot", () => {
+  const types = fixture({ withGeneratedTypes: false });
+  const typesResult = types.run("types");
+  assertSuccess(typesResult);
+  assert.ok(
+    types.calls().some(([command, ...args]) => command === "npx" && args[0] === "tsc"),
+  );
+  assert.equal(
+    types.calls().some(([command, ...args]) => command === "npx" && args[0] === "openapi-typescript"),
+    false,
+  );
+  assert.equal(existsSync(join(types.root, "src/api/generated/types.ts")), false);
 
-  assertSuccess(result);
-  const calls = env.calls();
-  assert.equal(calls.filter(([command, ...args]) => command === "npm" && args[0] === "ci").length, 1);
-  assert.equal(calls.filter(([command, ...args]) => command === "npx" && args[0] === "openapi-typescript").length, 1);
-  assert.equal(calls.filter(([command, ...args]) => command === "node" && args[0] === "-e").length, 1);
-  assert.ok(calls.some(([command, ...args]) => command === "npx" && args[0] === "tsc" && args[1] === "-b"));
-  assert.ok(calls.some(([command, ...args]) => command === "npm" && args[0] === "run" && args[1] === "build"));
-  assert.equal(readFileSync(join(env.root, GENERATED_TYPES), "utf8"), "developer-generated-types\n");
-  assert.deepEqual(readdirSync(join(env.root, "src/api/generated")), ["types.ts"]);
-});
-
-test("failed or unsafe type generation stops before compilation and cleans temporary output", () => {
-  const failed = fixture({ withGeneratedTypes: false, generatorMode: "partial-failure" });
-  const failedResult = failed.run("types");
-  assert.equal(failedResult.status, 1);
-  assert.match(failedResult.stderr, /GATE FAILED at: generate API types from the stub when absent/);
-  assert.deepEqual(failed.calls().map(([command, ...args]) => [command, ...args.slice(0, 3)]), [
-    ["npm", "ci"],
-    ["npx", "openapi-typescript", "tests/fixtures/openapi-stub.json", "-o"],
-  ]);
-  assert.equal(existsSync(join(failed.root, GENERATED_TYPES)), false);
-  assert.deepEqual(readdirSync(join(failed.root, "src/api/generated")), []);
-  assert.ok(!failed.calls().some(([command, ...args]) => command === "npx" && args[0] === "tsc"));
-
-  const empty = fixture({ withGeneratedTypes: false, generatorMode: "empty" });
-  const emptyResult = empty.run("types");
-  assert.equal(emptyResult.status, 1);
-  assert.match(emptyResult.stderr, /generated API type stub is empty/);
-  assert.equal(existsSync(join(empty.root, GENERATED_TYPES)), false);
-  assert.deepEqual(readdirSync(join(empty.root, "src/api/generated")), []);
-  assert.ok(!empty.calls().some(([command, ...args]) => command === "npx" && args[0] === "tsc"));
-
-  const directory = fixture({ withGeneratedTypes: false, generatorMode: "directory" });
-  const directoryResult = directory.run("types");
-  assert.equal(directoryResult.status, 1);
-  assert.match(directoryResult.stderr, /GATE FAILED at: generate API types from the stub when absent/);
-  assert.equal(statSync(join(directory.root, GENERATED_TYPES)).isDirectory(), true);
-  assert.deepEqual(readdirSync(join(directory.root, GENERATED_TYPES)), []);
-  assert.deepEqual(readdirSync(join(directory.root, "src/api/generated")), ["types.ts"]);
-  assert.ok(!directory.calls().some(([command, ...args]) => command === "npx" && args[0] === "tsc"));
+  const build = fixture({ withGeneratedTypes: false });
+  const buildResult = build.run("build");
+  assertSuccess(buildResult);
+  assert.ok(
+    build.calls().some(
+      ([command, ...args]) => command === "npm" && args[0] === "run" && args[1] === "build",
+    ),
+  );
+  assert.equal(
+    build.calls().some(([command, ...args]) => command === "npx" && args[0] === "openapi-typescript"),
+    false,
+  );
+  assert.equal(existsSync(join(build.root, "src/api/generated/types.ts")), false);
 });
 
 test("plain and sharded e2e forward only their own Playwright arguments", () => {

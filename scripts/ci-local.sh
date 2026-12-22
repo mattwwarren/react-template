@@ -131,36 +131,12 @@ run_type_checks() {
   run 'API type snapshot drift (bundled spec)' env -u OPENAPI_FILE npm run check:types
 }
 
-prepare_stub_types() (
-  local destination='src/api/generated/types.ts'
-  local tmp
-
-  if [[ -f "$destination" && ! -L "$destination" ]]; then
-    return 0
-  fi
-
-  mkdir -p "$(dirname "$destination")" || return $?
-  tmp=$(mktemp "${destination}.tmp.XXXXXX") || return $?
-  trap 'rm -f -- "$tmp"' EXIT
-
-  npx openapi-typescript tests/fixtures/openapi-stub.json -o "$tmp" || return $?
-  if [[ ! -s "$tmp" ]]; then
-    printf 'generated API type stub is empty: %s\n' "$tmp" >&2
-    return 1
-  fi
-
-  # The same-directory hard link publishes only when absent and preserves a concurrent real file.
-  node -e 'const fs=require("node:fs");const [source,destination]=process.argv.slice(1);try{fs.linkSync(source,destination)}catch(error){if(error?.code!=="EEXIST")throw error;if(!fs.lstatSync(destination).isFile())throw new Error(`generated types destination is not a regular file: ${destination}`)}' "$tmp" "$destination"
-)
-
 run_types() {
-  run 'generate API types from the stub when absent' prepare_stub_types
   run_type_checks
   run 'types: TypeScript project build' npx tsc -b
 }
 
 run_build() {
-  run 'generate API types from the stub when absent' prepare_stub_types
   run_type_checks
   run 'smoke: cold dev startup' npx playwright test --config playwright.smoke.config.ts
   run 'Playwright server lifecycle tests' node --test scripts/test/playwright-server.test.mjs

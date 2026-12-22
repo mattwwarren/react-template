@@ -70,6 +70,8 @@ EXCLUDE_PATTERNS=(
     "scripts/templatize.sh"
     "tests/test_tasks.py"
     "scripts/test/copier-update.sh"
+    "scripts/test/ci-local.test.mjs"
+    "scripts/test/ci-local-fixture.mjs"
     ".cw"
     # cw dispatch/review scratch artifacts (headless workers must not templatize these)
     ".claude/cw-context.json*"
@@ -87,6 +89,16 @@ done
 rsync -a "${RSYNC_EXCLUDES[@]}" "${PROJECT_ROOT}/" "${OUTPUT_DIR}/"
 
 echo "  Copied $(find "${OUTPUT_DIR}" -type f | wc -l) files"
+
+# Keep local part-selection coverage out of generated projects, including its CI step.
+CI_WORKFLOW="${OUTPUT_DIR}/.github/workflows/ci.yml"
+if [[ -f "${CI_WORKFLOW}" ]] && grep -qF 'scripts/test/ci-local.test.mjs' "${CI_WORKFLOW}"; then
+    sed -i '/^      - name: Test local CI part selection$/,+1d' "${CI_WORKFLOW}"
+    if grep -qF 'scripts/test/ci-local.test.mjs' "${CI_WORKFLOW}"; then
+        echo -e "${RED}ERROR: failed to remove ci-local part-selection test step${NC}"
+        exit 1
+    fi
+fi
 
 # Placeholder syntax for TSX files (avoids Jinja2 conflict with JSX)
 PLACEHOLDER_NAME="__PROJECT_NAME__"
