@@ -15,10 +15,11 @@ Stack (as shipped in `package.json`): Vite 7, React 19, react-router-dom 7
 
 The repository is a **directly runnable app** on `main`. There are no
 `.jinja` files in the working tree; `scripts/templatize.sh` converts the
-repo to a Copier template at release time (name/slug substitutions plus
+repo to a Copier template for publication (name/slug substitutions plus
 `__PROJECT_NAME__` placeholders in the layout components, resolved by
-`_tasks.py` after generation), and `publish-template.yml` pushes the result
-to the `copier` branch.
+`_tasks.py` after generation). `publish-template.yml` validates every push to
+`main` before updating the `copier` branch; published releases also add their
+version tag.
 
 > **Known gap (narrowed):** identity vars (`project_name`/`project_slug`)
 > continue to shape generated code, unchanged.
