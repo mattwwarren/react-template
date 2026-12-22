@@ -38,10 +38,8 @@ run 'harness gate tests' node scripts/run-harness-tests.mjs
 
 # --- project steps ---
 run 'biome: lint + format (warnings are errors)' npx biome check --error-on-warnings .
-# src/api/generated/ is gitignored and normally comes from the backend spec (npm run generate:types).
-# A clean clone or CI has no backend spec, so generate from the checked-in stub, but only when absent:
-# a developer's real generated types are never overwritten.
-run 'generate API types from the stub when absent' bash -c 'if [ ! -f src/api/generated/types.ts ]; then mkdir -p src/api/generated && npx openapi-typescript tests/fixtures/openapi-stub.json -o src/api/generated/types.ts; fi'
+run 'API type generation tests' node --test scripts/test/generate-types.test.mjs
+run 'API type snapshot drift (bundled spec)' env -u OPENAPI_FILE npm run check:types
 run 'smoke: cold dev startup' npx playwright test --config playwright.smoke.config.ts
 run 'build: tsc -b is the real type gate' npm run build
 run 'unit tests' npx vitest run

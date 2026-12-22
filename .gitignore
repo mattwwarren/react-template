@@ -40,7 +40,8 @@ yarn-error.log*
 .devspace/
 
 # Generated (can be regenerated)
-src/api/generated/
+src/api/generated/*
+!src/api/generated/types.ts
 
 # Copier
 .templatized/

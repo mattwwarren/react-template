@@ -114,13 +114,18 @@ _message_after: |
   Available Scripts:
     - npm run dev          # Connect to real API
     - npm run dev:mock     # Use MSW mocks
-    - npm run build        # Production build
+    - npm run build        # Production build (bundled API type snapshot)
+    - npm run check:types  # Check API type snapshot without changing it
+    - npm run generate:types  # Refresh snapshot from bundled OpenAPI subset
     - npm run test         # Run tests
     - npm run lint         # ESLint check
 
   Next Steps:
     - Review QUICKSTART.md for detailed setup
     - To override the backend API URL locally, set VITE_API_URL in .env.development.local and restart the development server.
-    - Run npm run generate:types to sync with backend API
+    - Build uses the bundled API snapshot and needs no backend
+    - For a local backend export, set the same OPENAPI_FILE for generation and checking:
+      OPENAPI_FILE=../specs/openapi.json npm run generate:types
+      OPENAPI_FILE=../specs/openapi.json npm run check:types
 
   Happy coding!
