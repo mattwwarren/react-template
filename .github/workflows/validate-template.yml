@@ -217,7 +217,7 @@ jobs:
           test -f tests/fixtures/openapi-stub.json
           test ! -e .github/workflows/publish-template.yml
           test ! -e .github/workflows/validate-template.yml
-          test ! -e src/api/generated/types.ts
+          test -f src/api/generated/types.ts
 
           for harness_file in \
             scripts/check-no-suppressions.sh \
