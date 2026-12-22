@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { pathToFileURL } from "node:url";
+import { loadConfigFromFile } from "vite";
 import { write } from "./fixture.mjs";
 import {
   REUSABLE_ID,
@@ -44,11 +44,24 @@ test("concurrent Playwright runs keep each checkout on its own app", { timeout: 
   await assertPortFree(Number(new URL(secondOutput.origin).port));
 });
 
+// Vite compiles the TypeScript helper, so this runs on documented Node versions without native type stripping.
+// The shim is needed because loading the helper itself would call its default export (global setup) as a config.
+async function loadServerHelper(root) {
+  write(root, "load-helper.config.ts", `import { createPlaywrightConfig } from './tests/playwright-server.ts'\n` +
+    `export default { createPlaywrightConfig }\n`);
+  const loaded = await loadConfigFromFile(
+    { command: "serve", mode: "development" },
+    join(root, "load-helper.config.ts"),
+    root,
+  );
+  return loaded.config;
+}
+
 test("shared config enforces ownership, identity and bounded CI policy", {
   skip: !existsSync(SERVER_HELPER),
 }, async () => {
-  const { createPlaywrightConfig } = await import(pathToFileURL(SERVER_HELPER).href);
   const root = makeProject("config");
+  const { createPlaywrightConfig } = await loadServerHelper(root);
   const base = { env: {}, root, startingPort: 52000 };
   const local = createPlaywrightConfig("mock", base);
   assert.equal(local.webServer.reuseExistingServer, false);
