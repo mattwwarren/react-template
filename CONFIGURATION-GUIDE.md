@@ -8,7 +8,7 @@ Complete reference for all environment variables and feature configuration optio
 
 | Variable | Type | Default | Required | Purpose |
 |----------|------|---------|----------|---------|
-| `VITE_API_URL` | str | http://localhost:8000 | ❌ | Backend API base URL |
+| `VITE_API_URL` | str | http://localhost:8000 in development; `/api` in production | ❌ | Development proxy upstream and production browser API base |
 | `VITE_USE_MOCKS` | bool | false | ❌ | Enable MSW mock handlers |
 | `VITE_AUTH_ENABLED` | bool | false | ❌ | Enable authentication UI |
 | `VITE_AUTH_PROVIDER` | str | mock | ❌ | Auth provider (mock, ory, auth0, keycloak, cognito) |
@@ -26,16 +26,23 @@ Complete reference for all environment variables and feature configuration optio
 
 ## Development Configuration
 
+### API Request Path and Overrides
+
+The browser sends same-origin requests such as `GET /api/users?page=1&size=10`.
+Vite removes `/api` and forwards the request to absolute HTTP(S) `VITE_API_URL`;
+missing or invalid development targets stop startup with a clear error.
+
+Precedence is `.env` < `.env.local` < `.env.development` <
+`.env.development.local` < shell `VITE_API_URL`. Edit only the URL in the
+local file, preserve other values, and restart Vite.
+
 ### Mock Mode (No Backend Required)
 
-Run the frontend completely standalone with MSW mocks:
+MSW intercepts the same same-origin `/api/...` request before Vite proxies it.
+Run the frontend standalone with mocks:
 
 ```bash
-# .env.development
-VITE_USE_MOCKS=true
-VITE_API_URL=http://localhost:8000
-
-# Start with mocks
+# Explicitly start with mocks; requests use same-origin /api and MSW handles them
 npm run dev:mock
 ```
 
@@ -58,12 +65,7 @@ npm run dev:mock
 Connect to a running FastAPI backend:
 
 ```bash
-# .env.development
-VITE_USE_MOCKS=false
-VITE_API_URL=http://localhost:8000
-
-# Start without mocks
-npm run dev
+VITE_USE_MOCKS=false npm run dev
 ```
 
 **Prerequisites**:
@@ -166,11 +168,14 @@ VITE_COGNITO_REGION=us-east-1
 ```bash
 # .env.production
 VITE_USE_MOCKS=false
-VITE_API_URL=https://api.example.com
+VITE_API_URL=/api
 VITE_AUTH_ENABLED=true
 VITE_AUTH_PROVIDER=ory
 VITE_ORY_URL=https://your-project.projects.oryapis.com
 ```
+
+Production `/api` resolves to an absolute browser-origin URL; explicit
+`https://api.example.com/v1/` retains its path. Nginx runtime `API_URL` selects the upstream behind `/api`.
 
 ---
 
@@ -190,7 +195,10 @@ npm run docker:dev
 npm run docker:prod
 ```
 
-Environment variables are baked into the build at `npm run build` time. For runtime configuration in Docker, inject variables before build.
+`VITE_*` client settings are baked into static assets at `npm run build` time.
+The shipped nginx configuration keeps the browser base at `/api` and reads
+`API_URL` when the container starts, so the backend upstream can change
+without rebuilding the frontend.
 
 ---
 

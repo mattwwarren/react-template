@@ -1,5 +1,6 @@
 {
   "$schema": "https://biomejs.dev/schemas/2.5.14/schema.json",
+  "vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
   "assist": { "actions": { "source": { "organizeImports": "on" } } },
   "linter": {
     "enabled": true,
@@ -65,7 +66,13 @@
       "!**/test-results",
       "!**/public/mockServiceWorker.js",
       "!**/src/api/generated",
-      "!**/*.css"
+      "!**/*.css",
+      "!**/.claude/prep-pr-state.json*",
+      "!**/.claude/cw-context.json*",
+      "!**/.claude/review-verdict.*",
+      "!.cw",
+      "!scripts/**/*.mjs",
+      "!tests/e2e/support/axe.mjs"
     ]
   }
 }

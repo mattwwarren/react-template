@@ -2,6 +2,8 @@ import path from 'node:path'
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vitest/config'
 
+const noExperimentalWebStorage = '--no-experimental-webstorage'
+
 export default defineConfig({
   plugins: [react()],
   resolve: {
@@ -10,6 +12,10 @@ export default defineConfig({
     },
   },
   test: {
+    // Let jsdom provide storage instead of Node's Web Storage globals.
+    execArgv: process.allowedNodeEnvironmentFlags.has(noExperimentalWebStorage)
+      ? [noExperimentalWebStorage]
+      : [],
     // Mark optional auth SDKs as external - they are installed conditionally
     server: {
       deps: {
@@ -23,7 +29,7 @@ export default defineConfig({
       },
     },
     globals: true,
-    environment: 'jsdom',
+    environment: './src/test/env/jsdom-native-fetch.ts',
     setupFiles: ['./src/test/setup.ts'],
     include: ['src/**/*.{test,spec}.{js,mjs,cjs,ts,mts,cts,jsx,tsx}'],
     coverage: {
