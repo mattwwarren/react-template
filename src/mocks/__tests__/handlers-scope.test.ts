@@ -4,7 +4,8 @@ import { API_BASE_URL } from '@/api/client'
 import { mockDocuments, mockOrganizations, mockUsers } from '../factories'
 import { handlers } from '../handlers'
 
-const resolve = (url: string, method = 'GET') => getResponse(handlers, new Request(url, { method }))
+const resolve = (url: string, method = 'GET') =>
+  getResponse(handlers, new Request(new URL(url, window.location.origin), { method }))
 
 describe('handler scope', () => {
   describe('Vite module URLs are not intercepted', () => {
@@ -37,11 +38,16 @@ describe('handler scope', () => {
     const firstDoc = mockDocuments[0]
 
     it('lists users with unchanged pagination data', async () => {
-      const res = await resolve(`${API_BASE_URL}/users?page=1&size=10`)
+      const res = await resolve('/api/users?page=1&size=10')
       expect(res?.status).toBe(200)
       const body = await res?.json()
       expect(body.total).toBe(25)
       expect(body.items).toHaveLength(10)
+    })
+
+    it('does not intercept unprefixed API or Vite module paths', async () => {
+      expect(await resolve('/users?page=1&size=10')).toBeUndefined()
+      expect(await resolve('/src/features/users/UsersPage.tsx')).toBeUndefined()
     })
 
     it('returns a single user by id', async () => {

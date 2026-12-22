@@ -23,6 +23,10 @@ _exclude:
   - "package-lock.json"
   # GitHub Actions uses ${{ }} which conflicts with Jinja2
   - ".github/workflows/publish-template.yml"
+  # cw dispatch/review scratch artifacts (headless workers must not commit these)
+  - ".claude/cw-context.json*"
+  - ".claude/review-verdict.*"
+  - ".claude/prep-pr-state.json*"
 
 project_name:
   type: str
@@ -118,7 +122,7 @@ _message_after: |
 
   Next Steps:
     - Review QUICKSTART.md for detailed setup
-    - Configure .env.development with your API URL
+    - To override the backend API URL locally, set VITE_API_URL in .env.development.local and restart the development server.
     - Build uses the bundled API snapshot and needs no backend
     - For a local backend export, set the same OPENAPI_FILE for generation and checking:
       OPENAPI_FILE=../specs/openapi.json npm run generate:types

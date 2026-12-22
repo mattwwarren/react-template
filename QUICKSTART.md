@@ -16,15 +16,17 @@ Welcome! This is a production-ready React template with TypeScript, TanStack Que
 npm install
 ```
 
-### 2. Configure Environment
+### 2. Set the Backend API URL (Optional)
 
-```bash
-# Copy environment template
-cp .env.example .env.development.local
+Vite proxies same-origin `/api` requests to `VITE_API_URL`. Preserve other
+settings in the generated `.env.development.local` when changing that value.
 
-# Edit .env.development.local:
-VITE_API_BASE_URL=http://localhost:8000
+```env
+VITE_API_URL=http://localhost:8000
 ```
+
+Shell `VITE_API_URL` overrides files, and `.env.development.local` has highest
+file priority. Restart Vite after changing the upstream.
 
 ### 3. Start Development Server
 
@@ -36,10 +38,13 @@ npm run dev:mock
 
 **Connected to real API:**
 ```bash
-npm run dev
+VITE_USE_MOCKS=false npm run dev
 # Opens http://localhost:{{ port }}
 # Requires backend at {{ api_url }}
 ```
+
+Generated projects may enable MSW by default; this command disables it and
+Vite forwards browser `/api/users` as backend `/users`.
 
 Verify the server is running by visiting http://localhost:{{ port }} in your browser.
 
@@ -51,7 +56,7 @@ All configuration is done via environment variables in `.env.*` files.
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `VITE_API_BASE_URL` | `{{ api_url }}` | Backend API URL |
+| `VITE_API_URL` | `{{ api_url }}` | Development proxy upstream and production API base at build time |
 | `VITE_USE_MOCKS` | `false` | Enable MSW mocks |
 
 ### Environment Files
@@ -313,8 +318,9 @@ docker run -p 8080:80 \
 **Problem**: Backend not allowing frontend origin
 
 **Solution**:
-1. Configure CORS on backend: `http://localhost:{{ port }}`
-2. Or use MSW mocks: `npm run dev:mock`
+First check DevTools for same-origin `/api/...` and Vite's prefix-stripped
+upstream request. Change CORS for direct cross-origin calls only; use
+`npm run dev:mock` without a backend.
 
 ### "MSW not intercepting requests"
 
@@ -346,7 +352,8 @@ npm run generate:types
 2. **Read Component Docs**: Check shadcn/ui documentation
 3. **Customize Theme**: Edit `tailwind.config.js` and `src/index.css`
 4. **Add Features**: Create new pages in `src/features/`
-5. **Connect Backend**: Update `VITE_API_BASE_URL` and generate types
+5. **Connect Backend**: Set `VITE_API_URL` in `.env.development.local` and restart Vite
+6. **Generate Types**: Run `npm run generate:types` separately to sync with the OpenAPI spec
 
 ---
 

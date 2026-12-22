@@ -20,8 +20,11 @@ npm install
 npm run dev:mock
 
 # Development with real API
-npm run dev
+VITE_USE_MOCKS=false npm run dev
 ```
+
+Vite proxies same-origin `/api` to `VITE_API_URL`; edit `.env.development.local` and restart for overrides.
+See [CONFIGURATION-GUIDE.md](CONFIGURATION-GUIDE.md) for precedence and production settings.
 
 The repository includes a generated API type snapshot, so `npm run build` works without a running
 backend or a sibling checkout. `npm run check:types` verifies the snapshot against the bundled,

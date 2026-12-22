@@ -28,7 +28,7 @@ on:
       - 'package.json'
       - 'package-lock.json'
       - 'vitest.config.ts'
-      - 'Dockerfile'
+      - 'docker/**'
   pull_request:
     branches: [main]
 
@@ -201,6 +201,91 @@ jobs:
 
       - name: Build production bundle
         run: cd /tmp/test-project && npm run build
+
+      - name: Build and smoke test production image
+        if: matrix.name == 'default'
+        working-directory: /tmp/test-project
+        run: |
+          set -euo pipefail
+
+          if [ ! -f src/api/generated/types.ts ]; then
+            mkdir -p src/api/generated
+            npx openapi-typescript tests/fixtures/openapi-stub.json -o src/api/generated/types.ts
+          fi
+
+          image_id="$(docker build -f docker/Dockerfile --target prod -q .)"
+          cid=""
+          cleanup() {
+            if [ -n "$cid" ]; then
+              docker rm -f "$cid" >/dev/null 2>&1 || true
+            fi
+          }
+          trap cleanup EXIT
+
+          cid="$(docker run -d "$image_id")"
+
+          fail() {
+            echo "ERROR: $1"
+            echo "Container logs:"
+            docker logs "$cid" || true
+            echo "Container state:"
+            docker inspect --format '{{json .State}}' "$cid" || true
+            echo "Health history:"
+            docker inspect --format '{{json .State.Health.Log}}' "$cid" || true
+            exit 1
+          }
+
+          deadline=$((SECONDS + 120))
+          while true; do
+            if (( SECONDS > deadline )); then
+              fail "container did not become healthy within 120 seconds"
+            fi
+
+            if ! state="$(docker inspect --format '{{.State.Status}}|{{if .State.Health}}{{.State.Health.Status}}{{else}}missing{{end}}' "$cid")"; then
+              fail "could not inspect container state"
+            fi
+
+            container_state="${state%%|*}"
+            health_state="${state#*|}"
+            if [ "$container_state" != 'running' ]; then
+              fail "container is not running (state: $container_state)"
+            fi
+
+            case "$health_state" in
+              healthy)
+                break
+                ;;
+              missing)
+                fail "image has no Docker health data"
+                ;;
+              unhealthy)
+                fail "container became unhealthy"
+                ;;
+              starting)
+                ;;
+              *)
+                fail "unexpected health status: $health_state"
+                ;;
+            esac
+
+            if (( SECONDS >= deadline )); then
+              fail "container did not become healthy within 120 seconds"
+            fi
+            sleep 2
+          done
+
+          if ! docker exec "$cid" nginx -t; then
+            fail "nginx -t failed against rendered configuration"
+          fi
+
+          if ! probe="$(docker image inspect --format '{{json .Config.Healthcheck.Test}}' "$image_id")"; then
+            fail "could not inspect image health check"
+          fi
+          if [[ "$probe" != *'http://127.0.0.1:8080/health'* ]]; then
+            fail "image health check does not target http://127.0.0.1:8080/health: $probe"
+          fi
+
+          echo "OK: nginx configuration is valid and Docker reports the container healthy"
 
       - name: Summary
         if: always()
