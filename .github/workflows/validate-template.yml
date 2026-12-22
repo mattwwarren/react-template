@@ -133,20 +133,13 @@ jobs:
       - name: Create empty project destination
         run: mkdir /tmp/test-project
 
-      - name: Generate and update the default project from a template tag
+      - name: Test Copier update from a previous template tag
         if: matrix.name == 'default'
         env:
           TEMPLATE_REQUIRE_NPM_INSTALL: "1"
-          GIT_AUTHOR_NAME: Template Validation
-          GIT_AUTHOR_EMAIL: template-validation@example.invalid
-          GIT_COMMITTER_NAME: Template Validation
-          GIT_COMMITTER_EMAIL: template-validation@example.invalid
-        run: |
-          rmdir /tmp/test-project
-          bash scripts/test/copier-update.sh .templatized /tmp/test-project
+        run: bash scripts/test/copier-update.sh .templatized /tmp/update-project
 
       - name: Generate project (${{ matrix.name }})
-        if: matrix.name != 'default'
         env:
           TEMPLATE_REQUIRE_NPM_INSTALL: "1"
           GIT_AUTHOR_NAME: Template Validation
