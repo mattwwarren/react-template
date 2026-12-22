@@ -6,18 +6,32 @@ import { expect, test } from './utils/fixtures'
 // Each test title is its scan label; the same label names the screenshot and the axe allowlist entry.
 // Scoped scans are preceded by a one-match guard so a selector that matches nothing cannot pass vacuously.
 
-// Waits for finite CSS transitions and animations (colour transitions on buttons, menu items and
-// dialogs) to settle, so assertions, screenshots and axe scans read final colours, not mid-fade
-// values. Infinite animations are excluded so the wait cannot hang.
+// Waits for active finite CSS transitions and animations (colour transitions on buttons, menu items
+// and dialogs) to settle, so assertions, screenshots and axe scans read final colours, not mid-fade
+// values. Infinite animations are excluded so the wait cannot hang. Canceled animations can be
+// replaced by new transitions, so rescan after each settle and after a frame with no active ones.
 async function waitForFiniteAnimations(page: Page) {
-  await page.evaluate(() =>
-    Promise.all(
+  await page.evaluate(async () => {
+    const runningFiniteAnimations = () =>
       document
         .getAnimations()
-        .filter((a) => a.effect?.getTiming().iterations !== Infinity)
-        .map((a) => a.finished)
-    )
-  )
+        .filter(
+          (animation) =>
+            animation.effect?.getTiming().iterations !== Infinity &&
+            (animation.playState === 'running' || animation.playState === 'pending')
+        )
+
+    while (true) {
+      const animations = runningFiniteAnimations()
+      if (animations.length > 0) {
+        await Promise.all(animations.map((animation) => animation.finished.catch(() => undefined)))
+        continue
+      }
+
+      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
+      if (runningFiniteAnimations().length === 0) return
+    }
+  })
 }
 
 // Sets the dark theme on <html>. A page.goto reload drops the class; SPA clicks do not.
