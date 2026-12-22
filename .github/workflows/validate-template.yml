@@ -169,7 +169,8 @@ jobs:
           author_namespace="warren-enterprises-""ltd"
           if grep -rnF --exclude-dir=.git --exclude-dir=node_modules \
             -- "$author_namespace" devspace.yaml scripts/k3d-up.sh scripts/k3d-down.sh \
-            scripts/templatize.sh README.md /tmp/test-project; then
+            scripts/templatize.sh \
+            scripts/templatize-deployment.sh README.md /tmp/test-project; then
             echo "Author-specific namespace found in checkout or generated project"
             exit 1
           else
