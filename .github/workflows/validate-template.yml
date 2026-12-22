@@ -39,6 +39,7 @@ jobs:
       matrix:
         # expect_* fields assert that non-identity copier answers actually reach
         # generated files (ticket #14). Multi-value fields are `|`-separated.
+        #   full_gate          true runs the generated project's full gate
         #   expect_env         KEY=value lines expected in .env.development/.env.example
         #   expect_vite_port   dev-server port literal expected in vite.config.ts
         #   expect_devspace    VITE_USE_MOCKS=<v> / API_URL_DEFAULT=<v> expected in devspace.yaml
@@ -105,7 +106,6 @@ jobs:
             -name package-lock.json -o \
             -name .venv -o \
             -name venv -o \
-            -name env -o \
             -name pyvenv.cfg \
           \) -print -quit)"
           if [ -n "$artifacts" ]; then

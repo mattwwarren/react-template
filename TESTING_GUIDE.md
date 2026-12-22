@@ -312,7 +312,7 @@ copier copy .templatized /tmp/test-project --defaults --trust \
 ```
 
 For the non-default `no-mocks` answer, add `--data use_mocks=false` to the
-Copier command. The destination must not already exist. The strict install flag
+Copier command. The destination must be an empty directory. The strict install flag
 makes Copier fail when the post-generation `npm install` fails; without the
 flag, regular copies still report install failures and continue to Git setup.
 For an install failure, look for `Failed to install dependencies` and the npm
