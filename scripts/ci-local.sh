@@ -24,6 +24,24 @@ run() {
   fi
 }
 
+run_timed() {
+  local name="$1"
+  shift
+  local started=$SECONDS
+  local status=0
+  printf '\n==> %s\n' "$name"
+  if "$@"; then
+    status=0
+  else
+    status=$?
+  fi
+  printf 'E2E elapsed: %ss (Playwright limit: 1800s)\n' "$((SECONDS - started))"
+  if (( status != 0 )); then
+    printf '\nGATE FAILED at: %s\n' "$name" >&2
+    return "$status"
+  fi
+}
+
 # Install from the lockfiles first so a local run cannot pass against stale dependencies.
 run 'install: node deps (lockfile)' npm ci
 
@@ -41,8 +59,11 @@ run 'biome: lint + format (warnings are errors)' npx biome check --error-on-warn
 run 'API type generation tests' node --test scripts/test/generate-types.test.mjs
 run 'API type snapshot drift (bundled spec)' env -u OPENAPI_FILE npm run check:types
 run 'smoke: cold dev startup' npx playwright test --config playwright.smoke.config.ts
+run 'Playwright server lifecycle tests' node --test scripts/test/playwright-server.test.mjs
+run 'Playwright server identity tests' node --test scripts/test/playwright-server-identity.test.mjs
+run 'Playwright server port tests' node --test scripts/test/playwright-server-ports.test.mjs
 run 'build: tsc -b is the real type gate' npm run build
 run 'unit tests' npx vitest run
-run 'e2e: playwright' npm run test:e2e
+run_timed 'e2e: playwright' npm run test:e2e
 
 printf '\nGATE PASSED\n'
