@@ -250,8 +250,8 @@ VITE_AUTH0_CLIENT_ID=xxx
 This project uses the same workflow as fastapi-template:
 
 1. **Develop** on real, runnable code
-2. **Templatize** via `scripts/templatize.sh` before release
-3. **Release** publishes templatized version
+2. **Validate and publish** the templatized project after each push to `main`
+3. **Release** additionally publishes a version tag for the Copier template
 
 Template variables:
 - `project_slug` - Package name (hyphens)

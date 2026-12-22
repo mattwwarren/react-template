@@ -50,19 +50,42 @@ Use [Copier](https://copier.readthedocs.io/) to generate a new project:
 
 ### Quick Start
 
+Use Node.js 26 with npm. The Copier post-copy task creates an initial Git
+commit, so configure a Git author identity before generating the project:
+
 ```bash
+# Check Node.js and npm
+node --version
+npm --version
+
+# Configure Git identity if you have not already
+git config --global user.name "Your Name"
+git config --global user.email "you@example.com"
+
 # Install Copier
 pipx install copier
 
-# Generate project with defaults
-copier copy gh:mattwwarren/react-template --vcs-ref copier my-project
+# Generate a standalone project; project_name is required
+copier copy gh:mattwwarren/react-template --vcs-ref copier --trust my-project \
+  --data project_name="My Project"
+cd my-project
+
+# Install dependencies and Playwright browsers, then run the generated project's full gate
+npm install
+npx playwright install --with-deps
+CI=1 scripts/ci-local.sh
 
 # Generate with custom options
-copier copy gh:mattwwarren/react-template --vcs-ref copier my-project \
+copier copy gh:mattwwarren/react-template --vcs-ref copier --trust another-project \
   --data project_name="My Dashboard" \
   --data auth_enabled=true \
   --data auth_provider=ory
 ```
+
+`--trust` lets Copier run post-copy code from the selected template revision,
+including its setup task. Use it only with a template revision you have
+reviewed and trust. The default command writes a separate `my-project`
+directory with its own Git repository.
 
 ### Available Variables
 
@@ -83,7 +106,7 @@ copier copy gh:mattwwarren/react-template --vcs-ref copier my-project \
 - Ensure you're using `--vcs-ref copier` to pull from the template branch
 
 **npm install fails:**
-- Ensure you have Node.js 20+ installed
+- Ensure you have Node.js 26 and npm installed
 
 **API types not generated:**
 - Run `npm run generate:types` after starting your backend at the configured `api_url`
