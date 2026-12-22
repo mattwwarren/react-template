@@ -167,9 +167,7 @@ jobs:
             /tmp/test-project/scripts/k3d-down.sh >/dev/null
 
           author_namespace="warren-enterprises-""ltd"
-          if rg --hidden -n -F \
-            --glob '!**/.git' --glob '!**/.git/**' \
-            --glob '!**/node_modules' --glob '!**/node_modules/**' \
+          if grep -rnF --exclude-dir=.git --exclude-dir=node_modules \
             -- "$author_namespace" devspace.yaml scripts/k3d-up.sh scripts/k3d-down.sh \
             scripts/templatize.sh README.md /tmp/test-project; then
             echo "Author-specific namespace found in checkout or generated project"
@@ -177,7 +175,7 @@ jobs:
           else
             result=$?
             if [ "$result" -ne 1 ]; then
-              echo "Could not scan checkout or generated project (rg exit $result)"
+              echo "Could not scan checkout or generated project (grep exit $result)"
               exit "$result"
             fi
           fi
