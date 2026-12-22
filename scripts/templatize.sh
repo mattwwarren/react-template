@@ -232,8 +232,11 @@ for mdfile in "${OUTPUT_DIR}"/*.md; do
     if [[ -f "$mdfile" ]]; then
         # Check for any Jinja2 or project references
         if grep -qE "react-template|React Template|\{\{|\{%" "$mdfile" 2>/dev/null; then
+            # Keep the public template locator on Copier command lines literal.
+            sed -i 's|gh:mattwwarren/react-template|__UPSTREAM_COPIER_LOCATOR__|g' "$mdfile"
             sed -i "s/react-template/${SED_SLUG}/g" "$mdfile"
             sed -i "s/React Template/${SED_NAME}/g" "$mdfile"
+            sed -i 's|__UPSTREAM_COPIER_LOCATOR__|gh:mattwwarren/react-template|g' "$mdfile"
             mv "$mdfile" "${mdfile}.jinja"
             ((MD_COUNT++)) || true
             echo "  Templated: $(basename "$mdfile") -> $(basename "$mdfile").jinja"

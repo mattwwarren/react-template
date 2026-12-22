@@ -7,8 +7,8 @@ Documentation for deploying projects from the react-template using the runnable-
 This template uses a **runnable-first** architecture:
 
 - **Main branch** contains runnable React code (`src/`)
-- **`copier` branch** contains the Copier template (auto-generated on release)
-- Template variables are generated at release time via GitHub Actions
+- **`copier` branch** contains the Copier template, refreshed after each push to `main` passes validation
+- Published releases also add a version tag to the template
 
 This approach provides several benefits:
 - Developers can work directly on main branch with full IDE support
@@ -22,11 +22,12 @@ This approach provides several benefits:
 
 ### For External Users (Recommended)
 
-Generate a new project directly from the latest release:
+Generate a new project from the latest validated `main` template:
 
 ```bash
 # Create a new frontend from the template
-copier copy gh:mattwwarren/react-template --vcs-ref copier my-frontend
+copier copy gh:mattwwarren/react-template --vcs-ref copier --trust my-frontend \
+  --data project_name="My Frontend"
 
 # Answer the prompts for project configuration
 # Project name, auth provider, API URL, etc.
@@ -37,13 +38,14 @@ cd my-frontend
 # Install dependencies
 npm install
 
-# Run initial verification
-npm run typecheck
-npm run lint
-npm test
+# Install Playwright browsers and run the generated project's full gate
+npx playwright install --with-deps
+CI=1 scripts/ci-local.sh
 ```
 
-**Note**: The `--vcs-ref copier` flag ensures you're using the templatized version, not the runnable main branch.
+`--vcs-ref copier` selects the published template. `--trust` permits the
+reviewed template's post-copy setup code to run; use it only with a revision
+you trust.
 
 ### For Local Testing (Contributors)
 
@@ -55,7 +57,8 @@ cd /path/to/react-template
 ./scripts/templatize.sh
 
 # Step 2: Generate a test project from the local template
-copier copy .templatized/ /path/to/test-frontend --trust
+copier copy .templatized/ /path/to/test-frontend --trust \
+  --data project_name="Test Frontend"
 
 # Step 3: Verify the generated project
 cd /path/to/test-frontend

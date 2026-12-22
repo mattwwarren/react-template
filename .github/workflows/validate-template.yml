@@ -4,7 +4,8 @@
 # all supported configuration combinations (auth providers, features).
 #
 # Runs on:
-# - Push to main (when template-related files change)
+# - Reusable validation before template publication
+# - Manual runs
 # - Pull requests to main
 
 name: Validate Template
@@ -35,7 +36,7 @@ on:
 
 jobs:
   validate:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
@@ -77,6 +78,7 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '26'
+          cache: ${{ matrix.name == 'default' && 'npm' || '' }}
 
       - name: Install Python for Copier
         uses: actions/setup-python@v5
@@ -106,6 +108,7 @@ jobs:
       - name: Generate project (${{ matrix.name }})
         if: matrix.name != 'default'
         run: |
+          rm -rf /tmp/test-project
           copier copy .templatized /tmp/test-project \
             --defaults --trust \
             --data project_name="Test Project" \
@@ -195,14 +198,129 @@ jobs:
           fi
           echo "OK: no unrendered template markers"
 
+      - name: Assert default project is standalone and gate-ready
+        if: matrix.name == 'default'
+        working-directory: /tmp/test-project
+        run: |
+          set -euo pipefail
+
+          head_sha="$(git rev-parse --verify 'HEAD^{commit}')"
+          [[ "$head_sha" =~ ^([[:xdigit:]]{40}|[[:xdigit:]]{64})$ ]]
+          test "$(git log -1 --format=%s)" = "Initial commit from react-template"
+          test -f package-lock.json
+          test -x scripts/ci-local.sh
+          test -f .github/workflows/ci.yml
+          test -f harness.config.json
+          test -f tests/fixtures/openapi-stub.json
+          test ! -e .github/workflows/publish-template.yml
+          test ! -e .github/workflows/validate-template.yml
+          test -f src/api/generated/types.ts
+
+          for harness_file in \
+            scripts/check-no-suppressions.sh \
+            scripts/check-size-budget.mjs \
+            scripts/check-layering.mjs \
+            scripts/check-import-cycles.mjs \
+            scripts/check-design-tokens.mjs \
+            scripts/check-ratchets.mjs \
+            scripts/run-harness-tests.mjs \
+            scripts/lib/run-gate.mjs; do
+            test -f "$harness_file"
+          done
+          test -d scripts/test
+
+          if grep -R -nE '__PROJECT_(NAME|SLUG|SLUG_UNDERSCORE)__' src/components/layout; then
+            echo "Unresolved layout name placeholder found" >&2
+            exit 1
+          fi
+
+          grep -qF 'copier copy gh:mattwwarren/react-template --vcs-ref copier --trust' README.md \
+            || { echo "Rendered README lost the trusted upstream Copier command" >&2; exit 1; }
+          echo "OK: default project has committed HEAD $head_sha and standalone gate inputs"
+
       - name: Install dependencies
+        if: matrix.name != 'default'
         run: cd /tmp/test-project && npm install
+
+      - name: Run generated default merge gate in Playwright container
+        if: matrix.name == 'default'
+        working-directory: /tmp/test-project
+        timeout-minutes: 20
+        env:
+          PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.57.0-noble
+        run: |
+          set -euo pipefail
+
+          node <<'NODE'
+          const fs = require('node:fs')
+          const dev = JSON.parse(fs.readFileSync('package.json', 'utf8')).devDependencies ?? {}
+          const packages = JSON.parse(fs.readFileSync('package-lock.json', 'utf8')).packages ?? {}
+          const test = packages['node_modules/@playwright/test']?.version
+          const core = packages['node_modules/playwright-core']?.version
+          const image = process.env.PLAYWRIGHT_IMAGE
+          const hasVersion = (value) => typeof value === 'string' && value.length > 0
+          const expectedImage = hasVersion(test)
+            ? `mcr.microsoft.com/playwright:v${test}-noble`
+            : '<unavailable: missing locked @playwright/test version>'
+          const matches = hasVersion(test) && hasVersion(core) && test === core
+            && dev['@playwright/test'] === test && dev['playwright-core'] === core
+            && image === expectedImage
+          if (!matches) {
+            const show = (value) => hasVersion(value) ? value : '<missing>'
+            console.error(`Playwright image/lockfile mismatch: expected image=${expectedImage}; actual image=${show(image)}; @playwright/test expected exact dev pin=${show(dev['@playwright/test'])}, actual lock version=${show(test)}; playwright-core expected exact dev pin=${show(dev['playwright-core'])}, actual lock version=${show(core)}.`)
+            process.exitCode = 1
+          } else {
+            console.log(`Playwright image matches lockfile version ${test}.`)
+          }
+          NODE
+
+          node_prefix="$(node -p 'require("node:path").dirname(require("node:path").dirname(process.execPath))')"
+          docker run --rm \
+            --user "$(id -u):$(id -g)" \
+            -v /tmp/test-project:/w \
+            -w /w \
+            -e CI=1 \
+            -e HOME=/tmp \
+            -e NPM_CONFIG_CACHE=/tmp/.npm \
+            -v "$(npm config get cache):/tmp/.npm" \
+            -v "$node_prefix:/opt/node:ro" \
+            "$PLAYWRIGHT_IMAGE" \
+            bash -c 'export PATH="/opt/node/bin:$PATH" && exec scripts/ci-local.sh'
 
       - name: Lint (biome)
         run: cd /tmp/test-project && npm run lint
 
+      - name: Prepare generated API types for type check
+        working-directory: /tmp/test-project
+        run: |
+          if [ ! -f src/api/generated/types.ts ]; then
+            mkdir -p src/api/generated
+            npx openapi-typescript tests/fixtures/openapi-stub.json -o src/api/generated/types.ts
+          fi
+
       - name: Type check (tsc)
         run: cd /tmp/test-project && npm run typecheck
+
+      - name: Ensure typecheck rejects source errors
+        if: matrix.name == 'default'
+        working-directory: /tmp/test-project
+        run: |
+          set -euo pipefail
+          probe="$(mktemp src/typecheck-probe-XXXXXX.ts)"
+          trap 'rm -f "$probe"' EXIT
+          printf '%s\n' "export const probe: number = 'invalid'" > "$probe"
+
+          if typecheck_output="$(npm run typecheck 2>&1)"; then
+            printf '%s\n' "$typecheck_output"
+            echo "Expected npm run typecheck to fail for $probe"
+            exit 1
+          fi
+
+          if ! printf '%s\n' "$typecheck_output" | grep -F "$probe" | grep -F 'TS2322'; then
+            printf '%s\n' "$typecheck_output"
+            echo "Expected a TS2322 diagnostic for $probe"
+            exit 1
+          fi
 
       - name: Check API type snapshot
         run: cd /tmp/test-project && npm run check:types
@@ -216,6 +334,7 @@ jobs:
         run: |
           set -euo pipefail
 
+          # The generated gate builds stub-generated API types before this image smoke test.
           if [ ! -f src/api/generated/types.ts ]; then
             mkdir -p src/api/generated
             npx openapi-typescript tests/fixtures/openapi-stub.json -o src/api/generated/types.ts
