@@ -17,20 +17,102 @@ permissions:
 
 jobs:
   gate:
-    # Pinned: ubuntu-latest moved to a runner image Playwright 1.57 cannot install browsers on.
+    # Ubuntu 24.04 hosts the job; the pinned container supplies browsers and system libraries.
     runs-on: ubuntu-24.04
+    container: &playwright_image mcr.microsoft.com/playwright:v1.57.0-noble
+    env:
+      HOME: /root
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
+      - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
       - uses: actions/setup-node@v4
         with:
           node-version: '26'
+          cache: npm
 
-      # npm ci first so npx resolves the lockfile-pinned Playwright CLI.
-      - name: Install Playwright browsers
-        run: npm ci && npx playwright install --with-deps
+      - name: Playwright image and lockfile regression check
+        env:
+          PLAYWRIGHT_IMAGE: *playwright_image
+        run: |
+          node <<'NODE'
+          const fs = require('node:fs')
+          const dev = JSON.parse(fs.readFileSync('package.json', 'utf8')).devDependencies ?? {}
+          const packages = JSON.parse(fs.readFileSync('package-lock.json', 'utf8')).packages ?? {}
+          const test = packages['node_modules/@playwright/test']?.version
+          const core = packages['node_modules/playwright-core']?.version
+          const image = process.env.PLAYWRIGHT_IMAGE
+          const hasVersion = (value) => typeof value === 'string' && value.length > 0
+          const matches = hasVersion(test) && hasVersion(core) && test === core
+            && dev['@playwright/test'] === test && dev['playwright-core'] === core
+            && image === `mcr.microsoft.com/playwright:v${test}-noble`
+          if (!matches) {
+            const show = (value) => value || '<missing>'
+            console.error(`Playwright image/lockfile mismatch: image=${show(image)}; @playwright/test=${show(dev['@playwright/test'])}/${show(test)}; playwright-core=${show(dev['playwright-core'])}/${show(core)}. Update both manifest pins, package-lock.json, and the container tag together.`)
+            process.exitCode = 1
+          } else {
+            console.log(`Playwright image matches lockfile version ${test}.`)
+          }
+          NODE
+
+      - name: Install dependencies
+        run: npm ci
 
       - name: Merge gate
         run: scripts/ci-local.sh
+
+      - name: Smoke test production image
+        shell: bash
+        run: |
+          set -euo pipefail
+          image="ci-image:${GITHUB_RUN_ID:-local}-${GITHUB_RUN_ATTEMPT:-1}-${RANDOM}"
+          docker build -f docker/Dockerfile --target prod -t "$image" .
+          cid="$(docker run -d -p 127.0.0.1::8080 "$image")"
+          cleanup() {
+            local status=$?
+            trap - EXIT
+            if [[ "$status" -ne 0 ]]; then docker logs "$cid" || true; fi
+            if ! docker rm -f "$cid" >/dev/null 2>&1; then
+              echo "Failed to remove production container $cid" >&2
+              if [[ "$status" -eq 0 ]]; then status=1; fi
+            fi
+            exit "$status"
+          }
+          trap cleanup EXIT
+
+          address="$(docker port "$cid" 8080/tcp)"
+          url="http://${address}/health"
+          ready=false
+          for attempt in {1..10}; do
+            if [[ "$(docker inspect --format '{{.State.Running}}' "$cid")" != true ]]; then
+              echo "Production container exited before becoming healthy" >&2
+              exit 1
+            fi
+            if response="$(curl --silent --show-error --max-time 2 --write-out $'\n%{http_code}' "$url")"; then
+              status="${response##*$'\n'}"
+              body="${response%$'\n'*}"
+              body="${body%$'\n'}"
+              if [[ "$status" == 200 && "$body" == OK ]]; then
+                ready=true
+                break
+              fi
+            fi
+            sleep 1
+          done
+          if [[ "$ready" != true ]]; then
+            echo "Production container did not return HTTP 200 and OK from /health" >&2
+            exit 1
+          fi
+
+          docker exec "$cid" nginx -t
+          # Capture before parsing: a reader that exits early makes curl fail with 23 under pipefail.
+          headers="$(curl --silent --show-error --max-time 2 --dump-header - --output /dev/null "$url")"
+          server_header="$(awk -F': *' 'tolower($1) == "server" { sub(/\r$/, "", $2); print $2 }' <<<"$headers" | head -n1)"
+          if [[ "$server_header" != nginx ]]; then
+            echo "Expected Server: nginx without version, got: ${server_header:-<missing>}" >&2
+            exit 1
+          fi
+          echo "Production image smoke test passed: HTTP 200, /health=OK, Server: nginx"

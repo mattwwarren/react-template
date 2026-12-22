@@ -1,6 +1,10 @@
 import { clearSelectedOrganization, getSelectedOrganization } from '@/lib/organization'
 
-export const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:4455'
+export const API_BASE_URL = import.meta.env.DEV
+  ? '/api'
+  : new URL(import.meta.env.VITE_API_URL || '/api', window.location.origin)
+      .toString()
+      .replace(/\/+$/, '')
 
 /**
  * Branded type for UUID strings to prevent accidental mixing with regular strings.

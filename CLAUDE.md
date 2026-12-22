@@ -32,8 +32,13 @@ React frontend project for consuming FastAPI backends. Reference implementation 
 npm run dev           # Start with real API (http://localhost:8000)
 npm run dev:mock      # Start with MSW mocks (no backend needed)
 
-# Type generation (uses shared spec - no backend needed)
-npm run generate:types  # Reads from ../specs/openapi.json
+# API type snapshot (bundled spec - no backend needed)
+npm run check:types     # Read-only drift check against bundled subset
+npm run generate:types  # Refresh snapshot from bundled subset
+
+# Optional local backend export; use same OPENAPI_FILE for check and generation
+OPENAPI_FILE=../specs/openapi.json npm run generate:types
+OPENAPI_FILE=../specs/openapi.json npm run check:types
 
 # Testing
 npm test              # Vitest unit tests
@@ -268,12 +273,12 @@ Template variables:
 - Main plan: `~/.claude/plans/react-template/main.md`
 - Backend template: `/home/matthew/workspace/meta-work/fastapi-template`
 <!-- template-only:end -->
-- Shared OpenAPI spec: `../specs/openapi.json` (exported by the backend)
+- Bundled OpenAPI subset: `tests/fixtures/openapi-stub.json` (verified against fastapi-template export `db68577`); use `OPENAPI_FILE` for an explicit local export
 - Pre-seeded mock dataset: `src/mocks/factories/dataset.ts` (25 users, 5 orgs, 50 docs)
 
 ## Key Conventions
 
-1. **Never hand-write API types** - Always generate from OpenAPI
+1. **Never hand-write API types** - Keep the generated snapshot checked against the bundled OpenAPI subset, or use the same explicit `OPENAPI_FILE` for generation and checking
 2. **Seed Faker** - Use `faker.seed(12345)` for reproducible mocks
 3. **Use shadcn/ui** - Don't create custom components when shadcn has one
 4. **TanStack Query for server state** - No manual fetch/useEffect for API calls

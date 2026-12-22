@@ -28,16 +28,66 @@ test.describe('Users', () => {
   })
 
   test('can navigate to next page', async ({ page }) => {
+    // Acceptance: the browser always requests same-origin /api/users, while
+    // Vite strips /api before forwarding and MSW can intercept that same URL.
+    const matchesUsersUrl = (urlText: string, pageNumber: number) => {
+      const url = new URL(urlText)
+      return (
+        (url.pathname === '/users' || url.pathname === '/api/users') &&
+        url.searchParams.get('page') === String(pageNumber) &&
+        url.searchParams.get('size') === '10'
+      )
+    }
+    const armUsersPage = (pageNumber: number) =>
+      page
+        .waitForResponse(
+          (response) =>
+            response.request().method() === 'GET' &&
+            response.request().resourceType() === 'fetch' &&
+            matchesUsersUrl(response.url(), pageNumber)
+        )
+        .catch((error: Error) => error)
+    const expectRoute = (urlText: string, pageNumber: number) => {
+      const url = new URL(urlText)
+      expect(url.origin).toBe(new URL(page.url()).origin)
+      expect(url.pathname).toBe('/api/users')
+      expect(url.searchParams.get('page')).toBe(String(pageNumber))
+      expect(url.searchParams.get('size')).toBe('10')
+    }
+    const expectSuccessfulResponse = async (
+      responsePromise: ReturnType<typeof armUsersPage>,
+      pageNumber: number
+    ) => {
+      const response = await responsePromise
+      expect(response).not.toBeInstanceOf(Error)
+      if (response instanceof Error) throw response
+      expect(response.ok()).toBeTruthy()
+      expectRoute(response.url(), pageNumber)
+    }
+
+    const firstPage = armUsersPage(1)
     await page.goto('/users')
+    await expectSuccessfulResponse(firstPage, 1)
 
     // Wait for initial load
     await expect(page.getByText(/page 1 of/i)).toBeVisible()
+    await expect(page.locator('table tbody tr')).toHaveCount(10)
+    const nextButton = page.getByRole('button', { name: /next/i })
+    await nextButton.scrollIntoViewIfNeeded()
+    await nextButton.focus()
+    await expect(nextButton).toBeFocused()
+    await page.screenshot({ path: 'test-results/users/pagination-page-1.png', fullPage: true })
 
-    // Click next button
-    await page.getByRole('button', { name: /next/i }).click()
+    // Advance from the focused Next button with the keyboard.
+    const secondPage = armUsersPage(2)
+    await nextButton.press('Enter')
+    await expectSuccessfulResponse(secondPage, 2)
 
     // Should show page 2
     await expect(page.getByText(/page 2 of/i)).toBeVisible()
+    await expect(page.locator('table tbody tr')).toHaveCount(10)
+    await nextButton.scrollIntoViewIfNeeded()
+    await page.screenshot({ path: 'test-results/users/pagination-page-2.png', fullPage: true })
 
     // URL should update with page parameter
     await expect(page).toHaveURL(/page=2/)
