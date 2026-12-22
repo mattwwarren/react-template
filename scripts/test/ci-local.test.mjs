@@ -300,7 +300,14 @@ test("install, lint and shard failures name the failed step and stop", () => {
     ["npm", "ci"],
     ["npm", "run", "test:e2e", "--", "--shard=1/2"],
   ]);
-  for (const result of [installResult, lintResult, shardResult]) {
-    assert.doesNotMatch(result.stdout, /^GATE PASSED$/m);
+  const full = fixture({ fail: "npx vitest run" });
+  const fullResult = full.run();
+  assert.equal(fullResult.status, 1);
+  assert.match(fullResult.stderr, /GATE FAILED at: unit tests/);
+  assert.ok(!full.calls().some(([command, ...args]) => command === "npm" && args.includes("test:e2e")));
+
+  // Neither the full-gate banner nor the partial-run banner may follow a failure.
+  for (const result of [installResult, lintResult, shardResult, fullResult]) {
+    assert.doesNotMatch(result.stdout, /GATE (PARTS )?PASSED/);
   }
 });
