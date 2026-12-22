@@ -17,6 +17,7 @@ permissions:
 
 jobs:
   gate:
+    timeout-minutes: 45
     # Ubuntu 24.04 hosts the job; the pinned container supplies browsers and system libraries.
     runs-on: ubuntu-24.04
     container: &playwright_image mcr.microsoft.com/playwright:v1.57.0-noble
