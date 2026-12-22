@@ -64,6 +64,11 @@ jobs:
       - name: Merge gate
         run: scripts/ci-local.sh
 
+  image-smoke:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
       - name: Smoke test production image
         shell: bash
         run: |
