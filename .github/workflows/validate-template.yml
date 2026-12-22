@@ -189,8 +189,12 @@ jobs:
               if not p.is_file():
                   errors.append(f"required project file is missing: {rel}")
                   continue
-              content = p.read_text(encoding="utf-8").casefold()
-              errors.extend(f"retained section is missing from {rel}: {h}" for h in headings if h.casefold() not in content)
+              content = p.read_text(encoding="utf-8")
+              errors.extend(
+                  f"retained section is missing from {rel}: {h}"
+                  for h in headings
+                  if not re.search(r"^#{1,6}[ \t]+" + re.escape(h) + r"[ \t]*$", content, re.I | re.M)
+              )
           required = (
               ".github/workflows/ci.yml", "scripts/ci-local.sh", "scripts/generate-types.sh",
               "scripts/run-harness-tests.mjs", ".claude/commands/react-implement.md",
@@ -206,7 +210,16 @@ jobs:
           elif env.read_bytes() != local.read_bytes():
               errors.append(".env.development.local differs from .env.example")
           quickstart = root / "QUICKSTART.md"
-          if env.is_file() and quickstart.is_file() and "VITE_USE_MOCKS=true" in env.read_text(encoding="utf-8") and "Mock Data (MSW)" not in quickstart.read_text(encoding="utf-8"):
+          if (
+              env.is_file()
+              and quickstart.is_file()
+              and "VITE_USE_MOCKS=true" in env.read_text(encoding="utf-8")
+              and not re.search(
+                  r"^#{1,6}[ \t]+" + re.escape("Mock Data (MSW)") + r"[ \t]*$",
+                  quickstart.read_text(encoding="utf-8"),
+                  re.I | re.M,
+              )
+          ):
               errors.append("retained section is missing from QUICKSTART.md: Mock Data (MSW)")
           harness = (
               ".claude/skills/ui-change/SKILL.md", ".claude/agents/ux-reviewer.md",
