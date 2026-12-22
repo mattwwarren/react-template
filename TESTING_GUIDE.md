@@ -289,6 +289,71 @@ npm run test:e2e -- users.spec.ts
 npm run test:e2e -- --debug
 ```
 
+### Fresh generated project checks
+
+`Validate (default)` and `Validate (no-mocks)` exercise the generated project
+from an empty directory with no inherited Git remote. The other matrix jobs,
+`Validate (auth-ory)` and `Validate (custom-port-and-api)`, keep checking their
+answer wiring and standalone lint, type, snapshot, and build gates.
+
+To reproduce a full generated-project check from a clean template checkout,
+keep the destination outside the checkout and create it with plain `mkdir`:
+
+```bash
+./scripts/templatize.sh .templatized
+mkdir /tmp/test-project
+TEMPLATE_REQUIRE_NPM_INSTALL=1 \
+GIT_AUTHOR_NAME='Template Validation' \
+GIT_AUTHOR_EMAIL='template-validation@example.invalid' \
+GIT_COMMITTER_NAME='Template Validation' \
+GIT_COMMITTER_EMAIL='template-validation@example.invalid' \
+copier copy .templatized /tmp/test-project --defaults --trust \
+  --data project_name='Test Project'
+```
+
+For the non-default `no-mocks` answer, add `--data use_mocks=false` to the
+Copier command. The destination must not already exist. The strict install flag
+makes Copier fail when the post-generation `npm install` fails; without the
+flag, regular copies still report install failures and continue to Git setup.
+For an install failure, look for `Failed to install dependencies` and the npm
+stderr that follows it. The generated gate names its failing check with
+`GATE FAILED at: <step>`.
+The scoped Git author and committer let the generated setup create its initial
+commit. The workflow then checks the new lockfile and installed dependencies,
+the snapshot in that commit and on disk, and that the generated Git root is the
+project itself with a complete history and no remotes or remote-tracking refs.
+
+From `/tmp/test-project`, provision all configured browsers and run the same
+gate used by the workflow:
+
+```bash
+cd /tmp/test-project
+./node_modules/.bin/playwright install --with-deps chromium firefox webkit
+CI=1 scripts/ci-local.sh
+```
+
+The workflow runs that full gate for both answers, then builds the `prod` image
+from the generated directory. It publishes port 8080 on an ephemeral loopback
+port, waits up to 120 seconds for Docker health, checks the health probe URL and
+`nginx -t`, then requests `/health` without following redirects. The request
+must return HTTP 200 and body `OK` with an optional terminal newline. A failed
+image check prints container logs, state, and health history before removing
+the captured container.
+
+To verify PR results, record the PR head SHA, the `pull_request` workflow run
+ID, and its attempt together. Confirm the run uses
+`.github/workflows/validate-template.yml` and matches that exact PR head SHA;
+inspect all four job conclusions from that same attempt. Require success for
+`Validate (default)`, `Validate (auth-ory)`, `Validate (no-mocks)`, and
+`Validate (custom-port-and-api)`. Re-read the PR head SHA before accepting the
+result, and repeat run verification if the head moved. On `main` protection,
+confirm `Validate (default)`, `Validate (auth-ory)`, and `Validate (no-mocks)`
+remain required status checks.
+
+This template has no migration command or database migration runner. Its
+deployment configuration does not require a read-only production root
+filesystem, so neither condition adds a generated-image step here.
+
 ---
 
 ## Coverage Requirements

@@ -3,18 +3,21 @@
 import contextlib
 import importlib
 import io
+import json
 import os
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-init_git = importlib.import_module("_tasks").init_git
+tasks = importlib.import_module("_tasks")
+init_git = tasks.init_git
 
 
-class InitGitTests(unittest.TestCase):
+class PostGenerationTaskTests(unittest.TestCase):
     def setUp(self) -> None:
         self.original_cwd = Path.cwd()
         self.original_environment = os.environ.copy()
@@ -27,6 +30,7 @@ class InitGitTests(unittest.TestCase):
         for name in tuple(os.environ):
             if name.startswith("GIT_"):
                 del os.environ[name]
+        os.environ.pop("TEMPLATE_REQUIRE_NPM_INSTALL", None)
 
         os.environ.update(
             {
@@ -54,6 +58,29 @@ class InitGitTests(unittest.TestCase):
             text=True,
         )
         return result.stdout.strip()
+
+    def create_project(self, name: str, *, preinstall: str | None = None) -> Path:
+        project = Path(self.temporary_root.name) / name
+        project.mkdir()
+        package = {
+            "name": "generated-test-project",
+            "version": "1.0.0",
+            "private": True,
+        }
+        if preinstall is not None:
+            package["scripts"] = {"preinstall": preinstall}
+        (project / "package.json").write_text(
+            json.dumps(package), encoding="utf-8"
+        )
+        return project
+
+    def run_main(self, project: Path) -> tuple[int, str, str]:
+        os.chdir(project)
+        output = io.StringIO()
+        errors = io.StringIO()
+        with contextlib.redirect_stdout(output), contextlib.redirect_stderr(errors):
+            status = tasks.main()
+        return status, output.getvalue(), errors.getvalue()
 
     def test_skips_nested_repository_and_leaves_parent_index_unchanged(self) -> None:
         root = Path(self.temporary_root.name)
@@ -94,6 +121,70 @@ class InitGitTests(unittest.TestCase):
             "generated.txt",
             self.run_git("ls-tree", "--name-only", "HEAD", cwd=standalone),
         )
+
+    def test_failed_install_is_fatal_in_strict_validation_mode(self) -> None:
+        project = self.create_project(
+            "strict-failure", preinstall='node -e "process.exit(23)"'
+        )
+        os.environ["TEMPLATE_REQUIRE_NPM_INSTALL"] = "1"
+
+        status, _, errors = self.run_main(project)
+
+        self.assertEqual(status, 1)
+        self.assertIn("Failed to install dependencies", errors)
+        self.assertIn("npm install", errors)
+        self.assertFalse((project / ".git").exists())
+
+    def test_failed_install_is_informational_without_strict_validation(self) -> None:
+        project = self.create_project(
+            "informational-failure", preinstall='node -e "process.exit(23)"'
+        )
+
+        status, output, errors = self.run_main(project)
+
+        self.assertEqual(status, 0)
+        self.assertIn("Failed to install dependencies", errors)
+        self.assertIn("Created initial commit", output)
+        self.assertTrue((project / ".git").is_dir())
+
+    def test_successful_install_passes_strict_validation(self) -> None:
+        project = self.create_project("successful-install")
+        os.environ["TEMPLATE_REQUIRE_NPM_INSTALL"] = "1"
+
+        status, output, errors = self.run_main(project)
+
+        self.assertEqual(status, 0)
+        self.assertIn("Dependencies installed successfully", output)
+        self.assertEqual(errors, "")
+        self.assertGreater((project / "package-lock.json").stat().st_size, 0)
+        self.assertTrue((project / ".git").is_dir())
+
+    def test_missing_npm_is_fatal_in_strict_validation_mode(self) -> None:
+        project = self.create_project("missing-npm")
+        os.environ["TEMPLATE_REQUIRE_NPM_INSTALL"] = "1"
+
+        with patch.object(tasks.shutil, "which", return_value=None):
+            status, output, _ = self.run_main(project)
+
+        self.assertEqual(status, 1)
+        self.assertIn("npm not found", output)
+        self.assertFalse((project / ".git").exists())
+
+    def test_npm_launch_error_is_fatal_in_strict_validation_mode(self) -> None:
+        project = self.create_project("npm-launch-error")
+        os.environ["TEMPLATE_REQUIRE_NPM_INSTALL"] = "1"
+
+        with (
+            patch.object(tasks.shutil, "which", return_value="/test/npm"),
+            patch.object(
+                tasks.subprocess, "run", side_effect=OSError("process denied")
+            ),
+        ):
+            status, _, errors = self.run_main(project)
+
+        self.assertEqual(status, 1)
+        self.assertIn("Unexpected error during npm install: process denied", errors)
+        self.assertFalse((project / ".git").exists())
 
 
 if __name__ == "__main__":

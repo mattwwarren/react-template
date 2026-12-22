@@ -5,7 +5,7 @@
 #
 # Runs on:
 # - Push to main (when template-related files change)
-# - Pull requests to main
+# - Pull requests
 
 name: Validate Template
 
@@ -30,7 +30,6 @@ on:
       - 'vitest.config.ts'
       - 'docker/**'
   pull_request:
-    branches: [main]
 
 jobs:
   validate:
@@ -46,18 +45,22 @@ jobs:
         #   expect_description "description" value expected in package.json
         include:
           - name: default
+            full_gate: true
             data_args: ""
             expect_env: "VITE_AUTH_PROVIDER=mock|VITE_USE_MOCKS=true|VITE_API_URL=http://localhost:8000"
             expect_devspace: "VITE_USE_MOCKS=true|API_URL_DEFAULT=http://localhost:8000"
             expect_description: "A React frontend application"
           - name: auth-ory
+            full_gate: false
             data_args: "--data auth_enabled=true --data auth_provider=ory"
             expect_env: "VITE_AUTH_PROVIDER=ory"
           - name: no-mocks
+            full_gate: true
             data_args: "--data use_mocks=false"
             expect_env: "VITE_USE_MOCKS=false"
             expect_devspace: "VITE_USE_MOCKS=false|API_URL_DEFAULT=http://localhost:8000"
           - name: custom-port-and-api
+            full_gate: false
             data_args: '--data port=4000 --data api_url=http://backend.internal:9000 --data description="Custom Test App"'
             expect_env: "VITE_API_URL=http://backend.internal:9000"
             expect_vite_port: "4000"
@@ -93,15 +96,110 @@ jobs:
           chmod +x ./scripts/templatize.sh
           ./scripts/templatize.sh .templatized
 
+      - name: Assert templatized input has no generated dependencies or Git metadata
+        run: |
+          set -euo pipefail
+          artifacts="$(find .templatized \( \
+            -name .git -o \
+            -name node_modules -o \
+            -name package-lock.json -o \
+            -name .venv -o \
+            -name venv -o \
+            -name env -o \
+            -name pyvenv.cfg \
+          \) -print -quit)"
+          if [ -n "$artifacts" ]; then
+            echo "Unexpected generated dependency or Git metadata in template input: $artifacts"
+            exit 1
+          fi
+          echo "OK: template input has no Git metadata, npm dependencies, lockfile, or virtual environment"
+
       - name: Install Copier
         run: pipx install copier
 
+      - name: Create empty project destination
+        run: mkdir /tmp/test-project
+
       - name: Generate project (${{ matrix.name }})
+        env:
+          TEMPLATE_REQUIRE_NPM_INSTALL: "1"
+          GIT_AUTHOR_NAME: Template Validation
+          GIT_AUTHOR_EMAIL: template-validation@example.invalid
+          GIT_COMMITTER_NAME: Template Validation
+          GIT_COMMITTER_EMAIL: template-validation@example.invalid
         run: |
           copier copy .templatized /tmp/test-project \
             --defaults --trust \
             --data project_name="Test Project" \
             ${{ matrix.data_args }}
+
+      - name: Assert fresh generated project state
+        run: |
+          set -euo pipefail
+          project=/tmp/test-project
+
+          if [ ! -s "$project/package-lock.json" ]; then
+            echo "Generated package-lock.json is missing or empty"
+            exit 1
+          fi
+          if [ ! -d "$project/node_modules" ]; then
+            echo "Generated node_modules is missing after Copier setup"
+            exit 1
+          fi
+          if ! installed_entry="$(find "$project/node_modules" -mindepth 1 -print -quit)"; then
+            echo "Could not inspect generated node_modules"
+            exit 1
+          fi
+          if [ -z "$installed_entry" ]; then
+            echo "Generated node_modules is empty after Copier setup"
+            exit 1
+          fi
+
+          project_root="$(cd "$project" && pwd -P)"
+          if ! git_root="$(git -C "$project" rev-parse --show-toplevel)"; then
+            echo "Generated project is not a Git repository"
+            exit 1
+          fi
+          if [ "$git_root" != "$project_root" ]; then
+            echo "Generated Git root '$git_root' does not match '$project_root'"
+            exit 1
+          fi
+          if ! git -C "$project" rev-parse --verify 'HEAD^{commit}' >/dev/null; then
+            echo "Generated project has no committed HEAD"
+            exit 1
+          fi
+          if ! shallow="$(git -C "$project" rev-parse --is-shallow-repository)"; then
+            echo "Could not determine whether generated Git history is shallow"
+            exit 1
+          fi
+          if [ "$shallow" != "false" ]; then
+            echo "Generated Git history is shallow: $shallow"
+            exit 1
+          fi
+          if ! remotes="$(git -C "$project" remote)"; then
+            echo "Could not inspect generated Git remotes"
+            exit 1
+          fi
+          if ! tracking_refs="$(git -C "$project" for-each-ref --format='%(refname)' refs/remotes/)"; then
+            echo "Could not inspect generated remote-tracking refs"
+            exit 1
+          fi
+          if [ -n "$remotes" ] || [ -n "$tracking_refs" ]; then
+            echo "Generated project must have no remotes or remote-tracking refs"
+            printf 'remotes:\n%s\nremote-tracking refs:\n%s\n' "$remotes" "$tracking_refs"
+            exit 1
+          fi
+
+          snapshot="$project/src/api/generated/types.ts"
+          if ! git -C "$project" cat-file -e 'HEAD:src/api/generated/types.ts'; then
+            echo "API type snapshot is absent from the generated commit"
+            exit 1
+          fi
+          if [ ! -s "$snapshot" ]; then
+            echo "API type snapshot is missing or empty on disk"
+            exit 1
+          fi
+          echo "OK: generated project has a complete remote-free Git commit and shipped API snapshot"
 
       - name: Assert generated HTML title
         run: |
@@ -187,21 +285,20 @@ jobs:
           fi
           echo "OK: no unrendered template markers"
 
-      - name: Install dependencies
-        run: cd /tmp/test-project && npm install
-
-      - name: Lint (biome)
-        run: cd /tmp/test-project && npm run lint
-
-      - name: Prepare generated API types for type check
+      - name: Run full generated project gate
+        if: matrix.full_gate
         working-directory: /tmp/test-project
         run: |
-          if [ ! -f src/api/generated/types.ts ]; then
-            mkdir -p src/api/generated
-            npx openapi-typescript tests/fixtures/openapi-stub.json -o src/api/generated/types.ts
-          fi
+          set -euo pipefail
+          ./node_modules/.bin/playwright install --with-deps chromium firefox webkit
+          CI=1 scripts/ci-local.sh
+
+      - name: Lint (biome)
+        if: ${{ !matrix.full_gate }}
+        run: cd /tmp/test-project && npm run lint
 
       - name: Type check (tsc)
+        if: ${{ !matrix.full_gate }}
         run: cd /tmp/test-project && npm run typecheck
 
       - name: Ensure typecheck rejects source errors
@@ -226,32 +323,33 @@ jobs:
           fi
 
       - name: Check API type snapshot
+        if: ${{ !matrix.full_gate }}
         run: cd /tmp/test-project && npm run check:types
 
       - name: Build production bundle
+        if: ${{ !matrix.full_gate }}
         run: cd /tmp/test-project && npm run build
 
       - name: Build and smoke test production image
-        if: matrix.name == 'default'
+        if: matrix.full_gate
         working-directory: /tmp/test-project
         run: |
           set -euo pipefail
 
-          if [ ! -f src/api/generated/types.ts ]; then
-            mkdir -p src/api/generated
-            npx openapi-typescript tests/fixtures/openapi-stub.json -o src/api/generated/types.ts
-          fi
-
           image_id="$(docker build -f docker/Dockerfile --target prod -q .)"
           cid=""
           cleanup() {
-            if [ -n "$cid" ]; then
-              docker rm -f "$cid" >/dev/null 2>&1 || true
+            local result=$?
+            trap - EXIT
+            if [ -n "$cid" ] && ! docker rm -f "$cid" >/dev/null; then
+              echo "ERROR: failed to remove captured container $cid" >&2
+              result=1
             fi
+            exit "$result"
           }
           trap cleanup EXIT
 
-          cid="$(docker run -d "$image_id")"
+          cid="$(docker run -d -p 127.0.0.1::8080 "$image_id")"
 
           fail() {
             echo "ERROR: $1"
@@ -314,7 +412,30 @@ jobs:
             fail "image health check does not target http://127.0.0.1:8080/health: $probe"
           fi
 
-          echo "OK: nginx configuration is valid and Docker reports the container healthy"
+          if ! port_binding="$(docker port "$cid" 8080/tcp)"; then
+            fail "could not resolve the mapped HTTP port"
+          fi
+          if [[ ! "$port_binding" =~ ^127\.0\.0\.1:([0-9]+)$ ]]; then
+            fail "unexpected mapped HTTP port: $port_binding"
+          fi
+          host_port="${BASH_REMATCH[1]}"
+
+          if ! response="$(curl --silent --show-error \
+            --connect-timeout 3 --max-time 5 --max-redirs 0 \
+            --write-out $'\n%{http_code}' \
+            "http://127.0.0.1:${host_port}/health")"; then
+            fail "GET /health failed for mapped port $host_port"
+          fi
+          http_status="${response##*$'\n'}"
+          http_body="${response%$'\n'$http_status}"
+          if [ "$http_status" != "200" ] || {
+            [ "$http_body" != "OK" ] && [ "$http_body" != $'OK\n' ];
+          }; then
+            printf 'HTTP probe returned status=%s body=%q\n' "$http_status" "$http_body"
+            fail "GET /health must return HTTP 200 and body OK"
+          fi
+
+          echo "OK: nginx configuration is valid, Docker is healthy, and GET /health returned 200 OK"
 
       - name: Summary
         if: always()
