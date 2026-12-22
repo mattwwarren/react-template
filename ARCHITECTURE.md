@@ -195,7 +195,18 @@ backend":
   Coverage thresholds 80/80/80/80, excluding shadcn `ui/` and mocks.
 - **E2E** (`tests/e2e/`, `playwright.config.ts`) — full browser against
   `npm run dev:mock`, i.e. still MSW-backed. Chromium locally; all browsers
-  in CI.
+  in CI. Each run owns a Vite server on a random high starting port, reads its
+  announced bound port, then verifies `/__e2e/identity` before assigning the
+  Playwright base URL. The check matches a per-run id, mock mode and SHA-256 of
+  the canonical project root; an unverified listener fails before test bodies.
+  `E2E_PORT` selects one exact port and fails if occupied. Only local mock E2E
+  accepts explicit reuse: start with `E2E_REUSE_SERVER=1 npm run dev:mock --
+  --host 127.0.0.1 --port 5173 --strictPort`, then run
+  `E2E_REUSE_SERVER=1 npm run test:e2e`. CI and cold smoke always start fresh
+  servers. CI keeps all three browser projects, uses two workers and two
+  retries, and caps Playwright at 30 minutes. `scripts/ci-local.sh` prints E2E
+  elapsed seconds; the CI gate job caps the full gate at 45 minutes. Those are
+  limits, not measured runtime claims.
 - **Integration** (`tests/integration/`,
   `playwright.integration.config.ts`) — the only tier that hits a real
   backend: DevSpace port-forwards the deployed frontend in k3d
