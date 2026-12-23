@@ -9,10 +9,7 @@ const Toaster = ({ ...props }: ToasterProps) => {
 
   return (
     <Sonner
-      // shadcn-patch(exactOptionalPropertyTypes): `theme` is destructured with a `= 'system'` default
-      // above, so it is always defined at this point; NonNullable narrows the cast target so
-      // exactOptionalPropertyTypes accepts the assignment. No runtime change — theme was already
-      // guaranteed defined before this patch.
+      // shadcn-patch(exactOptionalPropertyTypes): defaulted theme is defined; assertion only narrows the type.
       theme={theme as NonNullable<ToasterProps['theme']>}
       className="toaster group"
       icons={{
