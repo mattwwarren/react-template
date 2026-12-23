@@ -292,7 +292,7 @@ function OryFlowScreen({ mode }: OryFlowPageProps): React.ReactElement {
               <p className="text-center text-sm text-muted-foreground">
                 {otherText}{' '}
                 <Link
-                  className="min-h-11 font-medium text-primary underline underline-offset-4"
+                  className="inline-flex min-h-11 items-center font-medium text-primary underline underline-offset-4"
                   to={otherPath}
                   state={location.state}
                 >

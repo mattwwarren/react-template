@@ -166,6 +166,8 @@ for (const { size, width, height } of VIEWPORTS) {
     await tabTo(page, page.getByLabel(/e[-\s]?mail/i))
     await saveScreenshot(page, testInfo, `login-focused-${size}`)
 
+    const crossLink = await page.getByRole('link', { name: /create account/i }).boundingBox()
+    expect(crossLink?.height).toBeGreaterThanOrEqual(44)
     await page.getByRole('link', { name: /create account/i }).press('Enter')
     await expect(page).toHaveURL(/\/registration$/)
     await expect(page.getByLabel(/e[-\s]?mail/i)).toBeVisible()
