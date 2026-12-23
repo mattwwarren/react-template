@@ -25,7 +25,7 @@ export function OryForm({
   onSubmit,
 }: OryFormProps): React.ReactElement {
   const idPrefix = useId()
-  const unsupported = flow.hasUnsupportedMethods
+  const blocked = !flow.canSubmitPassword
 
   const errorRef = useRef<HTMLParagraphElement>(null)
 
@@ -48,7 +48,7 @@ export function OryForm({
       className="space-y-5"
       onSubmit={(event) => {
         event.preventDefault()
-        if (!isSubmitting && !unsupported) onSubmit()
+        if (!isSubmitting && !blocked) onSubmit()
       }}
     >
       {flow.messages.length > 0 ? (
@@ -95,7 +95,7 @@ export function OryForm({
               maxLength={node.maxlength}
               pattern={node.pattern}
               required={node.required}
-              disabled={node.disabled || unsupported}
+              disabled={node.disabled || blocked}
               aria-invalid={hasError}
               aria-describedby={hasError ? messagesId : undefined}
               className="min-h-11"
@@ -113,10 +113,14 @@ export function OryForm({
         )
       })}
 
-      {unsupported ? (
+      {blocked ? (
         <p className="text-sm text-destructive" role="alert">
-          This flow includes a sign-in method this screen does not support. Contact your
-          administrator or use another sign-in option.
+          This screen cannot complete this form. Contact your administrator or use another sign-in
+          option.
+        </p>
+      ) : flow.hasUnsupportedMethods ? (
+        <p className="text-sm text-muted-foreground">
+          Other sign-in methods are not available on this screen.
         </p>
       ) : null}
       {error ? (
@@ -128,7 +132,7 @@ export function OryForm({
       <Button
         type="submit"
         className="min-h-11 w-full aria-disabled:opacity-50"
-        aria-disabled={isSubmitting || unsupported}
+        aria-disabled={isSubmitting || blocked}
       >
         {isSubmitting ? 'Working…' : flow.submitLabel}
       </Button>

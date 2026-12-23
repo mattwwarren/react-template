@@ -1,8 +1,10 @@
 import { HttpResponse, http } from 'msw'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
+  browserFlow,
   cleanupOry,
   fillCredentials,
+  LOGIN_BROWSER,
   LOGIN_UPDATE,
   renderOry,
   stubOryEnv,
@@ -54,5 +56,70 @@ describe('OryFlowPage submission errors', () => {
     await view.user.click(view.getByRole('button', { name: /start a new sign in/i }))
     expect(await view.findByLabelText(/e-mail/i)).toHaveValue('')
     expect(view.queryByRole('alert')).not.toBeInTheDocument()
+  })
+})
+
+function inputNode(group: string, name: string, type: string, value?: string) {
+  return {
+    type: 'input',
+    group,
+    attributes: { name, type, value, disabled: false, node_type: 'input' },
+    messages: [],
+    meta: {},
+  }
+}
+
+describe('OryFlowPage unsupported methods', () => {
+  function serve(change: (nodes: unknown[]) => unknown[]) {
+    server.use(
+      http.get(LOGIN_BROWSER, () => {
+        const flow = browserFlow('login')
+        return HttpResponse.json({ ...flow, ui: { ...flow.ui, nodes: change(flow.ui.nodes) } })
+      })
+    )
+    return renderOry('/login')
+  }
+
+  it('explains other methods and leaves a complete password form usable', async () => {
+    let writes = 0
+    server.use(
+      http.post(LOGIN_UPDATE, () => {
+        writes += 1
+        return new HttpResponse(null, { status: 500 })
+      })
+    )
+    const view = serve((nodes) => [
+      ...nodes,
+      inputNode('oidc', 'provider', 'submit', 'google'),
+      inputNode('passkey', 'passkey_login_trigger', 'button', 'x'),
+    ])
+
+    expect(await view.findByText(/other sign-in methods are not available/i)).toBeInTheDocument()
+    expect(view.queryByLabelText(/passkey/i)).not.toBeInTheDocument()
+    await fillCredentials(view)
+    await view.user.click(view.getByRole('button', { name: /^sign in$/i }))
+    await view.findByText(/could not submit/i)
+    expect(writes).toBe(1)
+  })
+
+  it('blocks and explains a form without a password step', async () => {
+    let writes = 0
+    server.use(
+      http.post(LOGIN_UPDATE, () => {
+        writes += 1
+        return HttpResponse.json({})
+      })
+    )
+    const view = serve(() => [
+      inputNode('default', 'csrf_token', 'hidden', 'csrf'),
+      inputNode('default', 'identifier', 'text'),
+      inputNode('code', 'method', 'submit', 'code'),
+    ])
+
+    expect(await view.findByRole('alert')).toHaveTextContent(/cannot complete this form/i)
+    const button = view.getByRole('button', { name: /^sign in$/i })
+    expect(button).toHaveAttribute('aria-disabled', 'true')
+    await view.user.click(button)
+    expect(writes).toBe(0)
   })
 })

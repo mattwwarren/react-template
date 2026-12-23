@@ -42,6 +42,8 @@ export interface OryFlowView {
   messages: string[]
   submitLabel: string
   hasUnsupportedMethods: boolean
+  /** The password method has every control it needs on this screen. */
+  canSubmitPassword: boolean
   /** Set on each validation response, so an identical rejection still moves focus. */
   revision?: number
 }
@@ -158,6 +160,7 @@ export function projectOryFlow(mode: OryFlowMode, flow: BrowserFlow, sdkBase: st
 
   let submitLabel = mode === 'login' ? 'Sign in' : 'Create account'
   let hasUnsupportedMethods = false
+  let hasPasswordSubmit = false
   const nodes: OryFlowNode[] = []
   const usedKeys = new Map<string, number>()
   const nodeKey = (base: string): string => {
@@ -191,12 +194,17 @@ export function projectOryFlow(mode: OryFlowMode, flow: BrowserFlow, sdkBase: st
       if (attributes.name === 'method' && attributes.value === 'password') {
         const label = node.meta.label?.text
         if (typeof label === 'string' && label.trim()) submitLabel = label
+        hasPasswordSubmit = attributes.disabled !== true
       } else {
         hasUnsupportedMethods = true
       }
       continue
     }
-    if (attributes.name === 'method' || attributes.name === 'provider') {
+    if (
+      attributes.name === 'method' ||
+      attributes.name === 'provider' ||
+      attributes.type === 'button'
+    ) {
       hasUnsupportedMethods = true
       continue
     }
@@ -225,7 +233,17 @@ export function projectOryFlow(mode: OryFlowMode, flow: BrowserFlow, sdkBase: st
     messages: redactedTexts(flow.ui.messages, sensitiveValues),
     submitLabel,
     hasUnsupportedMethods,
+    canSubmitPassword: hasPasswordSubmit && hasCredentialInputs(mode, nodes),
   }
+}
+
+function hasCredentialInputs(mode: OryFlowMode, nodes: OryFlowNode[]): boolean {
+  const names = nodes.flatMap((node) => (node.name && !node.disabled ? [node.name] : []))
+  const hasIdentity =
+    mode === 'login'
+      ? names.includes('identifier')
+      : names.some((name) => name.startsWith('traits.'))
+  return hasIdentity && names.includes('password')
 }
 
 function addTrait(root: Record<string, unknown>, path: string, value: string): void {
