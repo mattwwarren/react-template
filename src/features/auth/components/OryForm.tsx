@@ -65,7 +65,7 @@ export function OryForm({
       {flow.messages.length > 0 ? (
         <div className="space-y-1" role="alert" tabIndex={-1} data-form-alert="">
           {flow.messages.map((message) => (
-            <p key={message} className="text-sm text-destructive">
+            <p key={message} className="text-sm text-destructive-text">
               {message}
             </p>
           ))}
@@ -77,7 +77,7 @@ export function OryForm({
             <div key={node.key}>
               {node.text ? <p className="text-sm text-muted-foreground">{node.text}</p> : null}
               {node.messages.map((message) => (
-                <p key={message} className="mt-2 text-sm text-destructive" role="alert">
+                <p key={message} className="mt-2 text-sm text-destructive-text" role="alert">
                   {message}
                 </p>
               ))}
@@ -130,7 +130,7 @@ export function OryForm({
             {hasError ? (
               <div id={messagesId} className="space-y-1" role="alert">
                 {node.messages.map((message) => (
-                  <p key={message} className="text-sm text-destructive">
+                  <p key={message} className="text-sm text-destructive-text">
                     {message}
                   </p>
                 ))}
@@ -141,7 +141,7 @@ export function OryForm({
       })}
 
       {blocked ? (
-        <p className="text-sm text-destructive" role="alert">
+        <p className="text-sm text-destructive-text" role="alert">
           This screen cannot complete this form. Contact your administrator or use another sign-in
           option.
         </p>
@@ -151,7 +151,7 @@ export function OryForm({
         </p>
       ) : null}
       {error ? (
-        <p ref={errorRef} className="text-sm text-destructive" role="alert" tabIndex={-1}>
+        <p ref={errorRef} className="text-sm text-destructive-text" role="alert" tabIndex={-1}>
           {error}
         </p>
       ) : null}

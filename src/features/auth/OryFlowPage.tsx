@@ -194,7 +194,7 @@ function OryFlowScreen({ mode }: OryFlowPageProps): React.ReactElement {
             </Button>
           ) : flow.unknownOutcome ? (
             <div className="space-y-4">
-              <p className="text-sm text-destructive" role="alert">
+              <p className="text-sm text-destructive-text" role="alert">
                 {flow.submitError}
               </p>
               <Link
@@ -207,7 +207,7 @@ function OryFlowScreen({ mode }: OryFlowPageProps): React.ReactElement {
             </div>
           ) : flow.fatalError ? (
             <div className="space-y-4">
-              <p className="text-sm text-destructive" role="alert">
+              <p className="text-sm text-destructive-text" role="alert">
                 {flow.fatalError}
               </p>
               <Button className="min-h-11 w-full" onClick={flow.restart}>
@@ -216,7 +216,7 @@ function OryFlowScreen({ mode }: OryFlowPageProps): React.ReactElement {
             </div>
           ) : verificationFailed ? (
             <div className="space-y-4">
-              <p className="text-sm text-destructive" role="alert">
+              <p className="text-sm text-destructive-text" role="alert">
                 {completeMessage}
               </p>
               <Button
@@ -249,7 +249,7 @@ function OryFlowScreen({ mode }: OryFlowPageProps): React.ReactElement {
             </>
           ) : null}
           {completeMessage && !complete && !verificationFailed ? (
-            <p className="text-sm text-destructive" role="alert">
+            <p className="text-sm text-destructive-text" role="alert">
               {completeMessage}
             </p>
           ) : null}
