@@ -14,14 +14,14 @@
  * pragmas cannot reference a path in Vitest 4. A change to a shared test
  * environment is validated by the full suite, never a single file.
  */
-import type { Environment } from 'vitest/environments'
-import { builtinEnvironments } from 'vitest/environments'
+import type { Environment } from 'vitest/runtime'
+import { builtinEnvironments } from 'vitest/runtime'
 
 const NATIVE = ['fetch', 'Request', 'Response', 'Headers', 'FormData', 'File', 'Blob'] as const
 
 export default (<Environment>{
   name: 'jsdom-native-fetch',
-  transformMode: 'web',
+  viteEnvironment: 'client',
   async setup(global, options) {
     const native = Object.fromEntries(
       NATIVE.map((k) => [k, (globalThis as Record<string, unknown>)[k]])
