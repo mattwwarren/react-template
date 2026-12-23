@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { loadConfigFromFile } from "vite";
@@ -43,6 +43,29 @@ test("concurrent Playwright runs keep each checkout on its own app", { timeout: 
   await assertPortFree(Number(new URL(firstOutput.origin).port));
   await assertPortFree(Number(new URL(secondOutput.origin).port));
 });
+
+// A SIGKILLed server leaves its lock record behind, and an unreaped zombie still passes Vite's liveness check.
+// This test process stands in for that live PID.
+function plantCommandLock(root) {
+  const projectRoot = realpathSync(root);
+  write(root, "node_modules/.vite-playwright/lock/stale.json", `${JSON.stringify({
+    command: "dev",
+    root: projectRoot,
+    configFile: join(projectRoot, "vite.config.ts"),
+    mode: "development",
+    pid: process.pid,
+    urls: null,
+  })}\n`);
+}
+
+for (const config of ["playwright.config.ts", "playwright.smoke.config.ts"]) {
+  test(`${config} starts its server despite a live Vite command lock`, { timeout: 60000 }, async () => {
+    const project = makeProject("locked-checkout");
+    plantCommandLock(project);
+    const result = await runAsync(project, config, ["--project=chromium", "--workers=1"], {});
+    assert.equal(result.status, 0, `locked run failed\n${result.stdout}\n${result.stderr}`);
+  });
+}
 
 // Vite compiles the TypeScript helper, so this runs on documented Node versions without native type stripping.
 // The shim is needed because loading the helper itself would call its default export (global setup) as a config.

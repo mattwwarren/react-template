@@ -48,7 +48,7 @@ never refresh the fixture from a backend.
 
 | Layer | Technology |
 |-------|------------|
-| Build | Vite 7 |
+| Build | Vite 8 |
 | Framework | React 19 + TypeScript |
 | Styling | Tailwind CSS + shadcn/ui |
 | State | TanStack Query |

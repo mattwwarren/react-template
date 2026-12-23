@@ -5,7 +5,7 @@ rules, the data and auth flow, the mock/test strategy, and the invariants
 that keep projects consistent. It covers the reference frontend for the
 FastAPI backend.
 
-Stack (as shipped in `package.json`): Vite 7, React 19, react-router-dom 7
+Stack (as shipped in `package.json`): Vite 8, React 19, react-router-dom 7
 (declarative `<BrowserRouter>`/`<Routes>`), TanStack Query 5, Tailwind CSS 4
 + shadcn/ui, react-hook-form + zod, socket.io-client, MSW 2, Biome
 (lint + format — there is no ESLint), Vitest + Playwright.
@@ -223,7 +223,9 @@ backend":
   count toward application coverage; `npm run test:coverage` then runs the
   same suite in React Compiler mode (`npm run test:compiler`) without
   coverage instrumentation. The explicit `--mode react-compiler` switch in
-  `vitest.config.ts` enables the Babel transform for that second run.
+  `vitest.config.ts` adds `@rolldown/plugin-babel` with plugin-react's
+  `reactCompilerPreset()` for that second run. `vite.config.ts` applies the
+  same preset to application transforms, including production builds.
 - **E2E** (`tests/e2e/`, `playwright.config.ts`) — full browser against
   `npm run dev:mock`, i.e. still MSW-backed. Chromium locally; all browsers
   in CI. Each run owns a Vite server on a random high starting port, reads its
