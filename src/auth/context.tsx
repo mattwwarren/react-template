@@ -69,7 +69,7 @@ export function AuthProvider({ children }: AuthProviderProps): React.ReactElemen
     if (envProviderType && !isAuthProviderType(envProviderType)) {
       console.warn(`Invalid VITE_AUTH_PROVIDER: ${envProviderType}, falling back to mock`)
     }
-  }, [envProviderType])
+  }, [])
 
   // Mock provider is always bundled and can be loaded synchronously
   // This avoids a loading flash for the most common case (development)
