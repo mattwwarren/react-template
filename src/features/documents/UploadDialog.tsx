@@ -120,7 +120,7 @@ export function UploadDialog({ open, onOpenChange }: UploadDialogProps): React.R
                         <SelectValue placeholder="Select organization" />
                       </SelectTrigger>
                     </FormControl>
-                    <SelectContent>
+                    <SelectContent className="max-h-[var(--radix-select-content-available-height)]">
                       {orgsData?.items.map((org) => (
                         <SelectItem key={org.id} value={org.id}>
                           {org.name}
