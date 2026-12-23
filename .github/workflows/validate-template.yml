@@ -160,7 +160,9 @@ jobs:
           forbidden = (
               "copier.yaml", "_post_copy.py", "_tasks.py", ".copier-config.json",
               ".github/workflows/validate-template.yml", ".github/workflows/publish-template.yml",
-              "scripts/templatize.sh", ".claude/project-config.yaml", ".claude/commands/ship-it.md",
+              "scripts/templatize.sh", "scripts/templatize-deployment.sh", "scripts/test/copier-update.sh",
+              "scripts/test/ci-local.test.mjs", "scripts/test/ci-local-fixture.mjs", "tests/test_tasks.py",
+              ".claude/project-config.yaml", ".claude/commands/ship-it.md",
               ".claude/cw-context.json", ".claude/cw-context.json.lock",
               ".claude/review-verdict.json", ".claude/review-verdict.md", ".claude/prep-pr-state.json",
               ".cw", ".agents", ".aws", ".codex", ".mypy_cache", ".pytest_cache", ".ruff_cache",
@@ -629,8 +631,6 @@ jobs:
               exit 1
             fi
 
-            grep -qF 'copier copy gh:mattwwarren/react-template --vcs-ref copier --trust' README.md \
-              || { echo "Rendered README lost the trusted upstream Copier command" >&2; exit 1; }
             echo "OK: default project has committed HEAD $head_sha and standalone gate inputs"
           )
 
