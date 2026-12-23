@@ -168,8 +168,14 @@ Cookie/session-based, provider-pluggable:
 
 ### Session query cache cleanup on logout
 
-After logout succeeds, update the session query to `null` with
-`queryClient.setQueryData` before removing other cached queries. Calling only
+After logout succeeds, cancel any session fetch in flight with
+`await queryClient.cancelQueries({ queryKey: sessionKey, exact: true })`, then
+update the session query to `null` with `queryClient.setQueryData` before
+removing other cached queries. A refetch (window focus, reconnect,
+invalidation) that the server answered before ending the session would otherwise
+resolve afterwards and write the old user back. Await the cancel: it restores
+the pre-fetch state asynchronously and could otherwise replace the `null`. The
+example function is therefore async, and callers await it. Calling only
 `queryClient.clear()` removes cache entries without notifying mounted session
 observers, which can leave the logged-in view on screen until it remounts. The
 explicit `null` update tells those observers that logout completed; `undefined`
