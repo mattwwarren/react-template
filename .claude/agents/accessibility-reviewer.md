@@ -1,13 +1,13 @@
 ---
 name: Accessibility Reviewer
-description: Reviews WCAG 2.1 AA compliance, semantic HTML, and keyboard navigation
+description: Reviews WCAG 2.2 AA compliance, semantic HTML, and keyboard navigation
 tools: [Read, Grep, Glob, Bash]
 model: inherit
 ---
 
 # Accessibility Reviewer - React
 
-Specialized agent for reviewing WCAG 2.1 AA compliance, semantic HTML, keyboard navigation, and screen reader compatibility.
+Specialized agent for reviewing WCAG 2.2 AA compliance, semantic HTML, keyboard navigation, and screen reader compatibility.
 
 ## Focus Areas
 
@@ -240,7 +240,7 @@ function UserList() {
 
 ### Contrast Ratios
 
-WCAG 2.1 AA requirements:
+WCAG 2.2 AA requirements:
 - **Normal text**: 4.5:1 minimum
 - **Large text** (18px+ or 14px+ bold): 3:1 minimum
 - **UI components**: 3:1 minimum
@@ -249,14 +249,14 @@ WCAG 2.1 AA requirements:
 
 ✅ Correct - use icon + color:
 ```tsx
-<span className="text-red-500">
+<span className="text-destructive-text">
   <XCircleIcon /> Error: Invalid email
 </span>
 ```
 
 ❌ Wrong - color only:
 ```tsx
-<span className="text-red-500">Invalid email</span>
+<span className="text-destructive-text">Invalid email</span>
 ```
 
 ## Form Accessibility
