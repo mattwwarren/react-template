@@ -14,7 +14,11 @@ interface MockNode {
 }
 interface MockFlow {
   id: string
-  ui: { action: string; nodes: MockNode[] }
+  ui: {
+    action: string
+    nodes: MockNode[]
+    messages?: Array<{ id: number; text: string; type: string }>
+  }
 }
 interface MockSession {
   identity: { id: string; traits: { email: string; name: { first: string; last: string } } }
@@ -47,22 +51,8 @@ function browserFlow(mode: OryMode, csrf: string) {
 
 function validationFlow(mode: OryMode) {
   const flow = browserFlow(mode, refreshedCsrf(mode))
-  flow.ui.nodes.push({
-    type: 'text',
-    group: 'password',
-    attributes: { text: '' },
-    messages: [
-      {
-        id: 4000001,
-        text:
-          mode === 'login'
-            ? 'The email or password is incorrect.'
-            : 'Email is already in use. Sign in with your existing account or enter a different email address to create a new account.',
-        type: 'error',
-      },
-    ],
-    meta: {},
-  })
+  const { error } = mode === 'login' ? fixture.loginValidation : fixture.registrationValidation
+  flow.ui.messages = [error]
   return flow
 }
 

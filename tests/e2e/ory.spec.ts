@@ -144,7 +144,7 @@ test('login and registration handle correction, protected return, and private di
   await page.getByRole('textbox', { name: /e[-\s]?mail/i }).fill('taken@example.test')
   await page.getByLabel(/password/i).fill(SYNTHETIC.registrationPassword)
   await page.getByRole('button', { name: /create account/i }).click()
-  await expect(page.getByText(/email is already in use/i)).toBeVisible()
+  await expect(page.getByText(/account with the same identifier/i)).toBeVisible()
   await assertAccessible(page, 'ory-registration-validation')
   await saveScreenshot(page, testInfo, 'registration-validation-long-content')
 
@@ -161,7 +161,7 @@ test('login and registration handle correction, protected return, and private di
   await page.getByLabel(/e[-\s]?mail/i).fill(SYNTHETIC.loginEmail)
   await page.getByLabel(/password/i).fill(SYNTHETIC.loginPassword)
   await page.getByRole('button', { name: /sign in/i }).click()
-  await expect(page.getByText(/email or password is incorrect/i)).toBeVisible()
+  await expect(page.getByText(/provided credentials are invalid/i)).toBeVisible()
   await assertAccessible(page, 'ory-login-validation')
   await saveScreenshot(page, testInfo, 'login-validation')
 

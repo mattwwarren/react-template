@@ -58,14 +58,11 @@ describe('OryFlowPage', () => {
         expect(body.csrf_token).toBe(updateCount === 1 ? 'initial-csrf' : 'replacement-csrf')
         if (updateCount === 1) {
           const validation = browserFlow('login', 'replacement-csrf')
-          validation.ui.nodes.push({
-            type: 'text',
-            group: 'default',
-            attributes: { text: 'The email or password is incorrect.' },
-            messages: [],
-            meta: {},
-          })
-          return HttpResponse.json(validation, { status: 400 })
+          const body = {
+            ...validation,
+            ui: { ...validation.ui, messages: [observedFlows.loginValidation.error] },
+          }
+          return HttpResponse.json(body, { status: 400 })
         }
         sessionActive = true
         return HttpResponse.json({ identity: { id: 'ory-user' } })
@@ -94,7 +91,7 @@ describe('OryFlowPage', () => {
     await user.type(await view.findByLabelText(/e-mail/i), 'person@example.test')
     await user.type(await view.findByLabelText(/password/i), 'synthetic-password')
     await user.click(await view.findByRole('button', { name: /sign in/i }))
-    expect(await view.findByText(/email or password is incorrect/i)).toBeTruthy()
+    expect(await view.findByRole('alert')).toHaveTextContent(/credentials are invalid/i)
     expect(view.getByLabelText(/e-mail/i)).toHaveValue('person@example.test')
     await waitFor(() => expect(view.getByLabelText(/password/i)).not.toBeDisabled())
 

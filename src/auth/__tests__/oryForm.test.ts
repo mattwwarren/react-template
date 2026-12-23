@@ -94,4 +94,23 @@ describe('Ory flow projection and form mapping', () => {
       /password method is required/i
     )
   })
+
+  it('projects flow-level messages and redacts submitted values from them', () => {
+    const flow = parseOryFlow('login', observedFlows.login)
+    const withMessages = {
+      ...flow,
+      ui: {
+        ...flow.ui,
+        messages: [
+          observedFlows.loginValidation.error,
+          { id: 1, type: 'error', text: `rejected redacted-login-csrf-token` },
+        ],
+      },
+    }
+
+    expect(projectOryFlow('login', withMessages, SDK_BASE).messages).toEqual([
+      observedFlows.loginValidation.error.text,
+      'rejected [redacted]',
+    ])
+  })
 })

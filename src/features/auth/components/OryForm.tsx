@@ -36,6 +36,15 @@ export function OryForm({
         onSubmit()
       }}
     >
+      {flow.messages.length > 0 ? (
+        <div className="space-y-1" role="alert">
+          {flow.messages.map((message) => (
+            <p key={message} className="text-sm text-destructive">
+              {message}
+            </p>
+          ))}
+        </div>
+      ) : null}
       {flow.nodes.map((node, index) => {
         if (node.type === 'text') {
           return (

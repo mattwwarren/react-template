@@ -1,5 +1,5 @@
 {
-  "provenance": "Field names, node ordering, message nullability, labels, and UI action shape were observed in Ory Kratos login/registration and UI-node documentation on 2026-12-23. Flow IDs, hosts, dates, identities, and CSRF values are redacted or synthetic.",
+  "provenance": "Field names, node ordering, message nullability, labels, and UI action shape were observed in Ory Kratos login/registration and UI-node documentation on 2026-12-23. Flow IDs, hosts, dates, identities, and CSRF values are redacted or synthetic. loginValidation, registrationValidation (sent in ui.messages) and sessionAlreadyAvailable were captured from a disposable Ory Kratos v1.3.1.",
   "login": {
     "id": "redacted-login-flow-id",
     "organization_id": null,
@@ -178,16 +178,25 @@
   },
   "loginValidation": {
     "error": {
-      "id": 4000001,
-      "text": "The email or password is incorrect.",
+      "id": 4000006,
+      "text": "The provided credentials are invalid, check for spelling mistakes in your password or username, email address, or phone number.",
       "type": "error"
     }
   },
   "registrationValidation": {
     "error": {
-      "id": 4000001,
-      "text": "Email is already in use.",
+      "id": 4000007,
+      "text": "An account with the same identifier (email, phone, username, ...) exists already.",
       "type": "error"
+    }
+  },
+  "sessionAlreadyAvailable": {
+    "error": {
+      "id": "session_already_available",
+      "code": 400,
+      "status": "Bad Request",
+      "reason": "A valid session was detected and thus login is not possible. Did you forget to set `?refresh=true`?",
+      "message": "you are already logged in"
     }
   }
 }

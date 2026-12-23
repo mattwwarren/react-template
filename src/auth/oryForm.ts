@@ -2,6 +2,7 @@ import type {
   LoginFlow,
   RegistrationFlow,
   UiNode,
+  UiText,
   UpdateLoginFlowBody,
   UpdateRegistrationFlowBody,
 } from '@ory/client-fetch'
@@ -35,6 +36,8 @@ export interface OryFlowView {
   mode: OryFlowMode
   expiresAt: number
   nodes: OryFlowNode[]
+  /** Form-level Kratos messages (`ui.messages`), such as wrong credentials. */
+  messages: string[]
   submitLabel: string
   hasUnsupportedMethods: boolean
 }
@@ -86,6 +89,12 @@ function redactMessage(text: string, sensitiveValues: string[]): string {
   return sensitiveValues.reduce((message, value) => {
     return value.length > 0 ? message.split(value).join('[redacted]') : message
   }, text)
+}
+
+function redactedTexts(messages: UiText[] | undefined, sensitiveValues: string[]): string[] {
+  return (Array.isArray(messages) ? messages : [])
+    .filter((message) => typeof message.text === 'string')
+    .map((message) => redactMessage(message.text, sensitiveValues))
 }
 
 function isSafeFlowAction(
@@ -148,9 +157,7 @@ export function projectOryFlow(mode: OryFlowMode, flow: BrowserFlow, sdkBase: st
   const nodes: OryFlowNode[] = []
 
   for (const node of flow.ui.nodes) {
-    const messages = (Array.isArray(node.messages) ? node.messages : [])
-      .filter((message) => typeof message.text === 'string')
-      .map((message) => redactMessage(message.text, sensitiveValues))
+    const messages = redactedTexts(node.messages, sensitiveValues)
 
     if (
       node.type === 'text' &&
@@ -203,6 +210,7 @@ export function projectOryFlow(mode: OryFlowMode, flow: BrowserFlow, sdkBase: st
     mode,
     expiresAt: new Date(flow.expires_at).getTime(),
     nodes,
+    messages: redactedTexts(flow.ui.messages, sensitiveValues),
     submitLabel,
     hasUnsupportedMethods,
   }
