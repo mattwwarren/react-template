@@ -140,6 +140,8 @@ function OryFlowScreen({ mode }: OryFlowPageProps): React.ReactElement {
   }
 
   async function retryVerification(): Promise<void> {
+    // Removing the alert first makes a repeated failure announce again.
+    setCompleteMessage(null)
     const session = await verifySession()
     if (!mounted.current) return
     if (sessionExists) settleExistingSession(session)
@@ -261,9 +263,11 @@ function OryFlowScreen({ mode }: OryFlowPageProps): React.ReactElement {
             </div>
           ) : verificationFailed ? (
             <div className="space-y-4">
-              <p className="text-sm text-destructive-text" role="alert">
-                {completeMessage}
-              </p>
+              {completeMessage ? (
+                <p className="text-sm text-destructive-text" role="alert">
+                  {completeMessage}
+                </p>
+              ) : null}
               <Button
                 className="min-h-11 w-full aria-disabled:opacity-50"
                 aria-disabled={busy}
