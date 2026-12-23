@@ -1,6 +1,6 @@
 import { HttpResponse, http } from 'msw'
 import { StrictMode } from 'react'
-import { Route, Routes } from 'react-router-dom'
+import { Route, Routes, useLocation } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
   browserFlow,
@@ -27,13 +27,23 @@ beforeEach(() => {
 
 afterEach(cleanupOry)
 
+/** Prints where the redirect landed, so a test can assert the whole destination. */
+function Destination(): React.ReactElement {
+  const { pathname, search, hash } = useLocation()
+  return <output aria-label="destination">{pathname + search + hash}</output>
+}
+
+async function destinationOf(view: ReturnType<typeof renderSignedIn>): Promise<string | null> {
+  return (await view.findByRole('status', { name: 'destination' })).textContent
+}
+
 function renderSignedIn(from: unknown) {
   server.use(http.get(WHOAMI, () => sessionResponse()))
   return renderWithProviders(
     <Routes>
       <Route path="/login" element={<OryFlowPage mode="login" />} />
-      <Route path="/users" element={<h1>Users</h1>} />
-      <Route path="*" element={<h1>Home</h1>} />
+      <Route path="/users" element={<Destination />} />
+      <Route path="*" element={<Destination />} />
     </Routes>,
     { routerProps: { initialEntries: [{ pathname: '/login', state: { from } }] } }
   )
@@ -43,7 +53,7 @@ describe('OryFlowPage return destination', () => {
   it('returns to the protected path with its query and fragment', async () => {
     const view = renderSignedIn({ pathname: '/users', search: '?page=2', hash: '#top' })
 
-    expect(await view.findByRole('heading', { name: 'Users' })).toBeInTheDocument()
+    expect(await destinationOf(view)).toBe('/users?page=2#top')
   })
 
   it.each([
@@ -57,7 +67,7 @@ describe('OryFlowPage return destination', () => {
   ])('falls back to home for %s', async (_label, from) => {
     const view = renderSignedIn(from)
 
-    expect(await view.findByRole('heading', { name: 'Home' })).toBeInTheDocument()
+    expect(await destinationOf(view)).toBe('/')
   })
 })
 
