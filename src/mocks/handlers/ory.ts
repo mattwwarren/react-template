@@ -1,4 +1,4 @@
-import { HttpResponse, http } from 'msw'
+import { delay, HttpResponse, http } from 'msw'
 import { getOryConfig } from '@/auth/oryConfig'
 import fixture from '@/mocks/fixtures/ory.json'
 import { apiUrl } from './utils'
@@ -106,8 +106,10 @@ export const oryHandlers = [
   http.get(apiUrl('/__ory/self-service/registration/browser'), () => {
     return createFlow('registration', REGISTRATION_CSRF)
   }),
-  http.get(apiUrl('/__ory/self-service/login/flows'), ({ request }) => {
+  http.get(apiUrl('/__ory/self-service/login/flows'), async ({ request }) => {
     const id = new URL(request.url).searchParams.get('id')
+    // Never answers, so the loading state can be inspected.
+    if (id === 'ory-slow-flow') await delay('infinite')
     if (id === 'ory-expired-flow') {
       return HttpResponse.json(
         { error: { id: 'self_service_flow_expired', message: 'The flow has expired.' } },
@@ -116,8 +118,10 @@ export const oryHandlers = [
     }
     return HttpResponse.json(browserFlow('login', LOGIN_CSRF))
   }),
-  http.get(apiUrl('/__ory/self-service/registration/flows'), ({ request }) => {
+  http.get(apiUrl('/__ory/self-service/registration/flows'), async ({ request }) => {
     const id = new URL(request.url).searchParams.get('id')
+    // Never answers, so the loading state can be inspected.
+    if (id === 'ory-slow-flow') await delay('infinite')
     if (id === 'ory-expired-flow') {
       return HttpResponse.json(
         { error: { id: 'self_service_flow_expired', message: 'The flow has expired.' } },

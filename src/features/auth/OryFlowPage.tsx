@@ -7,6 +7,7 @@ import { LoadingSpinner } from '@/components/shared'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { type OryFlowFormHandle, useOryFlow } from '@/hooks/useOryFlow'
+import { cn } from '@/lib/utils'
 import { OryForm } from './components/OryForm'
 
 interface OryFlowPageProps {
@@ -168,7 +169,7 @@ function OryFlowScreen({ mode }: OryFlowPageProps): React.ReactElement {
 
   return (
     <main className="flex min-h-screen items-center justify-center bg-muted/40 p-4">
-      <Card className="w-full max-w-md">
+      <Card className="flex w-full max-w-md flex-col">
         <CardHeader className="space-y-2 text-center">
           <CardTitle>
             <h1 ref={headingRef} tabIndex={-1} className="focus:outline-none">
@@ -181,6 +182,18 @@ function OryFlowScreen({ mode }: OryFlowPageProps): React.ReactElement {
             </CardDescription>
           )}
         </CardHeader>
+        {/* Mounted while empty so screen readers announce the text when it arrives. Progress is
+            drawn under the content; the outcome message is drawn above its action. */}
+        <p
+          className={cn(
+            !statusText && 'sr-only',
+            statusText && 'px-6 pb-6 text-center text-sm text-muted-foreground',
+            !complete && 'order-last'
+          )}
+          role="status"
+        >
+          {statusText}
+        </p>
         <CardContent className="space-y-5">
           {isLoading ? (
             <div className="flex justify-center">
@@ -254,13 +267,6 @@ function OryFlowScreen({ mode }: OryFlowPageProps): React.ReactElement {
             </p>
           ) : null}
         </CardContent>
-        {/* Mounted while empty so screen readers announce the text when it arrives. */}
-        <p
-          className={statusText ? 'px-6 pb-6 text-center text-sm text-muted-foreground' : 'sr-only'}
-          role="status"
-        >
-          {statusText}
-        </p>
       </Card>
     </main>
   )

@@ -23,6 +23,10 @@ const TEXT_INPUT_TYPES = [
   'datetime-local',
 ]
 
+/** Form-level alerts take focus, so they draw the same ring as a control. */
+const FOCUS_RING =
+  'rounded-sm focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-4 focus:ring-offset-card'
+
 function fallbackLabel(name: string): string {
   const lastPart = name.split('.').at(-1) ?? name
   return lastPart.replace(/[_-]+/g, ' ').replace(/\b\w/g, (letter) => letter.toUpperCase())
@@ -63,7 +67,7 @@ export function OryForm({
       }}
     >
       {flow.messages.length > 0 ? (
-        <div className="space-y-1" role="alert" tabIndex={-1} data-form-alert="">
+        <div className={`space-y-1 ${FOCUS_RING}`} role="alert" tabIndex={-1} data-form-alert="">
           {flow.messages.map((message) => (
             <p key={message} className="text-sm text-destructive-text">
               {message}
@@ -151,7 +155,12 @@ export function OryForm({
         </p>
       ) : null}
       {error ? (
-        <p ref={errorRef} className="text-sm text-destructive-text" role="alert" tabIndex={-1}>
+        <p
+          ref={errorRef}
+          className={`text-sm text-destructive-text ${FOCUS_RING}`}
+          role="alert"
+          tabIndex={-1}
+        >
           {error}
         </p>
       ) : null}
