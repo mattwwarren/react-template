@@ -77,6 +77,8 @@ VITE_USE_MOCKS=false npm run dev
 ## Authentication Configuration
 
 Choose an authentication provider or use mock auth for development.
+For cache cleanup after logout succeeds, see [session query cleanup in the auth
+architecture](ARCHITECTURE.md#session-query-cache-cleanup-on-logout).
 
 ### Option 1: Mock Auth (Development Only)
 

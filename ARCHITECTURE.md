@@ -164,6 +164,31 @@ Cookie/session-based, provider-pluggable:
   (UUID-checked) `X-Selected-Org` header, and is cleared on logout and on
   org-403s.
 
+### Session query cache cleanup on logout
+
+After logout succeeds, cancel any session fetch in flight with
+`await queryClient.cancelQueries({ queryKey: sessionKey, exact: true })`, then
+update the session query to `null` with `queryClient.setQueryData` before
+removing other cached queries. A refetch (window focus, reconnect,
+invalidation) that the server answered before ending the session would otherwise
+resolve afterwards and write the old user back. Await the cancel: it restores
+the pre-fetch state asynchronously and could otherwise replace the `null`. The
+example function is therefore async, and callers await it. Calling only
+`queryClient.clear()` removes cache entries without notifying mounted session
+observers, which can leave the logged-in view on screen until it remounts. The
+explicit `null` update tells those observers that logout completed; `undefined`
+means skip the write and leaves the previous value in place. Keep the exact
+session query after writing `null`, since removing it again discards the
+logged-out value mounted readers need to observe.
+
+The [session logout example](docs/examples/session-logout.ts) and its
+[mounted-reader test](docs/examples/session-logout.test.tsx) show the sequence.
+Run the test with `npm test -- --run docs/examples/session-logout.test.tsx`.
+Replace the example `sessionKey` with the application's key and adjust the
+removal predicate to retain only that exact key; the longer keys sharing its
+prefix should still be removed. This is cache cleanup after successful logout,
+separate from the provider's logout call.
+
 ## Realtime
 
 `SocketProvider` opens a Socket.IO connection only while authenticated
