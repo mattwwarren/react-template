@@ -1,7 +1,9 @@
+import { QueryClient } from '@tanstack/react-query'
 import { waitFor } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
+import { mockUsers } from '@/mocks/factories'
 import { renderHookWithProviders } from '@/test/utils'
-import { userKeys, useUser, useUsers } from '../useUsers'
+import { usePrefetchUser, userKeys, useUser, useUsers } from '../useUsers'
 
 describe('useUsers', () => {
   describe('useUsers hook', () => {
@@ -97,6 +99,29 @@ describe('useUsers', () => {
 
       // Query should not be enabled
       expect(result.current.fetchStatus).toBe('idle')
+    })
+  })
+
+  it('prefetches and caches user details', async () => {
+    const user = mockUsers[0]
+    if (!user) throw new Error('Seeded users are required')
+
+    const queryClient = new QueryClient({
+      defaultOptions: {
+        queries: { gcTime: Infinity, retry: false },
+        mutations: { retry: false },
+      },
+    })
+    const { result } = renderHookWithProviders(() => usePrefetchUser(), { queryClient })
+
+    result.current(user.id)
+
+    await waitFor(() =>
+      expect(queryClient.getQueryState(userKeys.detail(user.id))?.status).toBe('success')
+    )
+    expect(queryClient.getQueryData(userKeys.detail(user.id))).toMatchObject({
+      id: user.id,
+      email: user.email,
     })
   })
 

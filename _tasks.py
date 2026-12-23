@@ -1,10 +1,10 @@
-#!/usr/bin/env python3
 """Post-generation tasks for React template.
 
 This script runs automatically after copier generates a new project.
 It handles initial setup tasks that would otherwise be manual.
 """
 
+import os
 import re
 import shutil
 import subprocess
@@ -14,6 +14,7 @@ from pathlib import Path
 # Copier provides these via environment or we read from answers file
 try:
     import yaml
+
     HAS_YAML = True
 except ImportError:
     HAS_YAML = False
@@ -125,12 +126,12 @@ def copy_env_file() -> None:
         shutil.copy2(env_example, env_file)
         log_success("Created .env.development.local from .env.example")
         log_warning("Edit .env.development.local to configure your API URL")
-    except Exception as exc:
+    except OSError as exc:
         log_error(f"Failed to copy .env.example: {exc}")
 
 
-def run_npm_install() -> None:
-    """Install dependencies using npm install."""
+def run_npm_install() -> bool:
+    """Install dependencies and report whether npm completed successfully."""
     log_step("Step 3/4: Install Dependencies")
 
     npm_path = shutil.which("npm")
@@ -138,7 +139,7 @@ def run_npm_install() -> None:
         log_warning("npm not found - skipping dependency installation")
         log_warning("Install Node.js: https://nodejs.org/")
         log_warning("Then run: npm install")
-        return
+        return False
 
     try:
         subprocess.run(
@@ -148,13 +149,16 @@ def run_npm_install() -> None:
             text=True,
         )
         log_success("Dependencies installed successfully")
+        return True
     except subprocess.CalledProcessError as exc:
         log_error(f"Failed to install dependencies: {exc}")
         if exc.stderr:
             print(exc.stderr, file=sys.stderr)
         log_warning("You can manually install later with: npm install")
-    except Exception as exc:
+        return False
+    except OSError as exc:
         log_error(f"Unexpected error during npm install: {exc}")
+        return False
 
 
 def init_git() -> None:
@@ -172,6 +176,15 @@ def init_git() -> None:
         return
 
     try:
+        repository_check = subprocess.run(
+            [git_path, "rev-parse", "--show-toplevel"],
+            check=False,
+            capture_output=True,
+        )
+        if repository_check.returncode == 0:
+            log_warning("Git repository already exists - skipping init")
+            return
+
         subprocess.run(
             [git_path, "init"],
             check=True,
@@ -198,7 +211,7 @@ def init_git() -> None:
         log_error(f"Failed to initialize git: {exc}")
         if exc.stderr:
             print(exc.stderr, file=sys.stderr)
-    except Exception as exc:
+    except OSError as exc:
         log_error(f"Unexpected error during git init: {exc}")
 
 
@@ -206,7 +219,8 @@ def main() -> int:
     """Run all post-generation tasks.
 
     Returns:
-        Always returns 0 - failures are informational, not critical
+        Returns 1 when strict validation requires npm installation and it fails.
+        Other setup failures remain informational and return 0.
     """
     print("\n" + "=" * 60)
     print("  React Template - Post-Generation Setup")
@@ -214,7 +228,12 @@ def main() -> int:
 
     replace_placeholders()
     copy_env_file()
-    run_npm_install()
+    if (
+        not run_npm_install()
+        and os.environ.get("TEMPLATE_REQUIRE_NPM_INSTALL") == "1"
+    ):
+        log_error("Strict template validation requires a successful npm install")
+        return 1
     init_git()
 
     print("\n" + "=" * 60)

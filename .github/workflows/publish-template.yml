@@ -4,15 +4,19 @@
 # Copier template and pushes it to the "copier" branch.
 #
 # Users can then create new projects with:
-#   copier copy gh:mattwwarren/react-template --vcs-ref copier
+#   copier copy gh:mattwwarren/react-template --vcs-ref copier --trust my-project \
+#     --data project_name="My Project"
 #
 # Triggers:
-# - On release publish (automatically when you create a GitHub release)
+# - On every push to main, after reusable template validation passes
+# - On release publish (also publishes a version tag)
 # - Manual dispatch (for testing or ad-hoc updates)
 
 name: Publish Copier Template
 
 on:
+  push:
+    branches: [main]
   release:
     types: [published]
   workflow_dispatch:
@@ -31,13 +35,64 @@ permissions:
   contents: write
 
 jobs:
-  # Run validation first to ensure template generates working projects
+  snapshot:
+    name: Snapshot copier branch
+    runs-on: ubuntu-latest
+    outputs:
+      expected_ref: ${{ steps.snapshot.outputs.expected_ref }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Snapshot copier branch ref
+        id: snapshot
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          set +e
+          refs="$(git ls-remote --exit-code --refs origin refs/heads/copier 2>&1)"
+          lookup_status=$?
+          set -e
+
+          if [[ "$lookup_status" -eq 2 ]]; then
+            if [[ -n "$refs" ]]; then
+              echo "ERROR: copier ref lookup returned output with exit status 2: $refs" >&2
+              exit 1
+            fi
+            expected_ref=absent
+          elif [[ "$lookup_status" -ne 0 ]]; then
+            echo "ERROR: copier ref lookup failed with exit status $lookup_status: $refs" >&2
+            exit 1
+          else
+            mapfile -t ref_lines <<< "$refs"
+            if [[ "${#ref_lines[@]}" -ne 1 ]]; then
+              echo "ERROR: expected exactly one full object ID for refs/heads/copier; got: $refs" >&2
+              exit 1
+            fi
+            if [[ "${ref_lines[0]}" =~ ^([[:xdigit:]]{40}|[[:xdigit:]]{64})[[:space:]]refs/heads/copier$ ]]; then
+              expected_ref="${BASH_REMATCH[1]}"
+            else
+              echo "ERROR: malformed refs/heads/copier output: $refs" >&2
+              exit 1
+            fi
+          fi
+
+          echo "expected_ref=$expected_ref" >> "$GITHUB_OUTPUT"
+          {
+            echo "## Copier branch snapshot"
+            echo ""
+            echo "Expected remote ref before validation: \`$expected_ref\`."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # Validate once before publication, including every push to main.
   validate:
+    needs: snapshot
     uses: ./.github/workflows/validate-template.yml
 
   publish-template:
     name: Templatize and Publish
-    needs: validate  # Only publish after validation passes
+    needs: [snapshot, validate]  # Snapshot and validation must both pass
     runs-on: ubuntu-latest
 
     steps:
@@ -88,9 +143,9 @@ jobs:
             exit 1
           fi
 
-          # Verify index.html has project_slug
-          if ! grep -q "{{ project_slug }}" ".templatized/index.html.jinja"; then
-            echo "ERROR: index.html.jinja missing project_slug variable"
+          # Verify index.html title uses project_name
+          if ! grep -qF '<title>{{ project_name }}</title>' ".templatized/index.html.jinja"; then
+            echo "ERROR: index.html.jinja missing project_name title variable"
             exit 1
           fi
 
@@ -118,13 +173,17 @@ jobs:
           Create a new project from this template:
 
           ```bash
-          copier copy gh:mattwwarren/react-template --vcs-ref copier my-new-project
+          copier copy gh:mattwwarren/react-template --vcs-ref copier --trust my-new-project \
+            --data project_name="My Project"
           ```
+
+          `--trust` allows the reviewed template's post-copy setup code to run.
+          Use it only with a template revision you trust.
 
           Or with specific options:
 
           ```bash
-          copier copy gh:mattwwarren/react-template --vcs-ref copier my-new-project \
+          copier copy gh:mattwwarren/react-template --vcs-ref copier --trust my-new-project \
             --data project_name="My Dashboard" \
             --data auth_enabled=true \
             --data auth_provider=ory
@@ -138,20 +197,50 @@ jobs:
 
           This branch is auto-generated from the main branch.
           Do not edit this branch directly - make changes in main and they will be
-          published here automatically on release.
+          published here automatically after validation passes. A published release
+          also adds its version tag.
 
           See the [main branch](https://github.com/mattwwarren/react-template) for
           development instructions and contribution guidelines.
           EOF
 
-      - name: Push to copier branch
+      - name: Publish to copier branch
+        id: publish
+        env:
+          EXPECTED_REF: ${{ needs.snapshot.outputs.expected_ref }}
         run: |
-          # Check if copier branch exists
-          if git ls-remote --heads origin copier | grep -q copier; then
-            echo "copier branch exists, will force-push update"
+          set -euo pipefail
+
+          if [[ "$EXPECTED_REF" == "absent" ]]; then
+            lease='--force-with-lease=refs/heads/copier:'
+          elif [[ "$EXPECTED_REF" =~ ^([[:xdigit:]]{40}|[[:xdigit:]]{64})$ ]]; then
+            lease="--force-with-lease=refs/heads/copier:$EXPECTED_REF"
           else
-            echo "copier branch does not exist, will create it"
+            echo "::error::Invalid copier ref snapshot output: '$EXPECTED_REF'"
+            exit 1
           fi
+
+          read_copier_ref() {
+            local refs lookup_status
+            set +e
+            refs="$(git ls-remote --exit-code --refs origin refs/heads/copier 2>/dev/null)"
+            lookup_status=$?
+            set -e
+            if [[ "$lookup_status" -eq 2 && -z "$refs" ]]; then
+              printf 'absent\n'
+              return 0
+            fi
+            if [[ "$lookup_status" -ne 0 ]]; then
+              return 1
+            fi
+            mapfile -t observed_lines <<< "$refs"
+            if [[ "${#observed_lines[@]}" -eq 1 ]] && \
+              [[ "${observed_lines[0]}" =~ ^([[:xdigit:]]{40}|[[:xdigit:]]{64})[[:space:]]refs/heads/copier$ ]]; then
+              printf '%s\n' "${BASH_REMATCH[1]}"
+              return 0
+            fi
+            return 1
+          }
 
           # Create orphan branch with templatized content
           cd /tmp/copier-content
@@ -161,24 +250,86 @@ jobs:
           git config user.email "github-actions[bot]@users.noreply.github.com"
 
           git add -A
-          git commit -m "Update Copier template from release ${{ github.ref_name }}
+          git commit -m "Publish Copier template for source ${{ github.sha }}" \
+            -m "Auto-generated from main branch by publish-template workflow.
 
-          Auto-generated from main branch by publish-template workflow.
           Source commit: ${{ github.sha }}"
 
-          # Force push to copier branch
+          template_sha="$(git rev-parse --verify 'HEAD^{commit}')"
+          if [[ ! "$template_sha" =~ ^([[:xdigit:]]{40}|[[:xdigit:]]{64})$ ]]; then
+            echo "::error::Could not resolve the published template commit to a full object ID."
+            exit 1
+          fi
+
           # Uses PAT with workflow scope (GITHUB_TOKEN cannot push workflow files)
           git remote add origin "https://x-access-token:${{ secrets.TEMPLATE_PUBLISH_PAT }}@github.com/${{ github.repository }}.git"
-          git push --force origin HEAD:copier
+          set +e
+          git push "$lease" origin HEAD:refs/heads/copier
+          push_status=$?
+          set -e
+
+          if [[ "$push_status" -ne 0 ]]; then
+            observed_ref=unavailable
+            if observed_ref="$(read_copier_ref)"; then
+              :
+            else
+              observed_ref=unavailable
+            fi
+            echo "::error::Copier push failed (exit $push_status). Expected ref: $EXPECTED_REF; observed ref: $observed_ref. No retry was attempted."
+            {
+              echo "## Copier publication rejected"
+              echo ""
+              echo "Expected ref: \`$EXPECTED_REF\`; observed ref: \`$observed_ref\`."
+              echo "The push failed; the lease was not retried."
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+
+          echo "template_sha=$template_sha" >> "$GITHUB_OUTPUT"
+          echo "source_sha=${{ github.sha }}" >> "$GITHUB_OUTPUT"
+          echo "previous_ref=$EXPECTED_REF" >> "$GITHUB_OUTPUT"
+          echo "run_id=${{ github.run_id }}" >> "$GITHUB_OUTPUT"
+          echo "run_attempt=${{ github.run_attempt }}" >> "$GITHUB_OUTPUT"
+
+          observed_ref=unavailable
+          if observed_ref="$(read_copier_ref)"; then
+            :
+          else
+            observed_ref=unavailable
+          fi
+          echo "observed_ref=$observed_ref" >> "$GITHUB_OUTPUT"
+
+          {
+            echo "## Copier Template Publication"
+            echo ""
+            echo "- Source commit: \`${{ github.sha }}\`"
+            echo "- Published template commit: \`$template_sha\`"
+            echo "- Previous copier ref: \`$EXPECTED_REF\`"
+            echo "- Actions run: \`${{ github.run_id }}\` (attempt ${{ github.run_attempt }})"
+            echo "- Remote copier ref after push: \`$observed_ref\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          if [[ "$observed_ref" == "unavailable" ]]; then
+            echo "::error::Could not verify the copier ref after publication; expected $template_sha, observed state unavailable."
+            echo "superseded=false" >> "$GITHUB_OUTPUT"
+            exit 1
+          fi
+          if [[ "$observed_ref" != "$template_sha" ]]; then
+            echo "superseded=true" >> "$GITHUB_OUTPUT"
+            echo "::error::Copier publication superseded: expected $template_sha, observed $observed_ref. Tagging and success reporting will stop."
+            echo "- Publication status: superseded (expected \`$template_sha\`, observed \`$observed_ref\`)." >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          echo "superseded=false" >> "$GITHUB_OUTPUT"
 
           echo ""
           echo "=== Successfully published to copier branch ==="
           echo ""
           echo "Users can now create projects with:"
-          echo "  copier copy gh:${{ github.repository }} --vcs-ref copier <project-name>"
+          echo "  copier copy gh:${{ github.repository }} --vcs-ref copier --trust <project-name> --data project_name=\"<Project Name>\""
 
       - name: Tag copier branch with release version
-        if: github.event_name == 'release'
+        if: github.event_name == 'release' && steps.publish.outputs.superseded == 'false'
         run: |
           cd /tmp/copier-content
 
@@ -190,9 +341,10 @@ jobs:
           echo "=== Tagged copier branch with ${{ github.ref_name }} ==="
           echo ""
           echo "Users can now use versioned templates:"
-          echo "  copier copy gh:${{ github.repository }} --vcs-ref ${{ github.ref_name }} <project-name>"
+          echo "  copier copy gh:${{ github.repository }} --vcs-ref ${{ github.ref_name }} --trust <project-name> --data project_name=\"<Project Name>\""
 
       - name: Summary
+        if: success()
         run: |
           echo "## Copier Template Published" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
@@ -206,10 +358,14 @@ jobs:
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "\`\`\`bash" >> $GITHUB_STEP_SUMMARY
           if [[ "${{ github.event_name }}" == "release" ]]; then
-            echo "copier copy gh:${{ github.repository }} --vcs-ref ${{ github.ref_name }} my-project" >> $GITHUB_STEP_SUMMARY
+            echo "copier copy gh:${{ github.repository }} --vcs-ref ${{ github.ref_name }} --trust my-project --data project_name=\"My Project\"" >> $GITHUB_STEP_SUMMARY
           else
-            echo "copier copy gh:${{ github.repository }} --vcs-ref copier my-project" >> $GITHUB_STEP_SUMMARY
+            echo "copier copy gh:${{ github.repository }} --vcs-ref copier --trust my-project --data project_name=\"My Project\"" >> $GITHUB_STEP_SUMMARY
           fi
           echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
-          echo "Source commit: \`${{ github.sha }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "Source commit: \`${{ steps.publish.outputs.source_sha }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "Published template commit: \`${{ steps.publish.outputs.template_sha }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "Previous copier ref: \`${{ steps.publish.outputs.previous_ref }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "Remote copier ref after push: \`${{ steps.publish.outputs.observed_ref }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "Actions run: \`${{ steps.publish.outputs.run_id }}\` (attempt ${{ steps.publish.outputs.run_attempt }})" >> $GITHUB_STEP_SUMMARY
