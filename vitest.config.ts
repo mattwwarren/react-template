@@ -3,9 +3,30 @@ import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vitest/config'
 
 const noExperimentalWebStorage = '--no-experimental-webstorage'
+const optionalAuthSdkIds = new Set([
+  '@ory/client-fetch',
+  '@auth0/auth0-react',
+  'keycloak-js',
+  'aws-amplify',
+  'aws-amplify/auth',
+])
+const optionalAuthSdkPrefix = '\0optional-auth-sdk:'
+
+const optionalAuthSdkResolver = {
+  name: 'vitest-optional-auth-sdk-resolver',
+  enforce: 'post' as const,
+  resolveId(source: string): string | null {
+    return optionalAuthSdkIds.has(source) ? `${optionalAuthSdkPrefix}${source}` : null
+  },
+  load(id: string): string | null {
+    if (!id.startsWith(optionalAuthSdkPrefix)) return null
+    const specifier = id.slice(optionalAuthSdkPrefix.length)
+    return `throw new Error(${JSON.stringify(`Cannot find module '${specifier}' (optional auth SDK is not installed)`)})`
+  },
+}
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), optionalAuthSdkResolver],
   resolve: {
     alias: {
       '@': path.resolve(__dirname, './src'),
@@ -16,18 +37,6 @@ export default defineConfig({
     execArgv: process.allowedNodeEnvironmentFlags.has(noExperimentalWebStorage)
       ? [noExperimentalWebStorage]
       : [],
-    // Mark optional auth SDKs as external - they are installed conditionally
-    server: {
-      deps: {
-        external: [
-          '@ory/client-fetch',
-          '@auth0/auth0-react',
-          'keycloak-js',
-          'aws-amplify',
-          'aws-amplify/auth',
-        ],
-      },
-    },
     globals: true,
     environment: './src/test/env/jsdom-native-fetch.ts',
     setupFiles: ['./src/test/setup.ts'],
