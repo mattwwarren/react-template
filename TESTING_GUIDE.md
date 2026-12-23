@@ -349,7 +349,7 @@ docker run --rm \
   -e NPM_CONFIG_CACHE=/tmp/.npm \
   -v "$(npm config get cache):/tmp/.npm" \
   -v "$node_prefix:/opt/node:ro" \
-  mcr.microsoft.com/playwright:v1.57.0-noble \
+  mcr.microsoft.com/playwright:v1.66.1-noble \
   bash -c 'export PATH="/opt/node/bin:$PATH" && exec scripts/ci-local.sh'
 ```
 
