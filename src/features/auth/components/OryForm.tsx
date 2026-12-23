@@ -12,6 +12,17 @@ interface OryFormProps {
   onSubmit: () => void
 }
 
+const TEXT_INPUT_TYPES = [
+  'email',
+  'password',
+  'text',
+  'tel',
+  'url',
+  'number',
+  'date',
+  'datetime-local',
+]
+
 function fallbackLabel(name: string): string {
   const lastPart = name.split('.').at(-1) ?? name
   return lastPart.replace(/[_-]+/g, ' ').replace(/\b\w/g, (letter) => letter.toUpperCase())
@@ -78,28 +89,44 @@ export function OryForm({
         const inputId = `${idPrefix}-${node.key}`
         const messagesId = `${inputId}-messages`
         const hasError = node.messages.length > 0
-        const inputType = ['email', 'password', 'text', 'tel', 'url', 'number'].includes(
-          node.inputType ?? ''
-        )
-          ? node.inputType
-          : 'text'
+        const isCheckbox = node.inputType === 'checkbox'
+        const inputType = TEXT_INPUT_TYPES.includes(node.inputType ?? '') ? node.inputType : 'text'
+        const label = <Label htmlFor={inputId}>{node.label || fallbackLabel(node.name)}</Label>
+        const shared = {
+          id: inputId,
+          name: node.name,
+          required: node.required,
+          disabled: node.disabled || blocked,
+          'aria-invalid': hasError,
+          'aria-describedby': hasError ? messagesId : undefined,
+        }
 
         return (
           <div key={node.key} className="space-y-2">
-            <Label htmlFor={inputId}>{node.label || fallbackLabel(node.name)}</Label>
-            <Input
-              id={inputId}
-              name={node.name}
-              type={inputType}
-              autoComplete={node.autocomplete}
-              maxLength={node.maxlength}
-              pattern={node.pattern}
-              required={node.required}
-              disabled={node.disabled || blocked}
-              aria-invalid={hasError}
-              aria-describedby={hasError ? messagesId : undefined}
-              className="min-h-11"
-            />
+            {isCheckbox ? (
+              <div className="flex min-h-11 items-center gap-3">
+                <input
+                  {...shared}
+                  type="checkbox"
+                  defaultChecked={node.defaultChecked}
+                  className="size-6 shrink-0 accent-primary"
+                />
+                {label}
+              </div>
+            ) : (
+              <>
+                {label}
+                <Input
+                  {...shared}
+                  type={inputType}
+                  defaultValue={node.defaultValue}
+                  autoComplete={node.autocomplete}
+                  maxLength={node.maxlength}
+                  pattern={node.pattern}
+                  className="min-h-11"
+                />
+              </>
+            )}
             {hasError ? (
               <div id={messagesId} className="space-y-1" role="alert">
                 {node.messages.map((message) => (

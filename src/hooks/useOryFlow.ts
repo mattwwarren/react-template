@@ -6,6 +6,7 @@ import {
   buildOryUpdateBody,
   extractOryCsrfToken,
   type OryFlowMode,
+  type OryFormFieldValue,
   parseOryFlow,
   projectOryFlow,
 } from '@/auth/oryForm'
@@ -61,8 +62,8 @@ async function validationFlow(
   }
 }
 
-function formFields(form: HTMLFormElement) {
-  return Array.from(form.elements).flatMap((element) => {
+function formFields(form: HTMLFormElement): OryFormFieldValue[] {
+  return Array.from(form.elements).flatMap((element): OryFormFieldValue[] => {
     if (
       !(
         element instanceof HTMLInputElement ||
@@ -74,14 +75,13 @@ function formFields(form: HTMLFormElement) {
     }
     if (!element.name || element.disabled || element.type === 'hidden' || element.type === 'submit')
       return []
-    if (
-      element instanceof HTMLInputElement &&
-      ['checkbox', 'radio'].includes(element.type) &&
-      !element.checked
-    ) {
-      return []
+    if (element.type === 'checkbox' && element instanceof HTMLInputElement) {
+      return [{ name: element.name, value: element.checked }]
     }
-    return [{ name: element.name, value: element.value, disabled: false }]
+    if (element.type === 'number') {
+      return element.value === '' ? [] : [{ name: element.name, value: Number(element.value) }]
+    }
+    return [{ name: element.name, value: element.value }]
   })
 }
 

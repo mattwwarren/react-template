@@ -12,7 +12,7 @@ export type OryFlowMode = 'login' | 'registration'
 
 export interface OryFormFieldValue {
   name: string
-  value: string
+  value: string | number | boolean
   disabled?: boolean
 }
 
@@ -30,6 +30,9 @@ export interface OryFlowNode {
   maxlength?: number
   pattern?: string
   text?: string
+  /** Server value for a non-secret control, such as the email of a rejected attempt. */
+  defaultValue?: string
+  defaultChecked?: boolean
   messages: string[]
 }
 
@@ -95,6 +98,16 @@ function redactMessage(text: string, sensitiveValues: string[]): string {
   return sensitiveValues.reduce((message, value) => {
     return value.length > 0 ? message.split(value).join('[redacted]') : message
   }, text)
+}
+
+function initialValue(
+  attributes: InputNodeAttributes
+): Pick<OryFlowNode, 'defaultValue' | 'defaultChecked'> {
+  const value: unknown = attributes.value
+  if (attributes.type === 'password') return {}
+  if (attributes.type === 'checkbox') return value === true ? { defaultChecked: true } : {}
+  if (typeof value === 'number') return { defaultValue: String(value) }
+  return typeof value === 'string' && value ? { defaultValue: value } : {}
 }
 
 function redactedTexts(messages: UiText[] | undefined, sensitiveValues: string[]): string[] {
@@ -221,6 +234,7 @@ export function projectOryFlow(mode: OryFlowMode, flow: BrowserFlow, sdkBase: st
       ...(attributes.autocomplete ? { autocomplete: attributes.autocomplete } : {}),
       ...(attributes.maxlength !== undefined ? { maxlength: attributes.maxlength } : {}),
       ...(attributes.pattern ? { pattern: attributes.pattern } : {}),
+      ...initialValue(attributes),
       messages,
     })
   }
@@ -246,7 +260,7 @@ function hasCredentialInputs(mode: OryFlowMode, nodes: OryFlowNode[]): boolean {
   return hasIdentity && names.includes('password')
 }
 
-function addTrait(root: Record<string, unknown>, path: string, value: string): void {
+function addTrait(root: Record<string, unknown>, path: string, value: unknown): void {
   const segments = path.split('.')
   if (segments.length < 2 || segments[0] !== 'traits' || segments.some((part) => !part)) {
     throw new Error('The Ory registration flow included an invalid trait path.')
@@ -276,8 +290,8 @@ function addTrait(root: Record<string, unknown>, path: string, value: string): v
   }
 }
 
-function fieldValues(fields: OryFormFieldValue[]): Map<string, string> {
-  const values = new Map<string, string>()
+function fieldValues(fields: OryFormFieldValue[]): Map<string, OryFormFieldValue['value']> {
+  const values = new Map<string, OryFormFieldValue['value']>()
   for (const field of fields) {
     if (!field.name || field.disabled || field.name === 'csrf_token' || field.name === 'method')
       continue
@@ -310,9 +324,10 @@ export function buildOryUpdateBody(
 
   if (mode === 'login') {
     const password = values.get('password')
-    if (!password) throw new Error('Enter a password to continue.')
+    if (typeof password !== 'string' || !password) throw new Error('Enter a password to continue.')
     const identifier = values.get('identifier')
-    if (!identifier) throw new Error('Enter your email address to continue.')
+    if (typeof identifier !== 'string' || !identifier)
+      throw new Error('Enter your email address to continue.')
     return { method: 'password', identifier, password, csrf_token: csrfToken }
   }
 
@@ -324,6 +339,6 @@ export function buildOryUpdateBody(
     throw new Error('The Ory registration flow did not provide any supported identity fields.')
   }
   const password = values.get('password')
-  if (!password) throw new Error('Enter a password to continue.')
+  if (typeof password !== 'string' || !password) throw new Error('Enter a password to continue.')
   return { method: 'password', traits, password, csrf_token: csrfToken }
 }
