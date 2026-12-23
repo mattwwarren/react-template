@@ -7,6 +7,7 @@ import { assertAccessible } from './support/axe.mjs'
 // Acceptance: keyboard users can finish both flows at desktop and phone widths; synthetic
 // passwords and CSRF values never reach browser console output, including MSW diagnostics.
 // Acceptance: submitting while the device is offline says nothing was sent and keeps typed values.
+// Acceptance: opening a flow while offline says the device is offline and can be retried.
 
 const SYNTHETIC = {
   loginEmail: 'login.person@example.test',
@@ -301,6 +302,23 @@ for (const { size, width, height } of VIEWPORTS) {
     await expect(email).toHaveValue(SYNTHETIC.registrationEmail)
     await inspect(page, testInfo, `registration-offline-${size}`)
     await page.context().setOffline(false)
+  })
+
+  test(`opening a flow while offline at ${size} width`, async ({ page }, testInfo) => {
+    await page.setViewportSize({ width, height })
+
+    await page.goto('/login')
+    await expect(page.getByLabel(/e[-\s]?mail/i)).toBeVisible({ timeout: 20_000 })
+    await page.context().setOffline(true)
+    await page.getByRole('link', { name: /create account/i }).press('Enter')
+
+    await expect(page.getByRole('alert')).toContainText(/your device is offline\. reconnect/i)
+    await inspect(page, testInfo, `registration-load-offline-${size}`)
+
+    await page.context().setOffline(false)
+    await tabTo(page, page.getByRole('button', { name: /start a new registration/i }))
+    await page.keyboard.press('Enter')
+    await expect(page.getByLabel(/e[-\s]?mail/i)).toBeVisible()
   })
 
   test(`server failures at ${size} width`, async ({ page }, testInfo) => {

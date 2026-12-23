@@ -33,6 +33,20 @@ function statusOf(error: unknown): number | undefined {
 
 class OrySessionExistsError extends Error {}
 
+class OryOfflineError extends Error {
+  constructor() {
+    super('Your device is offline. Reconnect and try again.')
+  }
+}
+
+/** No answer came back: the request failed in the browser. */
+function isTransportFailure(error: unknown): boolean {
+  if (error instanceof TypeError) return true
+  return (
+    typeof error === 'object' && error !== null && 'name' in error && error.name === 'FetchError'
+  )
+}
+
 async function errorBody(error: unknown): Promise<unknown> {
   if (typeof error !== 'object' || error === null || !('response' in error)) return null
   const response = error.response
@@ -121,7 +135,11 @@ export function useOryFlow(
   const query = useQuery({
     queryKey,
     queryFn: async () => {
-      const response = await fetchFlow(mode, flowToResume)
+      // Read as the load fails, so the words do not change when the connection does.
+      const response = await fetchFlow(mode, flowToResume).catch((error: unknown) => {
+        if (!onlineManager.isOnline() && isTransportFailure(error)) throw new OryOfflineError()
+        throw error
+      })
       const rawFlow = parseOryFlow(mode, await response.raw.json())
       // The token travels with the flow it belongs to, so a screen that joins this fetch gets
       // both. It stays in the in-memory cache entry, which gcTime 0 drops with the screen.
@@ -191,13 +209,7 @@ export function useOryFlow(
           }
         }
         if (status === 403 || status === 404 || status === 410) return { status: 'expired' }
-        const isTransportFailure =
-          error instanceof TypeError ||
-          (typeof error === 'object' &&
-            error !== null &&
-            'name' in error &&
-            error.name === 'FetchError')
-        if (mode === 'registration' && isTransportFailure) return { status: 'unknown' }
+        if (mode === 'registration' && isTransportFailure(error)) return { status: 'unknown' }
         if (error instanceof OryFormError) return { status: 'failed', message: error.message }
         return { status: 'failed' }
       }
@@ -243,7 +255,7 @@ export function useOryFlow(
     /** Replaces the form: the flow is gone or never arrived. */
     fatalError: expired
       ? 'This flow has expired. Start a new flow to continue.'
-      : query.error instanceof OryConfigError
+      : query.error instanceof OryConfigError || query.error instanceof OryOfflineError
         ? query.error.message
         : failedToLoad
           ? 'The Ory flow could not be loaded. Check the connection and try again.'

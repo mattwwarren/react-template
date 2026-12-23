@@ -89,13 +89,26 @@ describe('OryFlowPage while offline', () => {
     expect(writes).toBe(0)
   })
 
-  it('reports a failed load instead of loading forever', async () => {
+  it('says the device is offline when a flow cannot be loaded', async () => {
     server.use(http.get(LOGIN_BROWSER, () => HttpResponse.error()))
     onlineManager.setOnline(false)
 
     const view = renderOry('/login')
 
-    expect(await view.findByRole('alert')).toHaveTextContent(/could not be loaded/i)
+    const alert = await view.findByRole('alert')
+    expect(alert).toHaveTextContent('Your device is offline. Reconnect and try again.')
+    // The words describe the failure, so reconnecting alone does not change them.
+    onlineManager.setOnline(true)
+    expect(view.getByRole('alert')).toHaveTextContent('Your device is offline.')
+    expect(view.getByRole('button', { name: /start a new sign in/i })).toBeInTheDocument()
+  })
+
+  it('keeps the load failure wording for a server failure while online', async () => {
+    server.use(http.get(LOGIN_BROWSER, () => new HttpResponse(null, { status: 500 })))
+
+    const view = renderOry('/login')
+
+    expect(await view.findByRole('alert')).toHaveTextContent('The Ory flow could not be loaded.')
   })
 })
 

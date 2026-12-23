@@ -142,9 +142,13 @@ export const oryHandlers = [
   }),
 
   http.get(apiUrl('/__ory/self-service/login/browser'), () => {
+    // The worker answers even with the network off, so the mock fails as a real server would.
+    if (!navigator.onLine) return HttpResponse.error()
     return createFlow('login', LOGIN_CSRF)
   }),
   http.get(apiUrl('/__ory/self-service/registration/browser'), () => {
+    // The worker answers even with the network off, so the mock fails as a real server would.
+    if (!navigator.onLine) return HttpResponse.error()
     return createFlow('registration', REGISTRATION_CSRF)
   }),
   http.get(apiUrl('/__ory/self-service/login/flows'), async ({ request }) => {
