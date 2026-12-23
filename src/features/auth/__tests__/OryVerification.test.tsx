@@ -119,6 +119,20 @@ describe('OryFlowPage session verification', () => {
     expect(view.getByRole('link', { name: /^sign in$/i })).toBeInTheDocument()
   })
 
+  it('reports account creation when a retried check finds no session', async () => {
+    const { view } = await submitThenVerify('registration', [
+      () => new HttpResponse(null, { status: 500 }),
+      signedOut,
+    ])
+
+    await view.user.click(await view.findByRole('button', { name: /retry verification/i }))
+
+    expect(await view.findByText('Account created. Sign in to continue.')).toBeInTheDocument()
+    expect(view.getByRole('link', { name: /^sign in$/i })).toBeInTheDocument()
+    expect(view.queryByRole('alert')).not.toBeInTheDocument()
+    expect(view.queryByLabelText(/password/i)).not.toBeInTheDocument()
+  })
+
   it('returns to the protected destination when registration creates a session', async () => {
     const { view } = await submitThenVerify('registration', [sessionResponse])
 

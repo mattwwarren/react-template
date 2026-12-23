@@ -121,15 +121,19 @@ function OryFlowScreen({ mode }: OryFlowPageProps): React.ReactElement {
     if (result.status !== 'submitted') return
 
     const session = await verifySession()
-    if (!mounted.current) return
+    if (mounted.current) settleSubmission(session)
+  }
+
+  /** What a session check after a write means, on the first attempt and on every retry. */
+  function settleSubmission(session: OrySessionCheckOutcome): void {
     // Authenticated redirects on render; a superseded check belongs to whoever replaced it.
     if (session.status === 'authenticated' || session.status === 'superseded') return
-    if (mode === 'registration' && session.status === 'signed-out') {
+    setVerificationFailed(session.status === 'failed')
+    if (session.status === 'failed') {
+      setCompleteMessage(session.message)
+    } else if (mode === 'registration') {
       setComplete(true)
       setCompleteMessage('Account created. Sign in to continue.')
-    } else if (session.status === 'failed') {
-      setCompleteMessage(session.message)
-      setVerificationFailed(true)
     } else {
       setCompleteMessage('Your sign-in could not be confirmed. Try again.')
     }
@@ -138,14 +142,8 @@ function OryFlowScreen({ mode }: OryFlowPageProps): React.ReactElement {
   async function retryVerification(): Promise<void> {
     const session = await verifySession()
     if (!mounted.current) return
-    if (sessionExists) return settleExistingSession(session)
-    if (session.status === 'authenticated' || session.status === 'superseded') return
-    if (session.status === 'failed') {
-      setCompleteMessage(session.message)
-    } else {
-      setVerificationFailed(false)
-      setCompleteMessage('Your sign-in could not be confirmed. Try again.')
-    }
+    if (sessionExists) settleExistingSession(session)
+    else settleSubmission(session)
   }
 
   function startOver(): void {
