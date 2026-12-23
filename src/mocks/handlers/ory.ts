@@ -33,6 +33,9 @@ const REGISTRATION_CSRF_REFRESHED = 'synthetic-registration-csrf-replacement-44'
 const WRONG_PASSWORD = 'wrong-password'
 const TAKEN_EMAIL = 'taken@example.test'
 const INTERRUPTED_EMAIL = 'ambiguous.person@example.test'
+const SERVER_ERROR_EMAIL = 'server-error@example.test'
+// Signs in, then the first session check fails.
+const UNVERIFIED_EMAIL = 'unverified.person@example.test'
 // A registration flow with text long enough to test wrapping.
 const LONG_FLOW_ID = 'ory-long-flow'
 const UNBROKEN_TEXT = `unbroken-${'validation'.repeat(12)}`
@@ -43,6 +46,7 @@ const LONG_LABELS: Record<string, string> = {
 }
 
 let currentUser: MockSession | null = null
+let failNextSessionCheck = false
 
 function refreshedCsrf(mode: OryMode): string {
   return mode === 'login' ? LOGIN_CSRF_REFRESHED : REGISTRATION_CSRF_REFRESHED
@@ -118,6 +122,10 @@ function createFlow(mode: OryMode, csrf: string): Response {
 
 export const oryHandlers = [
   http.get(apiUrl('/__ory/sessions/whoami'), () => {
+    if (failNextSessionCheck) {
+      failNextSessionCheck = false
+      return new HttpResponse(null, { status: 500 })
+    }
     return currentUser ? HttpResponse.json(currentUser) : new HttpResponse(null, { status: 401 })
   }),
 
@@ -169,7 +177,9 @@ export const oryHandlers = [
     if (password === WRONG_PASSWORD) {
       return HttpResponse.json(validationFlow('login'), { status: 400 })
     }
+    if (email === SERVER_ERROR_EMAIL) return new HttpResponse(null, { status: 500 })
     currentUser = makeSession(email)
+    failNextSessionCheck = email === UNVERIFIED_EMAIL
     return HttpResponse.json(currentUser)
   }),
   http.post(apiUrl('/__ory/self-service/registration'), async ({ request }) => {
@@ -198,4 +208,5 @@ export const oryHandlers = [
 
 export function resetOryMocks(): void {
   currentUser = null
+  failNextSessionCheck = false
 }

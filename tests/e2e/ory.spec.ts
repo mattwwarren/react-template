@@ -18,6 +18,8 @@ const SYNTHETIC = {
   registrationCsrfInitial: 'synthetic-registration-csrf-initial-33',
   registrationCsrfReplacement: 'synthetic-registration-csrf-replacement-44',
   ambiguousRegistrationEmail: 'ambiguous.person@example.test',
+  serverErrorEmail: 'server-error@example.test',
+  unverifiedEmail: 'unverified.person@example.test',
 }
 
 function attachConsoleCapture(page: Page) {
@@ -277,6 +279,27 @@ for (const { size, width, height } of VIEWPORTS) {
     await page.getByRole('link', { name: /sign in to check/i }).press('Enter')
     await expect(page.getByLabel(/password/i)).toBeVisible()
     await expect(page.getByRole('button', { name: /^sign in$/i })).toBeVisible()
+  })
+
+  test(`server failures at ${size} width`, async ({ page }, testInfo) => {
+    await page.setViewportSize({ width, height })
+    const signIn = /^sign in$/i
+
+    await page.goto('/login')
+    await expect(page.getByLabel(/e[-\s]?mail/i)).toBeVisible({ timeout: 20_000 })
+    await submitByKeyboard(page, SYNTHETIC.serverErrorEmail, SYNTHETIC.loginPassword, signIn)
+    await expect(page.getByRole('alert')).toContainText(/could not submit this form/i)
+    await expect(page.getByRole('alert')).toBeFocused()
+    await inspect(page, testInfo, `login-submit-error-${size}`)
+
+    await submitByKeyboard(page, SYNTHETIC.unverifiedEmail, SYNTHETIC.loginPassword, signIn)
+    await expect(page.getByRole('alert')).toContainText(/could not verify your ory session/i)
+    const retry = page.getByRole('button', { name: /retry verification/i })
+    await expect(retry).toBeVisible()
+    await inspect(page, testInfo, `login-retry-verification-${size}`)
+    await tabTo(page, retry)
+    await page.keyboard.press('Enter')
+    await expect(page).toHaveURL('/')
   })
 
   test(`long server content at ${size} width`, async ({ page }, testInfo) => {
