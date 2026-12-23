@@ -119,9 +119,27 @@ Set `VITE_ORY_HOSTED_UI=false` to use local `/login` and `/registration`
 routes. Set Kratos login and registration UI URLs to the matching app paths,
 allow the app origin with credentialed CORS, and configure a same-site session
 cookie. Local screens support password flows, server-provided field labels and
-validation, and nested identity traits. Unsupported methods are explained and
-blocked. Registration without an active session ends with account-created
-confirmation and a sign-in link.
+validation, and nested identity traits (text, number and checkbox). Other
+methods are explained as unavailable; the form is blocked only when the password
+step itself is incomplete. Registration without an active session ends with
+account-created confirmation and a sign-in link.
+
+For local screens also:
+
+- Set `VITE_ORY_HOSTED_UI=false` in the production build (for example in
+  `.env.production`). Only the development env files carry the template answer.
+- Use one-step registration. Kratos 1.3 asks for the profile first by default,
+  which these screens do not support. On 1.3 set
+  `selfservice.flows.registration.enable_legacy_one_step: true`; for other
+  versions see the Kratos registration configuration.
+- With the production container, set `ORY_SDK_ORIGIN` at runtime to the Kratos
+  origin (for example `https://auth.example.com`) when it differs from the app
+  origin. It is added to the CSP `connect-src`; without it the browser blocks
+  every Kratos request. Hosted mode needs it too for the session check.
+
+In `npm run dev:mock`, the Ory mock accepts any credentials except the password
+`wrong-password` (rejected sign-in) and the email `taken@example.test`
+(rejected registration).
 
 ---
 

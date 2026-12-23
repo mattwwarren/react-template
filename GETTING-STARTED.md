@@ -327,8 +327,10 @@ and registration UI URLs as `<app-origin>/login` and
 `<app-origin>/registration`, allow the app origin with credentialed CORS, and
 use a same-site session cookie. The local forms support password flows with
 server-provided labels, validation messages, and dotted identity-trait fields;
-other methods are shown as unsupported. Registration without a session offers
-a sign-in link.
+other methods are explained as unavailable. Registration without a session
+offers a sign-in link. A production build must set `VITE_ORY_HOSTED_UI=false`
+itself; the [configuration guide](./CONFIGURATION-GUIDE.md) covers one-step
+registration and the production CSP.
 
 <!-- template-only:start -->
 ## Updating from Template
