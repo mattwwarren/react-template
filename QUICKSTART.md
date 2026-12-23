@@ -4,8 +4,8 @@ Welcome! This is a production-ready React project with TypeScript, TanStack Quer
 
 ## Prerequisites
 
-- Node.js 20+
-- npm 10+
+- Node.js 24+
+- npm version pinned in `package.json`'s `packageManager` field
 - Docker (optional, for containerized deployment)
 
 ## Quick Start (2 minutes)

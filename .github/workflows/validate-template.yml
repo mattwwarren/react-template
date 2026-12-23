@@ -69,18 +69,18 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
-          node-version: '26'
+          node-version: '24'
           cache: ${{ matrix.full_gate && 'npm' || '' }}
 
       - name: Install Python for Copier
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: '3.12'
 
@@ -365,7 +365,7 @@ jobs:
           fi
           echo "OK: generated project has a complete remote-free Git commit and shipped API snapshot"
 
-      - name: Assert deployment labels and generated docs agree
+      - name: Assert generated toolchain and deployment metadata
         env:
           EXPECT_K8S_LABEL: ${{ matrix.expect_k8s_label }}
           EXPECT_PACKAGE_SLUG: ${{ matrix.expect_package_slug }}
@@ -385,7 +385,39 @@ jobs:
           grep -x "cluster_name=\"\${CLUSTER_NAME:-react-template}\"" scripts/k3d-down.sh >/dev/null
 
           read -ra projects <<< "$PROJECT_DIRS"
+          runner_node_major="$(node -p 'process.versions.node.split(".")[0]')"
+          if [[ "$runner_node_major" != "24" ]]; then
+            echo "Expected Node.js major 24, got $runner_node_major"
+            exit 1
+          fi
+
+          source_node_engine="$(jq -r '.engines.node // empty' package.json)"
+          if [[ "$source_node_engine" != ">=24" ]]; then
+            echo "Expected source package.json engines.node >=24, got '$source_node_engine'"
+            exit 1
+          fi
+
+          source_package_manager="$(jq -r '.packageManager // empty' package.json)"
+          if [[ ! "$source_package_manager" =~ ^npm@[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Expected source package.json packageManager to be npm@<major>.<minor>.<patch>, got '$source_package_manager'"
+            exit 1
+          fi
           for project in "${projects[@]}"; do
+            if ! printf '24\n' | cmp -s - "$project/.nvmrc"; then
+              echo "$project/.nvmrc must contain exactly 24 and a newline"
+              exit 1
+            fi
+
+            if ! jq -e --arg expected "$source_node_engine" '.engines.node == $expected' "$project/package.json" >/dev/null; then
+              echo "$project/package.json engines.node mismatch: expected '$source_node_engine'"
+              exit 1
+            fi
+
+            if ! jq -e --arg expected "$source_package_manager" '.packageManager == $expected' "$project/package.json" >/dev/null; then
+              echo "$project/package.json packageManager mismatch: expected '$source_package_manager'"
+              exit 1
+            fi
+
             jq -e --arg expected "$EXPECT_PACKAGE_SLUG" '.name == $expected' "$project"/package.json >/dev/null
 
             for script in scripts/k3d-up.sh scripts/k3d-down.sh; do

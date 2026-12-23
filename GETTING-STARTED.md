@@ -14,10 +14,10 @@ pip install copier
 uv tool install copier
 <!-- template-only:end -->
 
-# Node.js 26 and npm
+# Node.js 24 and npm version pinned in package.json's packageManager field
 # Via nvm (recommended):
-nvm install 26
-nvm use 26
+nvm install 24
+nvm use 24
 
 # Configure Git identity if it is not already set
 git config --global user.name "Your Name"

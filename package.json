@@ -4,6 +4,10 @@
   "description": "A React frontend application",
   "version": "0.0.0",
   "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "packageManager": "npm@11.21.3",
   "scripts": {
     "dev": "vite",
     "dev:mock": "VITE_USE_MOCKS=true vite",

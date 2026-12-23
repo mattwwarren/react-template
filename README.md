@@ -66,8 +66,9 @@ Use [Copier](https://copier.readthedocs.io/) to generate a new project:
 
 ### Quick Start
 
-Use Node.js 26 with npm. The Copier post-copy task creates an initial Git
-commit, so configure a Git author identity before generating the project:
+Use Node.js 24 and the npm version pinned in `package.json`'s `packageManager`
+field. The Copier post-copy task creates an initial Git commit, so configure a
+Git author identity before generating the project:
 
 ```bash
 # Check Node.js and npm
@@ -122,7 +123,8 @@ directory with its own Git repository.
 - Ensure you're using `--vcs-ref copier` to pull from the template branch
 
 **npm install fails:**
-- Ensure you have Node.js 26 and npm installed
+- Ensure you use Node.js 24 or later and the npm version pinned in
+  `package.json`'s `packageManager` field
 
 **API type check reports a stale snapshot:**
 - Review the selected specification and intended contract change, then run `npm run generate:types`.
