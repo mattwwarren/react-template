@@ -1,0 +1,180 @@
+import { HttpResponse, http } from 'msw'
+import { getOryConfig } from '@/auth/oryConfig'
+import fixture from '@/mocks/fixtures/ory.json'
+import { apiUrl } from './utils'
+
+type OryMode = 'login' | 'registration'
+type JsonRecord = Record<string, unknown>
+interface MockNode {
+  type: string
+  group: string
+  attributes: JsonRecord
+  messages: Array<{ id: number; text: string; type: string }> | null
+  meta: JsonRecord
+}
+interface MockFlow {
+  id: string
+  ui: { action: string; nodes: MockNode[] }
+}
+interface MockSession {
+  identity: { id: string; traits: { email: string; name: { first: string; last: string } } }
+}
+
+const LOGIN_CSRF = 'synthetic-login-csrf-initial-11'
+const LOGIN_CSRF_REFRESHED = 'synthetic-login-csrf-replacement-22'
+const REGISTRATION_CSRF = 'synthetic-registration-csrf-initial-33'
+const REGISTRATION_CSRF_REFRESHED = 'synthetic-registration-csrf-replacement-44'
+
+let currentUser: MockSession | null = null
+let loginAttempts = 0
+let registrationAttempts = 0
+
+function refreshedCsrf(mode: OryMode): string {
+  return mode === 'login' ? LOGIN_CSRF_REFRESHED : REGISTRATION_CSRF_REFRESHED
+}
+
+function browserFlow(mode: OryMode, csrf: string) {
+  const flow = structuredClone(fixture[mode]) as unknown as MockFlow
+  const config = getOryConfig()
+  const base = config.sdkUrl.replace(/\/+$/, '')
+  const node = flow.ui.nodes.find(
+    (candidate) => candidate.type === 'input' && candidate.attributes.name === 'csrf_token'
+  )
+  if (node?.type === 'input') node.attributes.value = csrf
+  flow.ui.action = `${base}/self-service/${mode}?flow=${encodeURIComponent(flow.id)}`
+  return flow
+}
+
+function validationFlow(mode: OryMode) {
+  const flow = browserFlow(mode, refreshedCsrf(mode))
+  flow.ui.nodes.push({
+    type: 'text',
+    group: 'password',
+    attributes: { text: '' },
+    messages: [
+      {
+        id: 4000001,
+        text:
+          mode === 'login'
+            ? 'The email or password is incorrect.'
+            : 'Email is already in use. Sign in with your existing account or enter a different email address to create a new account.',
+        type: 'error',
+      },
+    ],
+    meta: {},
+  })
+  return flow
+}
+
+function parseObject(value: unknown): JsonRecord | null {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+    ? (value as JsonRecord)
+    : null
+}
+
+function emailFromBody(mode: OryMode, body: JsonRecord): string | null {
+  if (mode === 'login') return typeof body.identifier === 'string' ? body.identifier : null
+  const traits = parseObject(body.traits)
+  return traits && typeof traits.email === 'string' ? traits.email : null
+}
+
+function makeSession(email: string): MockSession {
+  const first = email.split('@')[0] || 'User'
+  return {
+    identity: {
+      id: 'ory-mock-user',
+      traits: { email, name: { first, last: 'User' } },
+    },
+  }
+}
+
+function bodyError(): Response {
+  return HttpResponse.json(
+    { error: { id: 'invalid_request', message: 'The request could not be processed.' } },
+    { status: 400 }
+  )
+}
+
+export const oryHandlers = [
+  http.get(apiUrl('/__ory/sessions/whoami'), () => {
+    return currentUser ? HttpResponse.json(currentUser) : new HttpResponse(null, { status: 401 })
+  }),
+
+  http.get(apiUrl('/__ory/self-service/login/browser'), () => {
+    return HttpResponse.json(browserFlow('login', LOGIN_CSRF))
+  }),
+  http.get(apiUrl('/__ory/self-service/registration/browser'), () => {
+    return HttpResponse.json(browserFlow('registration', REGISTRATION_CSRF))
+  }),
+  http.get(apiUrl('/__ory/self-service/login/flows'), ({ request }) => {
+    const id = new URL(request.url).searchParams.get('id')
+    if (id === 'ory-expired-flow') {
+      return HttpResponse.json(
+        { error: { id: 'self_service_flow_expired', message: 'The flow has expired.' } },
+        { status: 410 }
+      )
+    }
+    return HttpResponse.json(browserFlow('login', LOGIN_CSRF))
+  }),
+  http.get(apiUrl('/__ory/self-service/registration/flows'), ({ request }) => {
+    const id = new URL(request.url).searchParams.get('id')
+    if (id === 'ory-expired-flow') {
+      return HttpResponse.json(
+        { error: { id: 'self_service_flow_expired', message: 'The flow has expired.' } },
+        { status: 410 }
+      )
+    }
+    return HttpResponse.json(browserFlow('registration', REGISTRATION_CSRF))
+  }),
+
+  http.post(apiUrl('/__ory/self-service/login'), async ({ request }) => {
+    let body: JsonRecord | null
+    try {
+      body = parseObject(await request.json())
+    } catch {
+      return bodyError()
+    }
+    if (!body || body.csrf_token !== (loginAttempts === 0 ? LOGIN_CSRF : LOGIN_CSRF_REFRESHED)) {
+      return bodyError()
+    }
+    const email = emailFromBody('login', body)
+    const password = body.password
+    loginAttempts += 1
+    if (!email || typeof password !== 'string') return bodyError()
+    if (loginAttempts === 1) return HttpResponse.json(validationFlow('login'), { status: 400 })
+    currentUser = makeSession(email)
+    return HttpResponse.json(currentUser)
+  }),
+  http.post(apiUrl('/__ory/self-service/registration'), async ({ request }) => {
+    let body: JsonRecord | null
+    try {
+      body = parseObject(await request.json())
+    } catch {
+      return bodyError()
+    }
+    if (
+      !body ||
+      body.csrf_token !==
+        (registrationAttempts === 0 ? REGISTRATION_CSRF : REGISTRATION_CSRF_REFRESHED)
+    ) {
+      return bodyError()
+    }
+    const email = emailFromBody('registration', body)
+    const password = body.password
+    registrationAttempts += 1
+    if (!email || typeof password !== 'string') return bodyError()
+    if (email === 'ambiguous.person@example.test') return HttpResponse.error()
+    if (email === 'taken@example.test') {
+      return HttpResponse.json(validationFlow('registration'), { status: 400 })
+    }
+    if (registrationAttempts === 1)
+      return HttpResponse.json(validationFlow('registration'), { status: 400 })
+    return HttpResponse.json(makeSession(email))
+  }),
+]
+
+export function resetOryMocks(): void {
+  currentUser = null
+  loginAttempts = 0
+  registrationAttempts = 0
+}

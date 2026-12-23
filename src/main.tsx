@@ -2,6 +2,7 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
 import App from './App.tsx'
+import { isLocalOryMode } from './auth/oryConfig'
 
 async function enableMocking() {
   if (import.meta.env.VITE_USE_MOCKS !== 'true') {
@@ -11,6 +12,7 @@ async function enableMocking() {
   const { worker } = await import('./mocks/browser')
   return worker.start({
     onUnhandledRequest: 'bypass',
+    quiet: isLocalOryMode(),
   })
 }
 

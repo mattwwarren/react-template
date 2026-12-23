@@ -20,6 +20,7 @@
     "test:coverage": "vitest run --coverage && npm run test:compiler",
     "test:compiler": "vitest run --mode react-compiler",
     "test:e2e": "playwright test",
+    "test:e2e:ory": "E2E_ORY=1 playwright test",
     "test:integration": "playwright test --config playwright.integration.config.ts",
     "typecheck": "tsc -b --noEmit",
     "generate:types": "bash scripts/generate-types.sh",
@@ -33,6 +34,7 @@
   },
   "dependencies": {
     "@hookform/resolvers": "^5.2.2",
+    "@ory/client-fetch": "1.22.66",
     "@radix-ui/react-alert-dialog": "^1.1.15",
     "@radix-ui/react-avatar": "^1.1.11",
     "@radix-ui/react-dialog": "^1.1.15",

@@ -4,26 +4,6 @@
  * The actual runtime behavior gracefully handles missing modules via dynamic imports.
  */
 
-declare module '@ory/client-fetch' {
-  export class Configuration {
-    constructor(options: { basePath: string; credentials?: string })
-  }
-
-  export class FrontendApi {
-    constructor(config: Configuration)
-    toSession(): Promise<{
-      identity: {
-        id: string
-        traits: {
-          email: string
-          name?: { first?: string; last?: string }
-        }
-      }
-    }>
-    createBrowserLogoutFlow(): Promise<{ logout_url: string }>
-  }
-}
-
 declare module '@auth0/auth0-react' {
   import type { ComponentType, ReactNode } from 'react'
 

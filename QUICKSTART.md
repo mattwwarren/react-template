@@ -83,7 +83,14 @@ Set these environment variables:
 {% if auth_provider == 'ory' %}
 ```bash
 VITE_ORY_SDK_URL=https://your-project.projects.oryapis.com
+VITE_ORY_HOSTED_UI={{ 'true' if ory_hosted_ui else 'false' }}
 ```
+`VITE_ORY_SDK_URL` is the public browser URL for Kratos, including any path
+prefix. The default keeps Ory's hosted UI. Set `VITE_ORY_HOSTED_UI=false` to
+use the local `/login` and `/registration` screens. For local screens, set
+Kratos login and registration UI URLs to those same app paths, allow the app
+origin with credentialed CORS, and configure the session cookie for the app's
+site so browser requests can include it.
 {% elif auth_provider == 'auth0' %}
 ```bash
 VITE_AUTH0_DOMAIN=your-tenant.auth0.com
@@ -113,11 +120,9 @@ All routes except `/login` require authentication. The `ProtectedRoute` componen
 
 **Default provider**: Mock
 
-Provider SDKs are not installed by default. To use a real authentication provider, first install its SDK:
+Provider SDKs are available for the selected auth providers. To use a real authentication provider, set `VITE_AUTH_PROVIDER` and its credentials in `.env.development.local`, then restart the dev server:
 
 ```bash
-# Ory
-npm install @ory/client-fetch
 # Auth0
 npm install @auth0/auth0-react
 # Keycloak
@@ -131,7 +136,17 @@ Then set `VITE_AUTH_PROVIDER` (`ory`, `auth0`, `keycloak` or `cognito`) and that
 ```bash
 VITE_AUTH_PROVIDER=ory
 VITE_ORY_SDK_URL=https://your-project.projects.oryapis.com
+VITE_ORY_HOSTED_UI=true
 ```
+
+Use `VITE_ORY_HOSTED_UI=false` for local Kratos browser flows. Kratos must set
+its login and registration UI URLs to `https://your-app.example/login` and
+`https://your-app.example/registration`. Configure credentialed CORS for the
+app origin and a same-site session cookie. Local forms support password login
+and registration, Kratos input labels and messages, and dotted identity-trait
+fields. Other methods are shown as unsupported and cannot be submitted. A
+registration that succeeds without a session shows confirmation and a sign-in
+link.
 
 The other providers use these credential variables:
 

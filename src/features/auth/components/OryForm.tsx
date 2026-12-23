@@ -1,0 +1,108 @@
+import { useId } from 'react'
+import type { OryFlowView } from '@/auth/oryForm'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+
+interface OryFormProps {
+  flow: OryFlowView
+  formRef: { current: HTMLFormElement | null }
+  isSubmitting: boolean
+  error: string | null
+  onSubmit: () => void
+}
+
+function fallbackLabel(name: string): string {
+  const lastPart = name.split('.').at(-1) ?? name
+  return lastPart.replace(/[_-]+/g, ' ').replace(/\b\w/g, (letter) => letter.toUpperCase())
+}
+
+export function OryForm({
+  flow,
+  formRef,
+  isSubmitting,
+  error,
+  onSubmit,
+}: OryFormProps): React.ReactElement {
+  const idPrefix = useId()
+  const unsupported = flow.hasUnsupportedMethods
+
+  return (
+    <form
+      ref={formRef}
+      className="space-y-5"
+      onSubmit={(event) => {
+        event.preventDefault()
+        onSubmit()
+      }}
+    >
+      {flow.nodes.map((node, index) => {
+        if (node.type === 'text') {
+          return (
+            <div key={`text-${index}`}>
+              {node.text ? <p className="text-sm text-muted-foreground">{node.text}</p> : null}
+              {node.messages.map((message, messageIndex) => (
+                <p key={messageIndex} className="mt-2 text-sm text-destructive" role="alert">
+                  {message}
+                </p>
+              ))}
+            </div>
+          )
+        }
+        if (!node.name) return null
+
+        const inputId = `${idPrefix}-${index}`
+        const messagesId = `${inputId}-messages`
+        const hasError = node.messages.length > 0
+        const inputType = ['email', 'password', 'text', 'tel', 'url', 'number'].includes(
+          node.inputType ?? ''
+        )
+          ? node.inputType
+          : 'text'
+
+        return (
+          <div key={`${node.group}-${node.name}-${index}`} className="space-y-2">
+            <Label htmlFor={inputId}>{node.label || fallbackLabel(node.name)}</Label>
+            <Input
+              id={inputId}
+              name={node.name}
+              type={inputType}
+              autoComplete={node.autocomplete}
+              maxLength={node.maxlength}
+              pattern={node.pattern}
+              required={node.required}
+              disabled={node.disabled || unsupported}
+              aria-invalid={hasError}
+              aria-describedby={hasError ? messagesId : undefined}
+              className="min-h-11"
+            />
+            {hasError ? (
+              <div id={messagesId} className="space-y-1" role="alert">
+                {node.messages.map((message, messageIndex) => (
+                  <p key={messageIndex} className="text-sm text-destructive">
+                    {message}
+                  </p>
+                ))}
+              </div>
+            ) : null}
+          </div>
+        )
+      })}
+
+      {unsupported ? (
+        <p className="text-sm text-destructive" role="alert">
+          This flow includes a sign-in method this screen does not support. Contact your
+          administrator or use another sign-in option.
+        </p>
+      ) : null}
+      {error ? (
+        <p className="text-sm text-destructive" role="alert">
+          {error}
+        </p>
+      ) : null}
+      <Button type="submit" className="min-h-11 w-full" disabled={isSubmitting || unsupported}>
+        {isSubmitting ? 'Working…' : flow.submitLabel}
+      </Button>
+    </form>
+  )
+}

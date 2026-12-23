@@ -149,8 +149,12 @@ run_e2e() {
   local shard="$1"
   if [[ -n "$shard" ]]; then
     run_timed "e2e: playwright shard $shard" npm run test:e2e -- "--shard=$shard"
+    if [[ "$shard" == 1/* ]]; then
+      run_timed 'e2e: playwright Ory flows' npm run test:e2e:ory
+    fi
   else
     run_timed 'e2e: playwright' npm run test:e2e
+    run_timed 'e2e: playwright Ory flows' npm run test:e2e:ory
   fi
 }
 

@@ -1,0 +1,291 @@
+import type {
+  LoginFlow,
+  RegistrationFlow,
+  UiNode,
+  UpdateLoginFlowBody,
+  UpdateRegistrationFlowBody,
+} from '@ory/client-fetch'
+import { LoginFlowFromJSON, RegistrationFlowFromJSON } from '@ory/client-fetch'
+
+export type OryFlowMode = 'login' | 'registration'
+
+export interface OryFormFieldValue {
+  name: string
+  value: string
+  disabled?: boolean
+}
+
+export interface OryFlowNode {
+  type: 'input' | 'text'
+  group: string
+  name?: string
+  inputType?: string
+  label?: string
+  required?: boolean
+  disabled?: boolean
+  autocomplete?: string
+  maxlength?: number
+  pattern?: string
+  text?: string
+  messages: string[]
+}
+
+export interface OryFlowView {
+  id: string
+  mode: OryFlowMode
+  expiresAt: number
+  nodes: OryFlowNode[]
+  submitLabel: string
+  hasUnsupportedMethods: boolean
+}
+
+type BrowserFlow = LoginFlow | RegistrationFlow
+type InputNodeAttributes = Extract<UiNode['attributes'], { node_type: 'input' }>
+
+export function parseOryFlow(mode: OryFlowMode, payload: unknown): BrowserFlow {
+  if (typeof payload !== 'object' || payload === null || !('ui' in payload)) {
+    throw new Error('The Ory browser flow response is invalid.')
+  }
+  const ui = payload.ui
+  if (typeof ui !== 'object' || ui === null || !('nodes' in ui) || !Array.isArray(ui.nodes)) {
+    throw new Error('The Ory browser flow response is invalid.')
+  }
+  const nodes = ui.nodes.map((node: unknown) => {
+    if (typeof node !== 'object' || node === null || !('messages' in node)) {
+      throw new Error('The Ory browser flow response is invalid.')
+    }
+    return node.messages === null ? { ...node, messages: [] } : node
+  })
+  const normalized = { ...payload, ui: { ...ui, nodes } }
+  return mode === 'login' ? LoginFlowFromJSON(normalized) : RegistrationFlowFromJSON(normalized)
+}
+
+function isInputAttributes(attributes: UiNode['attributes']): attributes is InputNodeAttributes {
+  return (
+    attributes.node_type === 'input' &&
+    'name' in attributes &&
+    typeof attributes.name === 'string' &&
+    'type' in attributes &&
+    typeof attributes.type === 'string'
+  )
+}
+
+function inputValue(node: UiNode): string | undefined {
+  if (node.type !== 'input' || !isInputAttributes(node.attributes)) return undefined
+  const value: unknown = node.attributes.value
+  return typeof value === 'string' ? value : undefined
+}
+
+function uiText(value: unknown): string | undefined {
+  if (typeof value === 'string') return value
+  if (typeof value !== 'object' || value === null || !('text' in value)) return undefined
+  return typeof value.text === 'string' ? value.text : undefined
+}
+
+function redactMessage(text: string, sensitiveValues: string[]): string {
+  return sensitiveValues.reduce((message, value) => {
+    return value.length > 0 ? message.split(value).join('[redacted]') : message
+  }, text)
+}
+
+function isSafeFlowAction(
+  action: string,
+  mode: OryFlowMode,
+  flowId: string,
+  sdkBase: string
+): boolean {
+  try {
+    const base = new URL(sdkBase)
+    const url = new URL(action, base)
+    const basePath = base.pathname.replace(/\/+$/, '')
+    const expectedPath = `${basePath}/self-service/${mode}`
+    return (
+      url.origin === base.origin &&
+      url.pathname === expectedPath &&
+      url.searchParams.get('flow') === flowId &&
+      url.username === '' &&
+      url.password === ''
+    )
+  } catch {
+    return false
+  }
+}
+
+export function extractOryCsrfToken(flow: BrowserFlow): string {
+  const csrfNode = flow.ui.nodes.find((node) => {
+    return (
+      node.type === 'input' &&
+      isInputAttributes(node.attributes) &&
+      node.attributes.name === 'csrf_token'
+    )
+  })
+  const token = csrfNode ? inputValue(csrfNode) : undefined
+  if (!token) throw new Error('The Ory flow did not include a browser CSRF token.')
+  return token
+}
+
+export function projectOryFlow(mode: OryFlowMode, flow: BrowserFlow, sdkBase: string): OryFlowView {
+  if (flow.type !== 'browser') throw new Error('The Ory flow is not a browser flow.')
+  if (!isSafeFlowAction(flow.ui.action, mode, flow.id, sdkBase)) {
+    throw new Error('The Ory flow action is not trusted for this browser flow.')
+  }
+
+  const sensitiveValues = flow.ui.nodes.flatMap((node) => {
+    if (node.type !== 'input' || !isInputAttributes(node.attributes)) return []
+    const name = node.attributes.name
+    const value = inputValue(node)
+    return value &&
+      (name === 'csrf_token' ||
+        name === 'password' ||
+        name === 'identifier' ||
+        name.startsWith('traits.'))
+      ? [value]
+      : []
+  })
+
+  let submitLabel = mode === 'login' ? 'Sign in' : 'Create account'
+  let hasUnsupportedMethods = false
+  const nodes: OryFlowNode[] = []
+
+  for (const node of flow.ui.nodes) {
+    const messages = (Array.isArray(node.messages) ? node.messages : [])
+      .filter((message) => typeof message.text === 'string')
+      .map((message) => redactMessage(message.text, sensitiveValues))
+
+    if (
+      node.type === 'text' &&
+      'text' in node.attributes &&
+      uiText(node.attributes.text) !== undefined
+    ) {
+      nodes.push({
+        type: 'text',
+        group: node.group,
+        text: redactMessage(uiText(node.attributes.text) ?? '', sensitiveValues),
+        messages,
+      })
+      continue
+    }
+
+    if (node.type !== 'input' || !isInputAttributes(node.attributes)) continue
+    const attributes = node.attributes
+    if (attributes.type === 'hidden') continue
+    if (attributes.type === 'submit') {
+      if (attributes.name === 'method' && attributes.value === 'password') {
+        const label = node.meta.label?.text
+        if (typeof label === 'string' && label.trim()) submitLabel = label
+      } else {
+        hasUnsupportedMethods = true
+      }
+      continue
+    }
+    if (attributes.name === 'method' || attributes.name === 'provider') {
+      hasUnsupportedMethods = true
+      continue
+    }
+
+    nodes.push({
+      type: 'input',
+      group: node.group,
+      name: attributes.name,
+      inputType: attributes.type,
+      disabled: attributes.disabled,
+      ...(attributes.required !== undefined ? { required: attributes.required } : {}),
+      ...(node.meta.label?.text ? { label: node.meta.label.text } : {}),
+      ...(attributes.autocomplete ? { autocomplete: attributes.autocomplete } : {}),
+      ...(attributes.maxlength !== undefined ? { maxlength: attributes.maxlength } : {}),
+      ...(attributes.pattern ? { pattern: attributes.pattern } : {}),
+      messages,
+    })
+  }
+
+  return {
+    id: flow.id,
+    mode,
+    expiresAt: new Date(flow.expires_at).getTime(),
+    nodes,
+    submitLabel,
+    hasUnsupportedMethods,
+  }
+}
+
+function addTrait(root: Record<string, unknown>, path: string, value: string): void {
+  const segments = path.split('.')
+  if (segments.length < 2 || segments[0] !== 'traits' || segments.some((part) => !part)) {
+    throw new Error('The Ory registration flow included an invalid trait path.')
+  }
+  const keys = segments.slice(1)
+  if (keys.some((key) => key === '__proto__' || key === 'prototype' || key === 'constructor')) {
+    throw new Error('The Ory registration flow included an unsupported trait path.')
+  }
+
+  let current = root
+  for (const [index, key] of keys.entries()) {
+    const isLeaf = index === keys.length - 1
+    const existing = current[key]
+    if (isLeaf) {
+      if (existing !== undefined && typeof existing === 'object' && existing !== null) {
+        throw new Error('The Ory registration flow included conflicting trait paths.')
+      }
+      current[key] = value
+      continue
+    }
+
+    if (existing !== undefined && (typeof existing !== 'object' || existing === null)) {
+      throw new Error('The Ory registration flow included conflicting trait paths.')
+    }
+    if (existing === undefined) current[key] = {}
+    current = current[key] as Record<string, unknown>
+  }
+}
+
+function fieldValues(fields: OryFormFieldValue[]): Map<string, string> {
+  const values = new Map<string, string>()
+  for (const field of fields) {
+    if (!field.name || field.disabled || field.name === 'csrf_token' || field.name === 'method')
+      continue
+    values.set(field.name, field.value)
+  }
+  return values
+}
+
+export function buildOryUpdateBody(
+  mode: 'login',
+  fields: OryFormFieldValue[],
+  csrfToken: string,
+  method: string
+): UpdateLoginFlowBody
+export function buildOryUpdateBody(
+  mode: 'registration',
+  fields: OryFormFieldValue[],
+  csrfToken: string,
+  method: string
+): UpdateRegistrationFlowBody
+export function buildOryUpdateBody(
+  mode: OryFlowMode,
+  fields: OryFormFieldValue[],
+  csrfToken: string,
+  method: string
+): UpdateLoginFlowBody | UpdateRegistrationFlowBody {
+  if (method !== 'password') throw new Error('The Ory password method is required for this form.')
+  if (!csrfToken) throw new Error('The Ory browser CSRF token is missing.')
+  const values = fieldValues(fields)
+
+  if (mode === 'login') {
+    const password = values.get('password')
+    if (!password) throw new Error('Enter a password to continue.')
+    const identifier = values.get('identifier')
+    if (!identifier) throw new Error('Enter your email address to continue.')
+    return { method: 'password', identifier, password, csrf_token: csrfToken }
+  }
+
+  const traits: Record<string, unknown> = {}
+  for (const [name, value] of values) {
+    if (name.startsWith('traits.')) addTrait(traits, name, value)
+  }
+  if (Object.keys(traits).length === 0) {
+    throw new Error('The Ory registration flow did not provide any supported identity fields.')
+  }
+  const password = values.get('password')
+  if (!password) throw new Error('Enter a password to continue.')
+  return { method: 'password', traits, password, csrf_token: csrfToken }
+}

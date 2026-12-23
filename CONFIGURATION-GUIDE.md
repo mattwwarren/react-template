@@ -12,7 +12,8 @@ Complete reference for all environment variables and feature configuration optio
 | `VITE_USE_MOCKS` | bool | false | ❌ | Enable MSW mock handlers |
 | `VITE_AUTH_ENABLED` | bool | false | ❌ | Enable authentication UI |
 | `VITE_AUTH_PROVIDER` | str | mock | ❌ | Auth provider (mock, ory, auth0, keycloak, cognito) |
-| `VITE_ORY_URL` | str | - | ⚠️ If ory | Ory API endpoint |
+| `VITE_ORY_SDK_URL` | str | - | ⚠️ If ory | Public browser URL for Kratos, including any path prefix |
+| `VITE_ORY_HOSTED_UI` | bool | true | ❌ | Keep Ory hosted UI or use local Kratos login and registration screens |
 | `VITE_AUTH0_DOMAIN` | str | - | ⚠️ If auth0 | Auth0 tenant domain |
 | `VITE_AUTH0_CLIENT_ID` | str | - | ⚠️ If auth0 | Auth0 application client ID |
 | `VITE_KEYCLOAK_URL` | str | - | ⚠️ If keycloak | Keycloak server URL |
@@ -105,13 +106,22 @@ Ory is an open-source identity platform, recommended for multi-tenant SaaS.
 # .env.production
 VITE_AUTH_ENABLED=true
 VITE_AUTH_PROVIDER=ory
-VITE_ORY_URL=https://your-project.projects.oryapis.com
+VITE_ORY_SDK_URL=https://your-kratos-instance.example
+VITE_ORY_HOSTED_UI=true
 ```
 
 **Prerequisites**:
 1. Create Ory project at https://console.ory.sh
 2. Configure allowed redirect URIs
-3. Get your project URL
+3. Set `VITE_ORY_SDK_URL` to the public browser URL for Kratos.
+
+Set `VITE_ORY_HOSTED_UI=false` to use local `/login` and `/registration`
+routes. Set Kratos login and registration UI URLs to the matching app paths,
+allow the app origin with credentialed CORS, and configure a same-site session
+cookie. Local screens support password flows, server-provided field labels and
+validation, and nested identity traits. Unsupported methods are explained and
+blocked. Registration without an active session ends with account-created
+confirmation and a sign-in link.
 
 ---
 
@@ -173,7 +183,8 @@ VITE_USE_MOCKS=false
 VITE_API_URL=/api
 VITE_AUTH_ENABLED=true
 VITE_AUTH_PROVIDER=ory
-VITE_ORY_URL=https://your-project.projects.oryapis.com
+VITE_ORY_SDK_URL=https://your-kratos-instance.example
+VITE_ORY_HOSTED_UI=true
 ```
 
 Production `/api` resolves to an absolute browser-origin URL; explicit

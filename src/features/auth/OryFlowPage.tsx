@@ -1,0 +1,212 @@
+import { useEffect, useRef, useState } from 'react'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
+import type { OryFlowMode } from '@/auth/oryForm'
+import { recheckOrySession } from '@/auth/providers/ory'
+import { LoadingSpinner } from '@/components/shared'
+import { Button } from '@/components/ui/button'
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { type OryFlowFormHandle, useOryFlow } from '@/hooks/useOryFlow'
+import { OryForm } from './components/OryForm'
+
+interface OryFlowPageProps {
+  mode: OryFlowMode
+}
+
+interface ReturnLocation {
+  pathname?: unknown
+  search?: unknown
+  hash?: unknown
+}
+
+function safeReturnTo(state: unknown): string {
+  if (typeof state !== 'object' || state === null || !('from' in state)) return '/'
+  const from = state.from
+  if (typeof from !== 'object' || from === null) return '/'
+  const location = from as ReturnLocation
+  const pathname = location.pathname
+  const search = location.search
+  const hash = location.hash
+  if (
+    typeof pathname !== 'string' ||
+    !pathname.startsWith('/') ||
+    pathname.startsWith('//') ||
+    pathname.includes('\\') ||
+    (typeof search === 'string' && search && !search.startsWith('?')) ||
+    (typeof hash === 'string' && hash && !hash.startsWith('#'))
+  ) {
+    return '/'
+  }
+  return (
+    pathname + (typeof search === 'string' ? search : '') + (typeof hash === 'string' ? hash : '')
+  )
+}
+
+export function OryFlowPage({ mode }: OryFlowPageProps): React.ReactElement {
+  const location = useLocation()
+  const navigate = useNavigate()
+  const formRef = useRef<HTMLFormElement | null>(null) as OryFlowFormHandle
+  const flowId = new URLSearchParams(location.search).get('flow')
+  const flow = useOryFlow(mode, flowId, formRef)
+  const attemptId = useRef(0)
+  const [complete, setComplete] = useState(false)
+  const [completeMessage, setCompleteMessage] = useState<string | null>(null)
+  const [verificationFailed, setVerificationFailed] = useState(false)
+
+  useEffect(() => {
+    attemptId.current += 1
+    setComplete(false)
+    setCompleteMessage(null)
+    setVerificationFailed(false)
+  }, [mode, location.key, location.search])
+
+  async function finishSubmission(): Promise<void> {
+    const currentAttempt = ++attemptId.current
+    const result = await flow.submit()
+    if (attemptId.current !== currentAttempt) return
+    if (result.status !== 'submitted') {
+      if (result.status === 'unknown') {
+        const session = await recheckOrySession()
+        if (attemptId.current !== currentAttempt) return
+        if (session.status === 'authenticated') {
+          navigate(safeReturnTo(location.state), { replace: true })
+        }
+      }
+      return
+    }
+
+    const session = await recheckOrySession()
+    if (attemptId.current !== currentAttempt) return
+    if (session.status === 'authenticated') {
+      navigate(safeReturnTo(location.state), { replace: true })
+    } else if (mode === 'registration' && session.status === 'signed-out') {
+      setComplete(true)
+      setCompleteMessage('Account created. Sign in to continue.')
+    } else if (mode === 'registration' && session.status === 'failed') {
+      setComplete(true)
+      setCompleteMessage('Account created. Sign in to continue.')
+    } else if (session.status === 'failed') {
+      setCompleteMessage(session.message)
+      setVerificationFailed(true)
+    } else {
+      setCompleteMessage('Your sign-in could not be confirmed. Try again.')
+    }
+  }
+
+  async function retryVerification(): Promise<void> {
+    const currentAttempt = ++attemptId.current
+    setCompleteMessage(null)
+    const session = await recheckOrySession()
+    if (attemptId.current !== currentAttempt) return
+    if (session.status === 'authenticated') {
+      navigate(safeReturnTo(location.state), { replace: true })
+    } else if (session.status === 'failed') {
+      setCompleteMessage(session.message)
+    } else {
+      setVerificationFailed(false)
+      setCompleteMessage('Your sign-in could not be confirmed. Try again.')
+    }
+  }
+
+  const title = mode === 'login' ? 'Sign in' : 'Create account'
+  const otherPath = mode === 'login' ? '/registration' : '/login'
+  const otherLabel = mode === 'login' ? 'Create account' : 'Sign in'
+  const otherText = mode === 'login' ? 'New to this app?' : 'Already have an account?'
+
+  if (flow.isLoading) {
+    return (
+      <main className="flex min-h-screen items-center justify-center bg-muted/40 p-4">
+        <div className="flex items-center gap-3" role="status" aria-live="polite">
+          <LoadingSpinner />
+          <span>Loading {mode === 'login' ? 'sign-in' : 'registration'} options…</span>
+        </div>
+      </main>
+    )
+  }
+
+  return (
+    <main className="flex min-h-screen items-center justify-center bg-muted/40 p-4">
+      <Card className="w-full max-w-md">
+        <CardHeader className="space-y-2 text-center">
+          <CardTitle role="heading" aria-level={1}>
+            {complete ? (mode === 'registration' ? 'Account created' : title) : title}
+          </CardTitle>
+          <CardDescription>
+            {complete ? (
+              <span role="status">{completeMessage}</span>
+            ) : (
+              `Continue with your ${mode === 'login' ? 'account' : 'new account'}.`
+            )}
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-5">
+          {complete ? (
+            <Button asChild className="min-h-11 w-full">
+              <Link to="/login" state={location.state}>
+                Sign in
+              </Link>
+            </Button>
+          ) : flow.unknownOutcome ? (
+            <div className="space-y-4">
+              <p className="text-sm text-destructive" role="alert">
+                {flow.error}
+              </p>
+              <Link
+                className="inline-flex min-h-11 items-center text-sm font-medium text-primary underline"
+                to="/login"
+                state={location.state}
+              >
+                Sign in to check
+              </Link>
+            </div>
+          ) : flow.expired || flow.error ? (
+            <div className="space-y-4">
+              <p className="text-sm text-destructive" role="alert">
+                {flow.error}
+              </p>
+              <Button className="min-h-11 w-full" onClick={flow.restart}>
+                Start a new {mode === 'login' ? 'sign in' : 'registration'}
+              </Button>
+            </div>
+          ) : verificationFailed ? (
+            <div className="space-y-4">
+              <p className="text-sm text-destructive" role="alert">
+                {completeMessage}
+              </p>
+              <Button className="min-h-11 w-full" onClick={() => void retryVerification()}>
+                Retry verification
+              </Button>
+            </div>
+          ) : flow.flow ? (
+            <>
+              <OryForm
+                flow={flow.flow}
+                formRef={formRef}
+                isSubmitting={flow.isSubmitting}
+                error={flow.error}
+                onSubmit={() => void finishSubmission()}
+              />
+              <p className="text-center text-sm text-muted-foreground">
+                {otherText}{' '}
+                <Link
+                  className="min-h-11 font-medium text-primary underline underline-offset-4"
+                  to={otherPath}
+                  state={location.state}
+                >
+                  {otherLabel}
+                </Link>
+              </p>
+            </>
+          ) : null}
+          {completeMessage && !complete ? (
+            <p className="text-sm text-destructive" role="alert">
+              {completeMessage}
+            </p>
+          ) : null}
+          {flow.flow && !complete ? null : null}
+        </CardContent>
+      </Card>
+    </main>
+  )
+}
+
+export default OryFlowPage

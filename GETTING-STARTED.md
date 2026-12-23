@@ -60,6 +60,7 @@ Use it only with a template revision you have reviewed and trust.
 | `api_url` | string | "http://localhost:8000" | Backend API URL |
 | `auth_enabled` | bool | false | Enable authentication UI |
 | `auth_provider` | string | none | Auth provider: none, ory, auth0, keycloak, cognito |
+| `ory_hosted_ui` | bool | true | Use Ory's hosted UI; false for local Kratos login and registration screens |
 | `use_mocks` | bool | true | Include MSW mocks for standalone development |
 <!-- template-only:end -->
 
@@ -315,10 +316,19 @@ VITE_USE_MOCKS=true
 VITE_API_URL=/api
 
 # Auth variables (when auth_enabled=true)
-VITE_ORY_URL=https://your-ory-instance.com
+VITE_ORY_SDK_URL=https://your-kratos-instance.example
+VITE_ORY_HOSTED_UI=true
 VITE_AUTH0_DOMAIN=your-tenant.auth0.com
 VITE_AUTH0_CLIENT_ID=your-client-id
 ```
+
+For local Ory screens set `VITE_ORY_HOSTED_UI=false`. Configure Kratos login
+and registration UI URLs as `<app-origin>/login` and
+`<app-origin>/registration`, allow the app origin with credentialed CORS, and
+use a same-site session cookie. The local forms support password flows with
+server-provided labels, validation messages, and dotted identity-trait fields;
+other methods are shown as unsupported. Registration without a session offers
+a sign-in link.
 
 <!-- template-only:start -->
 ## Updating from Template

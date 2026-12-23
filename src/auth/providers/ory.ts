@@ -1,106 +1,155 @@
+import type { FrontendApi, Session } from '@ory/client-fetch'
 import { clearSelectedOrganization } from '@/lib/organization'
+import { getOryConfig, isLocalOryMode } from '../oryConfig'
 import type { AuthProviderImplementation, AuthState } from '../types'
 import { createExternalAuthStore } from './createExternalStore'
 
-// Ory SDK types (optional dependency)
-interface OrySession {
-  identity: {
-    id: string
-    traits: {
-      email: string
-      name?: { first?: string; last?: string }
-    }
-  }
-}
-
-interface OryFrontendApi {
-  toSession(): Promise<OrySession>
-  createBrowserLogoutFlow(): Promise<{ logout_url: string }>
-}
-
 // External store for auth state (using shared utility)
 const store = createExternalAuthStore()
+let sessionGeneration = 0
 
-function getOryConfig(): { sdkUrl: string } {
-  const sdkUrl = import.meta.env.VITE_ORY_SDK_URL as string
-  if (!sdkUrl) {
-    throw new Error('VITE_ORY_SDK_URL environment variable is required for Ory authentication')
-  }
-  return { sdkUrl }
-}
-
-async function createOryClient(): Promise<OryFrontendApi | null> {
+async function createOryClient(): Promise<FrontendApi | null> {
+  const config = getOryConfig()
   try {
-    // Dynamically import Ory SDK (only if installed)
     const { FrontendApi, Configuration } = await import('@ory/client-fetch')
-    const config = getOryConfig()
     const oryConfig = new Configuration({
       basePath: config.sdkUrl,
       credentials: 'include',
+      headers: { Accept: 'application/json' },
     })
     return new FrontendApi(oryConfig)
   } catch {
-    console.error(
-      'Ory SDK (@ory/client-fetch) not installed. Please run: npm install @ory/client-fetch'
-    )
+    console.error('Ory client initialization failed')
     return null
   }
 }
 
-async function checkSession(): Promise<void> {
-  store.setLoading(true)
-  store.setState({ error: null })
+export async function createOryFrontendApi(): Promise<FrontendApi> {
+  const client = await createOryClient()
+  if (!client) throw new Error('Ory authentication is unavailable.')
+  return client
+}
 
+function responseStatus(error: unknown): number | undefined {
+  if (typeof error !== 'object' || error === null) return undefined
+  if ('status' in error && typeof error.status === 'number') return error.status
+  if ('response' in error && typeof error.response === 'object' && error.response !== null) {
+    const response = error.response
+    if ('status' in response && typeof response.status === 'number') return response.status
+  }
+  return undefined
+}
+
+function sessionError(error: unknown): string {
+  if (error instanceof Error && error.message.includes('VITE_ORY_SDK_URL')) return error.message
+  if (responseStatus(error) === 403) {
+    return 'Ory requires another verification step before this session can be used.'
+  }
+  return 'We could not verify your Ory session. Try again.'
+}
+
+function userFromSession(session: Session): AuthState['user'] {
+  const identity = session.identity
+  const traits = identity?.traits
+  if (!identity || typeof identity.id !== 'string' || identity.id.length === 0) return null
+  if (
+    !traits ||
+    typeof traits.email !== 'string' ||
+    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(traits.email)
+  ) {
+    return null
+  }
+
+  const nameTraits = traits.name
+  const firstName =
+    typeof nameTraits === 'object' && nameTraits !== null && 'first' in nameTraits
+      ? String(nameTraits.first ?? '')
+      : ''
+  const lastName =
+    typeof nameTraits === 'object' && nameTraits !== null && 'last' in nameTraits
+      ? String(nameTraits.last ?? '')
+      : ''
+  const name =
+    [firstName, lastName].filter(Boolean).join(' ') || traits.email.split('@')[0] || 'User'
+
+  return { id: identity.id, email: traits.email, name }
+}
+
+export type OrySessionCheckOutcome =
+  | { status: 'authenticated'; user: NonNullable<AuthState['user']> }
+  | { status: 'signed-out' }
+  | { status: 'failed'; message: string }
+  | { status: 'superseded' }
+
+async function checkSession(): Promise<OrySessionCheckOutcome> {
+  const generation = ++sessionGeneration
+  store.setState({ isLoading: true, error: null })
+
+  let outcome: OrySessionCheckOutcome
   try {
     const client = await createOryClient()
+    if (generation !== sessionGeneration) return { status: 'superseded' }
     if (!client) {
-      store.setError('Ory SDK not available')
-      return
+      outcome = { status: 'failed', message: 'Ory authentication is unavailable.' }
+    } else {
+      const session = await client.toSession()
+      if (generation !== sessionGeneration) return { status: 'superseded' }
+      const user = userFromSession(session)
+      outcome = user
+        ? { status: 'authenticated', user }
+        : { status: 'failed', message: 'Ory returned an incomplete session. Sign in again.' }
     }
-
-    const session = await client.toSession()
-    const traits = session.identity.traits
-    const firstName = traits.name?.first || ''
-    const lastName = traits.name?.last || ''
-    const name =
-      [firstName, lastName].filter(Boolean).join(' ') || traits.email.split('@')[0] || 'User'
-
-    store.setUser({
-      id: session.identity.id,
-      email: traits.email,
-      name,
-    })
-  } catch (err) {
-    // No session or error - user is not authenticated
-    store.setUser(null)
-    if (err instanceof Error && !err.message.includes('401')) {
-      store.setError(err.message)
-    }
+  } catch (error) {
+    if (generation !== sessionGeneration) return { status: 'superseded' }
+    outcome =
+      responseStatus(error) === 401
+        ? { status: 'signed-out' }
+        : { status: 'failed', message: sessionError(error) }
   }
+
+  if (generation !== sessionGeneration) return { status: 'superseded' }
+  if (outcome.status === 'authenticated') {
+    store.setState({ user: outcome.user, isLoading: false, error: null })
+  } else if (outcome.status === 'signed-out') {
+    store.setState({ user: null, isLoading: false, error: null })
+  } else {
+    store.setState({ user: null, isLoading: false, error: outcome.message })
+  }
+  return outcome
 }
 
 async function login(): Promise<void> {
+  if (isLocalOryMode()) {
+    window.location.href = '/login'
+    return
+  }
+
   const config = getOryConfig()
-  // Redirect to Ory login UI
   const returnTo = encodeURIComponent(window.location.href)
   window.location.href = `${config.sdkUrl}/self-service/login/browser?return_to=${returnTo}`
 }
 
 async function logout(): Promise<void> {
+  const generation = ++sessionGeneration
+  store.setState({ user: null, isLoading: true, error: null })
   clearSelectedOrganization()
 
   try {
     const client = await createOryClient()
+    if (generation !== sessionGeneration) return
     if (!client) {
-      store.setUser(null)
+      store.setState({ user: null, isLoading: false, error: 'Sign out could not be completed.' })
       return
     }
 
     const { logout_url } = await client.createBrowserLogoutFlow()
+    if (generation !== sessionGeneration) return
+    store.setState({ user: null, isLoading: false, error: null })
     window.location.href = logout_url
-  } catch (err) {
-    console.error('Logout error:', err)
-    store.setUser(null)
+  } catch {
+    if (generation !== sessionGeneration) return
+    console.error('Ory logout failed')
+    store.setState({ user: null, isLoading: false, error: 'Sign out could not be completed.' })
   }
 }
 
@@ -138,8 +187,13 @@ export function createOryProvider(): AuthProviderImplementation {
   }
 }
 
+export function recheckOrySession(): Promise<OrySessionCheckOutcome> {
+  return checkSession()
+}
+
 // Reset for testing
 export function resetOryAuth(): void {
+  sessionGeneration += 1
   store.reset()
   initialized = false
 }
