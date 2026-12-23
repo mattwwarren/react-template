@@ -236,5 +236,43 @@ else
     [[ "$GREP_STATUS" -eq 1 ]] || fail "could not scan generated project for conflict markers"
 fi
 
+# Projects generated before the generator moved out of the template run
+# `python3 _tasks.py` again while Copier re-renders their old revision under the
+# current `_exclude` list, so an update from that output has to keep working.
+LEGACY_REVISION=c7cb617
+git -C "$SOURCE_ROOT" cat-file -e "${LEGACY_REVISION}^{commit}" 2>/dev/null \
+    || fail "legacy template revision $LEGACY_REVISION is not in the source Git history"
+LEGACY_SOURCE="$TEMP_ROOT/legacy-source"
+LEGACY_OUTPUT="$TEMP_ROOT/legacy-output"
+LEGACY_REPOSITORY="$TEMP_ROOT/legacy-template"
+LEGACY_PROJECT="$TEMP_ROOT/legacy-project"
+mkdir -p "$LEGACY_SOURCE" "$LEGACY_REPOSITORY"
+git -C "$SOURCE_ROOT" archive "$LEGACY_REVISION" | tar -x -C "$LEGACY_SOURCE" \
+    || fail "could not export legacy revision $LEGACY_REVISION"
+bash "$LEGACY_SOURCE/scripts/templatize.sh" "$LEGACY_OUTPUT" >/dev/null \
+    || fail "could not templatize legacy revision $LEGACY_REVISION"
+git -C "$LEGACY_REPOSITORY" init -q || fail "could not initialize legacy template repository"
+rsync -a --exclude='/.git/' "$LEGACY_OUTPUT/" "$LEGACY_REPOSITORY/" || fail "could not seed legacy template"
+git -C "$LEGACY_REPOSITORY" add -A || fail "could not stage legacy template"
+git -C "$LEGACY_REPOSITORY" commit -q -m "Legacy template output" || fail "could not commit legacy template"
+git -C "$LEGACY_REPOSITORY" tag -a v0.0.1 -m "Legacy template output" || fail "could not tag legacy template"
+rsync -a --delete --exclude='/.git/' "$TEMPLATE_SOURCE/" "$LEGACY_REPOSITORY/" \
+    || fail "could not mirror current templatized output over the legacy template"
+git -C "$LEGACY_REPOSITORY" add -A || fail "could not stage current template over legacy"
+git -C "$LEGACY_REPOSITORY" commit -q -m "Current template output" || fail "could not commit current template over legacy"
+copier copy "$LEGACY_REPOSITORY" "$LEGACY_PROJECT" \
+    --quiet --defaults --trust --vcs-ref v0.0.1 --data project_name="Test Project" \
+    || fail "could not generate the legacy project"
+(cd "$LEGACY_PROJECT" && copier update --quiet --defaults --trust --vcs-ref HEAD) \
+    || fail "copier update from the legacy template output failed"
+LEGACY_UNMERGED=$(git -C "$LEGACY_PROJECT" ls-files -u) || fail "could not inspect legacy project index"
+[[ -z "$LEGACY_UNMERGED" ]] || fail "legacy update left unmerged index entries: $LEGACY_UNMERGED"
+for maintainer_file in _tasks.py _post_copy.py .copier-config.json; do
+    for project_directory in "$FRESH_PROJECT" "$LEGACY_PROJECT"; do
+        [[ ! -e "$project_directory/$maintainer_file" ]] \
+            || fail "$project_directory contains generator file: $maintainer_file"
+    done
+done
+
 printf 'Copier update passed: %s -> HEAD (%s -> %s)\n' \
     "$PREVIOUS_TAG" "$PREVIOUS_REVISION" "$HEAD_REVISION"

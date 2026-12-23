@@ -13,7 +13,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-tasks = importlib.import_module("_tasks")
+tasks = importlib.import_module("_post_copy")
 init_git = tasks.init_git
 
 
@@ -78,7 +78,11 @@ class PostGenerationTaskTests(unittest.TestCase):
         os.chdir(project)
         output = io.StringIO()
         errors = io.StringIO()
-        with contextlib.redirect_stdout(output), contextlib.redirect_stderr(errors):
+        with (
+            patch.object(tasks.sys, "argv", ["_post_copy.py", "Test Project"]),
+            contextlib.redirect_stdout(output),
+            contextlib.redirect_stderr(errors),
+        ):
             status = tasks.main()
         return status, output.getvalue(), errors.getvalue()
 
@@ -121,6 +125,17 @@ class PostGenerationTaskTests(unittest.TestCase):
             "generated.txt",
             self.run_git("ls-tree", "--name-only", "HEAD", cwd=standalone),
         )
+
+    def test_missing_project_name_exits_with_usage_error(self) -> None:
+        for argv in (["_post_copy.py"], ["_post_copy.py", "  "]):
+            errors = io.StringIO()
+            with (
+                self.subTest(argv=argv),
+                patch.object(tasks.sys, "argv", argv),
+                contextlib.redirect_stderr(errors),
+            ):
+                self.assertEqual(tasks.main(), 2)
+                self.assertIn("<project_name>", errors.getvalue())
 
     def test_failed_install_is_fatal_in_strict_validation_mode(self) -> None:
         project = self.create_project(

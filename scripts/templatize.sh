@@ -12,7 +12,7 @@
 # Strategy:
 # - Use .jinja suffix for files that need Jinja2 templating (config files, markdown)
 # - Use __PLACEHOLDER__ syntax for TSX files (Jinja2 conflicts with JSX syntax)
-# - _tasks.py replaces placeholders after copy
+# - _post_copy.py replaces placeholders after copy
 
 set -euo pipefail
 
@@ -64,12 +64,23 @@ EXCLUDE_PATTERNS=(
     ".env.*.local"
     ".DS_Store"
     ".devspace"
+    ".agents"
+    ".aws"
+    ".codex"
+    ".cw"
+    ".*_cache"
+    "__pycache__"
+    ".claude/cw-context.json*"
+    ".claude/review-verdict.*"
+    ".claude/prep-pr-state.json*"
+    ".claude/commands/ship-it.md"
     "*.log"
     # Template infrastructure files (not for generated projects)
     ".github/workflows/publish-template.yml"
     ".github/workflows/validate-template.yml"
     "scripts/templatize.sh"
     "scripts/templatize-deployment.sh"
+    "scripts/templatize-markdown.sh"
     "tests/test_tasks.py"
     "scripts/test/copier-update.sh"
     "scripts/test/ci-local.test.mjs"
@@ -91,6 +102,13 @@ done
 rsync -a "${RSYNC_EXCLUDES[@]}" "${PROJECT_ROOT}/" "${OUTPUT_DIR}/"
 
 echo "  Copied $(find "${OUTPUT_DIR}" -type f | wc -l) files"
+
+# Drop Copier staging ignores only; preserve project and worker-scratch exclusions.
+[[ -f "${OUTPUT_DIR}/.gitignore" ]] && sed -i -E '/^(# Copier|\.templatized\/)$/d' "${OUTPUT_DIR}/.gitignore"
+if [[ -f "${OUTPUT_DIR}/biome.json" ]]; then
+    sed -i -E '/^[[:space:]]*"!\*\*\/\.templatized",[[:space:]]*$/d' "${OUTPUT_DIR}/biome.json"
+    python3 -c 'import json, sys; json.load(open(sys.argv[1], encoding="utf-8"))' "${OUTPUT_DIR}/biome.json"
+fi
 
 # Keep local part-selection coverage out of generated projects, including its CI step.
 CI_WORKFLOW="${OUTPUT_DIR}/.github/workflows/ci.yml"
@@ -127,6 +145,8 @@ assert_templated() {
 
 # shellcheck source=scripts/templatize-deployment.sh
 source "${SCRIPT_DIR}/templatize-deployment.sh"
+# shellcheck source=scripts/templatize-markdown.sh
+source "${SCRIPT_DIR}/templatize-markdown.sh"
 
 # Step 2: Replace references in config files that become .jinja templates
 echo -e "${GREEN}[2/7] Templating config files (.jinja)...${NC}"
@@ -139,7 +159,6 @@ JINJA_TEMPLATE_FILES=(
     "scripts/k3d-down.sh"
     "docker/Dockerfile"
     "index.html"
-    ".copier-config.json"
     "playwright.config.ts"
     "playwright.integration.config.ts"
 )
@@ -191,7 +210,7 @@ assert_templated "${OUTPUT_DIR}/{{ _copier_conf.answers_file }}.jinja" "{{ _copi
 # Step 3: Wire non-identity copier answers into env files and vite config
 echo -e "${GREEN}[3/7] Wiring copier answers into env and vite config (.jinja)...${NC}"
 
-# .env.example MUST stay in lockstep with .env.development: _tasks.py copies it
+# .env.example MUST stay in lockstep with .env.development: _post_copy.py copies it
 # to .env.development.local, which Vite loads with higher precedence, so an
 # unwired .env.example would silently override the wired .env.development.
 ENV_TEMPLATE_FILES=(
@@ -244,40 +263,10 @@ for file in "${UI_FILES[@]}"; do
     fi
 done
 
-# Step 5: Update markdown documentation and other files
+# Step 5: Remove maintainer-only Markdown blocks, then template project names
 echo -e "${GREEN}[5/7] Templating markdown and config files (.jinja)...${NC}"
 
-MD_COUNT=0
-for mdfile in "${OUTPUT_DIR}"/*.md; do
-    if [[ -f "$mdfile" ]]; then
-        template_deployment_defaults "$(basename "$mdfile")" "$mdfile"
-        # Check for any Jinja2 or project references
-        if grep -qE "react-template|React Template|\{\{|\{%" "$mdfile" 2>/dev/null; then
-            # Keep the public template locator on Copier command lines literal.
-            sed -i 's|gh:mattwwarren/react-template|__UPSTREAM_COPIER_LOCATOR__|g' "$mdfile"
-            sed -i "s/react-template/${SED_SLUG}/g" "$mdfile"
-            sed -i "s/React Template/${SED_NAME}/g" "$mdfile"
-            sed -i 's|__UPSTREAM_COPIER_LOCATOR__|gh:mattwwarren/react-template|g' "$mdfile"
-            mv "$mdfile" "${mdfile}.jinja"
-            ((MD_COUNT++)) || true
-            echo "  Templated: $(basename "$mdfile") -> $(basename "$mdfile").jinja"
-        fi
-    fi
-done
-echo "  Updated ${MD_COUNT} markdown files at root"
-
-# .claude/ directory - agent definitions, skills, shared configs
-if [[ -d "${OUTPUT_DIR}/.claude" ]]; then
-    CLAUDE_COUNT=0
-    while IFS= read -r -d '' file; do
-        if grep -qE "react-template|React Template" "$file" 2>/dev/null; then
-            sed -i "s/react-template/${SED_SLUG}/g" "$file"
-            sed -i "s/React Template/${SED_NAME}/g" "$file"
-            ((CLAUDE_COUNT++)) || true
-        fi
-    done < <(find "${OUTPUT_DIR}/.claude" -type f \( -name "*.md" -o -name "*.yaml" -o -name "*.yml" \) -print0 2>/dev/null)
-    echo "  Updated ${CLAUDE_COUNT} files in .claude/"
-fi
+template_documentation "${OUTPUT_DIR}" "${SED_SLUG}" "${SED_NAME}"
 
 # Kubernetes manifest rendering is part of the deployment templating helper.
 template_deployment_manifests "${OUTPUT_DIR}" "${SED_SLUG}" "${SED_SLUG_UNDERSCORE}"
@@ -309,19 +298,17 @@ echo "  Created ${JINJA_COUNT} .jinja template files"
 PLACEHOLDER_COUNT=$(grep -r "${PLACEHOLDER_NAME}" "${OUTPUT_DIR}/src" 2>/dev/null | wc -l || echo 0)
 echo "  Added ${PLACEHOLDER_COUNT} placeholder references in TSX files"
 
-# Verify copier.yaml preserved
+# Verify copier source files are preserved for Copier to read and execute
 if [[ -f "${OUTPUT_DIR}/copier.yaml" ]]; then
     echo "  Preserved: copier.yaml"
 else
     echo -e "${RED}  ERROR: copier.yaml not found${NC}"
+    exit 1
 fi
 
-# Verify _tasks.py preserved
-if [[ -f "${OUTPUT_DIR}/_tasks.py" ]]; then
-    echo "  Preserved: _tasks.py"
-else
-    echo -e "${RED}  ERROR: _tasks.py not found${NC}"
-fi
+# Verify _post_copy.py preserved
+[[ -f "${OUTPUT_DIR}/_post_copy.py" ]] || { echo -e "${RED}  ERROR: _post_copy.py not found${NC}"; exit 1; }
+echo "  Preserved: _post_copy.py"
 
 # Verify Copier's remembered answers are serialized into generated projects.
 assert_templated "${OUTPUT_DIR}/{{ _copier_conf.answers_file }}.jinja" "{{ _copier_answers | to_nice_yaml -}}"

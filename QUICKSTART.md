@@ -1,6 +1,6 @@
 # Quick Start Guide
 
-Welcome! This is a production-ready React template with TypeScript, TanStack Query, and MSW mocks.
+Welcome! This is a production-ready React project with TypeScript, TanStack Query, and MSW mocks.
 
 ## Prerequisites
 
@@ -43,7 +43,7 @@ VITE_USE_MOCKS=false npm run dev
 # Requires backend at {{ api_url }}
 ```
 
-Generated projects may enable MSW by default; this command disables it and
+MSW may be enabled by default; this command disables it and
 Vite forwards browser `/api/users` as backend `/users`.
 
 Verify the server is running by visiting http://localhost:{{ port }} in your browser.
@@ -111,13 +111,35 @@ All routes except `/login` require authentication. The `ProtectedRoute` componen
 {% else %}
 ## Authentication
 
-**Status**: Disabled
+**Default provider**: Mock
 
-To enable authentication, regenerate the project with `auth_enabled=true`:
+Provider SDKs are not installed by default. To use a real authentication provider, first install its SDK:
 
 ```bash
-copier update --data auth_enabled=true --data auth_provider=ory
+# Ory
+npm install @ory/client-fetch
+# Auth0
+npm install @auth0/auth0-react
+# Keycloak
+npm install keycloak-js
+# Cognito
+npm install aws-amplify @aws-amplify/auth
 ```
+
+Then set `VITE_AUTH_PROVIDER` (`ory`, `auth0`, `keycloak` or `cognito`) and that provider's credentials in `.env.development.local`, and restart the dev server:
+
+```bash
+VITE_AUTH_PROVIDER=ory
+VITE_ORY_SDK_URL=https://your-project.projects.oryapis.com
+```
+
+The other providers use these credential variables:
+
+- Auth0: `VITE_AUTH0_DOMAIN`, `VITE_AUTH0_CLIENT_ID` and, optionally, `VITE_AUTH0_AUDIENCE`
+- Keycloak: `VITE_KEYCLOAK_URL`, `VITE_KEYCLOAK_REALM` and `VITE_KEYCLOAK_CLIENT_ID`
+- Cognito: `VITE_COGNITO_REGION`, `VITE_COGNITO_USER_POOL_ID` and `VITE_COGNITO_CLIENT_ID`
+
+`VITE_*` values are inlined at build time, so a production build needs them when it is built. It does not read `.env.development.local`.
 
 {% endif %}
 
@@ -236,8 +258,8 @@ OPENAPI_FILE=../specs/openapi.json npm run check:types
 ```
 
 A full backend export may add schemas and API paths. If an integrated project adopts that output, use
-the same `OPENAPI_FILE` for its generation and verification in development and CI. The template
-continues to ship and check the bundled subset. Updating the bundled specification is a separate
+the same `OPENAPI_FILE` for its generation and verification in development and CI. Otherwise the
+bundled subset stays in use. Updating the bundled specification is a separate
 maintenance operation: compare a newer backend export's wire shapes, review changes to the intended
 subset, update the fixture deliberately, regenerate with the default command, and commit the fixture
 and snapshot together. Generation and CI do not fetch or refresh the fixture.
