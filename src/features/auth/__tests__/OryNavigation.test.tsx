@@ -1,12 +1,15 @@
+import { waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { HttpResponse, http } from 'msw'
 import { StrictMode } from 'react'
-import { Route, Routes, useLocation } from 'react-router-dom'
+import { Link, Route, Routes, useLocation } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
   browserFlow,
   cleanupOry,
   LOGIN_BROWSER,
   LOGIN_FLOWS,
+  LOGIN_UPDATE,
   type Mode,
   REGISTRATION_BROWSER,
   REGISTRATION_FLOWS,
@@ -115,6 +118,49 @@ describe('OryFlowPage flow loading', () => {
     )
 
     expect(await view.findByLabelText(/e-mail/i)).toBeInTheDocument()
+    expect(created).toBe(1)
+  })
+
+  it('keeps the CSRF token when the screen is left and reopened while loading', async () => {
+    let release: () => void = () => {}
+    const held = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    let created = 0
+    const tokens: unknown[] = []
+    server.use(
+      http.get(LOGIN_BROWSER, async () => {
+        created += 1
+        await held
+        return HttpResponse.json(browserFlow('login', 'held-csrf'))
+      }),
+      http.post(LOGIN_UPDATE, async ({ request }) => {
+        tokens.push(((await request.json()) as { csrf_token?: unknown }).csrf_token)
+        return new HttpResponse(null, { status: 500 })
+      })
+    )
+    const view = renderWithProviders(
+      <>
+        <Link to="/users">Leave</Link>
+        <Link to="/login">Come back</Link>
+        <Routes>
+          <Route path="/login" element={<OryFlowPage mode="login" />} />
+          <Route path="/users" element={<h1>Users</h1>} />
+        </Routes>
+      </>,
+      { routerProps: { initialEntries: ['/login'] } }
+    )
+    const user = userEvent.setup()
+    await waitFor(() => expect(created).toBe(1))
+
+    await user.click(view.getByRole('link', { name: 'Leave' }))
+    await user.click(view.getByRole('link', { name: 'Come back' }))
+    release()
+    await user.type(await view.findByLabelText(/e-mail/i), 'person@example.test')
+    await user.type(view.getByLabelText(/password/i), 'synthetic-password')
+    await user.click(view.getByRole('button', { name: /^sign in$/i }))
+
+    await waitFor(() => expect(tokens).toEqual(['held-csrf']))
     expect(created).toBe(1)
   })
 

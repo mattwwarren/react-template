@@ -110,7 +110,6 @@ export function useOryFlow(
   enabled: boolean
 ) {
   const queryClient = useQueryClient()
-  const csrfToken = useRef('')
   const revision = useRef(0)
   const [restartNonce, setRestartNonce] = useState(0)
   const [submissionMessage, setSubmissionMessage] = useState<string | null>(null)
@@ -124,8 +123,12 @@ export function useOryFlow(
     queryFn: async () => {
       const response = await fetchFlow(mode, flowToResume)
       const rawFlow = parseOryFlow(mode, await response.raw.json())
-      csrfToken.current = extractOryCsrfToken(rawFlow)
-      return projectOryFlow(mode, rawFlow, getOryConfig().sdkUrl)
+      // The token travels with the flow it belongs to, so a screen that joins this fetch gets
+      // both. It stays in the in-memory cache entry, which gcTime 0 drops with the screen.
+      return {
+        csrfToken: extractOryCsrfToken(rawFlow),
+        view: projectOryFlow(mode, rawFlow, getOryConfig().sdkUrl),
+      }
     },
     enabled: enabled && !unknownOutcome,
     retry: false,
@@ -138,18 +141,18 @@ export function useOryFlow(
   const mutation = useMutation<OrySubmissionResult, Error>({
     mutationFn: async () => {
       const activeForm = form.current
-      const flow = query.data
-      if (!activeForm || !flow) return { status: 'failed' }
+      if (!activeForm || !query.data) return { status: 'failed' }
+      const { view: flow, csrfToken } = query.data
       if (flow.expiresAt <= Date.now()) return { status: 'expired' }
 
       try {
         const fields = formFields(activeForm)
         if (mode === 'login') {
-          const body = buildOryUpdateBody('login', fields, csrfToken.current, 'password')
+          const body = buildOryUpdateBody('login', fields, csrfToken, 'password')
           const client = await createOryFrontendApi()
           await client.updateLoginFlow({ flow: flow.id, updateLoginFlowBody: body })
         } else {
-          const body = buildOryUpdateBody('registration', fields, csrfToken.current, 'password')
+          const body = buildOryUpdateBody('registration', fields, csrfToken, 'password')
           const client = await createOryFrontendApi()
           await client.updateRegistrationFlow({ flow: flow.id, updateRegistrationFlowBody: body })
         }
@@ -161,11 +164,13 @@ export function useOryFlow(
           const updatedFlow = await validationFlow(error, mode)
           if (!updatedFlow) return { status: 'failed' }
           try {
-            csrfToken.current = extractOryCsrfToken(updatedFlow)
             revision.current += 1
             queryClient.setQueryData(queryKey, {
-              ...projectOryFlow(mode, updatedFlow, getOryConfig().sdkUrl),
-              revision: revision.current,
+              csrfToken: extractOryCsrfToken(updatedFlow),
+              view: {
+                ...projectOryFlow(mode, updatedFlow, getOryConfig().sdkUrl),
+                revision: revision.current,
+              },
             })
             return { status: 'invalid' }
           } catch {
@@ -204,7 +209,6 @@ export function useOryFlow(
   }, [mutation])
 
   const restart = useCallback(() => {
-    csrfToken.current = ''
     setSubmissionMessage(null)
     setUnknownOutcome(false)
     setExpiredOnSubmit(false)
@@ -218,7 +222,7 @@ export function useOryFlow(
   const failedToLoad = query.error !== null && !(query.error instanceof OrySessionExistsError)
 
   return {
-    flow: query.data,
+    flow: query.data?.view,
     isLoading: query.isPending,
     sessionExists: query.error instanceof OrySessionExistsError,
     isSubmitting: mutation.isPending,
