@@ -135,10 +135,10 @@ async function expectNoHorizontalOverflow(page: Page): Promise<void> {
 }
 
 /** Moves focus with the Tab key only, as a keyboard user would. */
-async function tabTo(page: Page, target: Locator): Promise<void> {
+async function tabTo(page: Page, target: Locator, key = 'Tab'): Promise<void> {
   for (let presses = 0; presses < 12; presses += 1) {
     if (await target.evaluate((element) => element === document.activeElement)) return
-    await page.keyboard.press('Tab')
+    await page.keyboard.press(key)
   }
   await expect(target).toBeFocused()
 }
@@ -332,6 +332,8 @@ for (const { size, width, height } of VIEWPORTS) {
     await expect(page.getByRole('alert')).toBeFocused()
     await inspect(page, testInfo, `login-submit-error-${size}`)
 
+    // The alert follows the fields, and Firefox does not wrap Tab from the end of the page.
+    await tabTo(page, page.getByLabel(/e[-\s]?mail/i), 'Shift+Tab')
     await submitByKeyboard(page, SYNTHETIC.unverifiedEmail, SYNTHETIC.loginPassword, signIn)
     await expect(page.getByRole('alert')).toContainText(/could not verify your ory session/i)
     const retry = page.getByRole('button', { name: /retry verification/i })
