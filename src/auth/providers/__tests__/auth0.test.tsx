@@ -1,4 +1,3 @@
-import { createRequire } from 'node:module'
 import { act, renderHook, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -30,19 +29,10 @@ const sdk = vi.hoisted(() => ({
   login: vi.fn<() => Promise<void>>(),
   logout: vi.fn<(options?: { logoutParams?: { returnTo?: string } }) => void>(),
   providerProps: [] as Array<Omit<ProviderProps, 'children'>>,
+  unavailable: false,
 }))
 
 let restoreLocation: (() => void) | null = null
-const nodeRequire = createRequire(`${process.cwd()}/package.json`)
-
-function sdkIsInstalled(): boolean {
-  try {
-    nodeRequire.resolve('@auth0/auth0-react')
-    return true
-  } catch {
-    return false
-  }
-}
 
 function stubLocation(href: string) {
   const original = window.location
@@ -70,15 +60,29 @@ function snapshot(
   return { ...values, loginWithRedirect: sdk.login, logout: sdk.logout }
 }
 
+// Vitest keeps an evaluated mock across resetModules, so a later throwing factory never runs.
+// The exports throw on access instead, inside the provider's SDK-loading try block.
 function registerSdkMock(): void {
+  const assertAvailable = (): void => {
+    if (sdk.unavailable) throw new Error("Cannot find module '@auth0/auth0-react'")
+  }
+  const Auth0Provider = ({ children, domain, clientId, authorizationParams }: ProviderProps) => {
+    sdk.providerProps.push({ domain, clientId, authorizationParams })
+    return children
+  }
+  const useAuth0 = () => {
+    if (!sdk.snapshot.current) throw new Error('Auth0 test snapshot was not initialized')
+    return sdk.snapshot.current
+  }
+
   vi.doMock('@auth0/auth0-react', () => ({
-    Auth0Provider: ({ children, domain, clientId, authorizationParams }: ProviderProps) => {
-      sdk.providerProps.push({ domain, clientId, authorizationParams })
-      return children
+    get Auth0Provider() {
+      assertAvailable()
+      return Auth0Provider
     },
-    useAuth0: () => {
-      if (!sdk.snapshot.current) throw new Error('Auth0 test snapshot was not initialized')
-      return sdk.snapshot.current
+    get useAuth0() {
+      assertAvailable()
+      return useAuth0
     },
   }))
 }
@@ -88,6 +92,7 @@ beforeEach(() => {
   vi.resetAllMocks()
   sdk.snapshot.current = snapshot({ isAuthenticated: false, isLoading: true })
   sdk.providerProps.length = 0
+  sdk.unavailable = false
   sdk.login.mockResolvedValue()
   vi.stubEnv('VITE_AUTH0_DOMAIN', 'tenant.example.test')
   vi.stubEnv('VITE_AUTH0_CLIENT_ID', 'react-client')
@@ -180,22 +185,9 @@ describe('Auth0 provider', () => {
     providerModule.resetAuth0()
   })
 
-  it('handles the optional SDK whether installed or unavailable', async () => {
-    if (sdkIsInstalled()) {
-      registerSdkMock()
-      const providerModule = await import('../auth0')
-      const provider = providerModule.createAuth0Provider()
-      const { result, unmount } = renderHook(provider.useAuthState, {
-        wrapper: provider.wrapper,
-      })
-      await waitFor(() => expect(sdk.providerProps.length).toBeGreaterThan(0))
-      expectSnapshot(result.current, null, true, null)
-      unmount()
-      providerModule.resetAuth0()
-      return
-    }
-
-    vi.doUnmock('@auth0/auth0-react')
+  it('reports the SDK as unavailable and falls back to hosted URLs when the import fails', async () => {
+    registerSdkMock()
+    sdk.unavailable = true
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
 
     const providerModule = await import('../auth0')
@@ -205,7 +197,9 @@ describe('Auth0 provider', () => {
     })
 
     await waitFor(() => expectSnapshot(result.current, null, false, 'Auth0 SDK not available'))
-    expect(consoleError).toHaveBeenCalled()
+    expect(consoleError).toHaveBeenCalledWith(
+      'Auth0 SDK (@auth0/auth0-react) not installed. Please run: npm install @auth0/auth0-react'
+    )
 
     const currentLocation = stubLocation('https://app.example.test/dashboard')
     await act(async () => provider.login())
@@ -217,6 +211,7 @@ describe('Auth0 provider', () => {
       `https://tenant.example.test/v2/logout?client_id=react-client&returnTo=${encodeURIComponent(window.location.origin)}`
     )
 
+    expect(sdk.providerProps).toEqual([])
     unmount()
     providerModule.resetAuth0()
   })
