@@ -100,11 +100,10 @@ export function OryFlowPage({ mode }: OryFlowPageProps): React.ReactElement {
     if (result.status !== 'submitted') return
 
     const session = await verifySession()
-    if (attemptId.current !== currentAttempt || session.status === 'authenticated') return
+    if (attemptId.current !== currentAttempt) return
+    // Authenticated redirects on render; a superseded check belongs to whoever replaced it.
+    if (session.status === 'authenticated' || session.status === 'superseded') return
     if (mode === 'registration' && session.status === 'signed-out') {
-      setComplete(true)
-      setCompleteMessage('Account created. Sign in to continue.')
-    } else if (mode === 'registration' && session.status === 'failed') {
       setComplete(true)
       setCompleteMessage('Account created. Sign in to continue.')
     } else if (session.status === 'failed') {
@@ -118,7 +117,8 @@ export function OryFlowPage({ mode }: OryFlowPageProps): React.ReactElement {
   async function retryVerification(): Promise<void> {
     const currentAttempt = ++attemptId.current
     const session = await verifySession()
-    if (attemptId.current !== currentAttempt || session.status === 'authenticated') return
+    if (attemptId.current !== currentAttempt) return
+    if (session.status === 'authenticated' || session.status === 'superseded') return
     if (session.status === 'failed') {
       setCompleteMessage(session.message)
     } else {
@@ -223,7 +223,7 @@ export function OryFlowPage({ mode }: OryFlowPageProps): React.ReactElement {
               </p>
             </>
           ) : null}
-          {completeMessage && !complete ? (
+          {completeMessage && !complete && !verificationFailed ? (
             <p className="text-sm text-destructive" role="alert">
               {completeMessage}
             </p>

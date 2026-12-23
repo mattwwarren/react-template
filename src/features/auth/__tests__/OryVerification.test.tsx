@@ -1,6 +1,7 @@
-import { waitFor } from '@testing-library/react'
+import { act, waitFor } from '@testing-library/react'
 import { delay, HttpResponse, http } from 'msw'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { recheckOrySession } from '@/auth/providers/ory'
 import {
   cleanupOry,
   fillCredentials,
@@ -93,5 +94,53 @@ describe('OryFlowPage session verification', () => {
     await waitFor(() => expect(checks).toBe(1))
     expect(await view.findByRole('heading', { name: 'Users' })).toBeInTheDocument()
     expect(checks).toBe(1)
+  })
+
+  it.each(['login', 'registration'] as const)(
+    'offers to retry verification once when the %s session check fails',
+    async (mode) => {
+      const { view } = await submitThenVerify(mode, [() => new HttpResponse(null, { status: 500 })])
+
+      expect(await view.findByRole('button', { name: /retry verification/i })).toBeInTheDocument()
+      expect(view.getAllByRole('alert')).toHaveLength(1)
+      expect(view.queryByText(/account created/i)).not.toBeInTheDocument()
+    }
+  )
+
+  it('reports account creation when registration leaves the visitor signed out', async () => {
+    const { view } = await submitThenVerify('registration', [signedOut])
+
+    expect(await view.findByText('Account created. Sign in to continue.')).toBeInTheDocument()
+    expect(view.getByRole('link', { name: /^sign in$/i })).toBeInTheDocument()
+  })
+
+  it('returns to the protected destination when registration creates a session', async () => {
+    const { view } = await submitThenVerify('registration', [sessionResponse])
+
+    expect(await view.findByRole('heading', { name: 'Users' })).toBeInTheDocument()
+  })
+
+  it('says nothing when a newer session check supersedes its own', async () => {
+    let release: () => void = () => {}
+    const held = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    let checks = 0
+    const hold = async () => {
+      checks += 1
+      await held
+      return signedOut()
+    }
+    const { view } = await submitThenVerify('login', [hold])
+    await waitFor(() => expect(checks).toBe(1))
+
+    const newer = recheckOrySession()
+    release()
+    await act(async () => {
+      await newer
+    })
+
+    await waitFor(() => expect(view.queryByText('Checking your session…')).not.toBeInTheDocument())
+    expect(view.queryByRole('alert')).not.toBeInTheDocument()
   })
 })
