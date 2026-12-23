@@ -120,6 +120,37 @@ describe('Ory flow projection and form mapping', () => {
     ])
   })
 
+  function messagesFor(email: string, password: string, texts: string[]): string[] {
+    const flow = parseOryFlow('registration', observedFlows.registration)
+    for (const node of flow.ui.nodes) {
+      const attributes = node.attributes as { name?: string; value?: string }
+      if (attributes.name === 'traits.email') attributes.value = email
+      if (attributes.name === 'password') attributes.value = password
+    }
+    flow.ui.messages = texts.map((text, id) => ({ id, type: 'error', text }))
+    return projectOryFlow('registration', flow, SDK_BASE).messages
+  }
+
+  it.each(['a', 'on'])('leaves a message unchanged for the short trait value "%s"', (value) => {
+    const text = 'a password on an account is not valid'
+
+    expect(messagesFor(value, '', [text])).toEqual([text])
+  })
+
+  it('redacts a trait value only as a whole token', () => {
+    expect(messagesFor('mail', '', ['"mail" is taken', 'mail, or email, is taken'])).toEqual([
+      '"[redacted]" is taken',
+      '[redacted], or email, is taken',
+    ])
+    expect(messagesFor('pat+x@example.test', '', ['pat+x@example.test is taken'])).toEqual([
+      '[redacted] is taken',
+    ])
+  })
+
+  it('redacts a password wherever it appears, however short', () => {
+    expect(messagesFor('', 'q7', ['rejected xq7x'])).toEqual(['rejected x[redacted]x'])
+  })
+
   it.each([
     ['not an object', null],
     ['no ui', {}],

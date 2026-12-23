@@ -97,10 +97,26 @@ function uiText(value: unknown): string | undefined {
   return typeof value.text === 'string' ? value.text : undefined
 }
 
-function redactMessage(text: string, sensitiveValues: string[]): string {
-  return sensitiveValues.reduce((message, value) => {
-    return value.length > 0 ? message.split(value).join('[redacted]') : message
-  }, text)
+interface SensitiveValues {
+  /** Removed wherever they appear. */
+  secrets: string[]
+  /** Traits and identifiers, removed only as whole tokens so short ones cannot corrupt words. */
+  identifiers: string[]
+}
+
+const MIN_IDENTIFIER_LENGTH = 4
+
+function redactMessage(text: string, { secrets, identifiers }: SensitiveValues): string {
+  const withoutSecrets = secrets.reduce(
+    (message, value) => message.split(value).join('[redacted]'),
+    text
+  )
+  return identifiers.reduce((message, value) => {
+    if (value.length < MIN_IDENTIFIER_LENGTH) return message
+    const literal = value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    const token = new RegExp(`(?<![\\p{L}\\p{N}_])${literal}(?![\\p{L}\\p{N}_])`, 'gu')
+    return message.replace(token, '[redacted]')
+  }, withoutSecrets)
 }
 
 function initialValue(
@@ -113,10 +129,10 @@ function initialValue(
   return typeof value === 'string' && value ? { defaultValue: value } : {}
 }
 
-function redactedTexts(messages: UiText[] | undefined, sensitiveValues: string[]): string[] {
+function redactedTexts(messages: UiText[] | undefined, sensitive: SensitiveValues): string[] {
   return (Array.isArray(messages) ? messages : [])
     .filter((message) => typeof message.text === 'string')
-    .map((message) => redactMessage(message.text, sensitiveValues))
+    .map((message) => redactMessage(message.text, sensitive))
 }
 
 function isSafeFlowAction(
@@ -161,18 +177,15 @@ export function projectOryFlow(mode: OryFlowMode, flow: BrowserFlow, sdkBase: st
     throw new Error('The Ory flow action is not trusted for this browser flow.')
   }
 
-  const sensitiveValues = flow.ui.nodes.flatMap((node) => {
-    if (node.type !== 'input' || !isInputAttributes(node.attributes)) return []
+  const sensitive: SensitiveValues = { secrets: [], identifiers: [] }
+  for (const node of flow.ui.nodes) {
+    if (node.type !== 'input' || !isInputAttributes(node.attributes)) continue
     const name = node.attributes.name
     const value = inputValue(node)
-    return value &&
-      (name === 'csrf_token' ||
-        name === 'password' ||
-        name === 'identifier' ||
-        name.startsWith('traits.'))
-      ? [value]
-      : []
-  })
+    if (!value) continue
+    if (name === 'csrf_token' || name === 'password') sensitive.secrets.push(value)
+    else if (name === 'identifier' || name.startsWith('traits.')) sensitive.identifiers.push(value)
+  }
 
   let submitLabel = mode === 'login' ? 'Sign in' : 'Create account'
   let hasUnsupportedMethods = false
@@ -186,7 +199,7 @@ export function projectOryFlow(mode: OryFlowMode, flow: BrowserFlow, sdkBase: st
   }
 
   for (const node of flow.ui.nodes) {
-    const messages = redactedTexts(node.messages, sensitiveValues)
+    const messages = redactedTexts(node.messages, sensitive)
 
     if (
       node.type === 'text' &&
@@ -197,7 +210,7 @@ export function projectOryFlow(mode: OryFlowMode, flow: BrowserFlow, sdkBase: st
         type: 'text',
         key: nodeKey(`${node.group}:text`),
         group: node.group,
-        text: redactMessage(uiText(node.attributes.text) ?? '', sensitiveValues),
+        text: redactMessage(uiText(node.attributes.text) ?? '', sensitive),
         messages,
       })
       continue
@@ -247,7 +260,7 @@ export function projectOryFlow(mode: OryFlowMode, flow: BrowserFlow, sdkBase: st
     mode,
     expiresAt: new Date(flow.expires_at).getTime(),
     nodes,
-    messages: redactedTexts(flow.ui.messages, sensitiveValues),
+    messages: redactedTexts(flow.ui.messages, sensitive),
     submitLabel,
     hasUnsupportedMethods,
     canSubmitPassword: hasPasswordSubmit && hasCredentialInputs(mode, nodes),
