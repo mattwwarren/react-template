@@ -302,6 +302,33 @@ for (const { size, width, height } of VIEWPORTS) {
     await expect(page).toHaveURL('/')
   })
 
+  for (const { mode, restart } of [
+    { mode: 'login', restart: /start a new sign in/i },
+    { mode: 'registration', restart: /start a new registration/i },
+  ]) {
+    test(`${mode} for an existing session that cannot be confirmed at ${size} width`, async ({
+      page,
+    }, testInfo) => {
+      await page.setViewportSize({ width, height })
+
+      await page.goto(`/${mode}?flow=ory-existing-session-checking-flow`)
+      await expect(page.getByRole('status')).toContainText(/checking your session/i, {
+        timeout: 20_000,
+      })
+      await inspect(page, testInfo, `${mode}-existing-session-checking-${size}`)
+
+      await page.goto(`/${mode}?flow=ory-existing-session-flow`)
+      await expect(page.getByRole('alert')).toContainText(/session could not be confirmed/i)
+      await inspect(page, testInfo, `${mode}-session-lost-${size}`)
+
+      await tabTo(page, page.getByRole('button', { name: restart }))
+      await page.keyboard.press('Enter')
+      await expect(page.getByLabel(/e[-\s]?mail/i)).toBeVisible()
+      await expect(page.getByRole('heading', { level: 1 })).toBeFocused()
+      await inspect(page, testInfo, `${mode}-session-restarted-${size}`)
+    })
+  }
+
   test(`long server content at ${size} width`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width, height })
 

@@ -39,6 +39,10 @@ const UNVERIFIED_EMAIL = 'unverified.person@example.test'
 // A registration flow with text long enough to test wrapping.
 const LONG_FLOW_ID = 'ory-long-flow'
 const UNBROKEN_TEXT = `unbroken-${'validation'.repeat(12)}`
+// Kratos refuses these flows for an existing session that whoami then does not find.
+const SESSION_EXISTS_FLOW_ID = 'ory-existing-session-flow'
+// The same, and the session check that follows never answers, so it can be inspected.
+const SESSION_CHECKING_FLOW_ID = 'ory-existing-session-checking-flow'
 const LONG_LABELS: Record<string, string> = {
   'traits.email': 'Work electronic mail address issued by your organisation or its identity team',
   password: 'Passphrase that you have not used for any other service, account or device',
@@ -47,6 +51,7 @@ const LONG_LABELS: Record<string, string> = {
 
 let currentUser: MockSession | null = null
 let failNextSessionCheck = false
+let holdNextSessionCheck = false
 
 function refreshedCsrf(mode: OryMode): string {
   return mode === 'login' ? LOGIN_CSRF_REFRESHED : REGISTRATION_CSRF_REFRESHED
@@ -82,6 +87,12 @@ function longFlow() {
     if (name === 'traits.email') node.messages = [message]
   }
   return flow
+}
+
+function refusedForSession(id: string | null): Response | null {
+  if (id !== SESSION_EXISTS_FLOW_ID && id !== SESSION_CHECKING_FLOW_ID) return null
+  holdNextSessionCheck = id === SESSION_CHECKING_FLOW_ID
+  return HttpResponse.json(fixture.sessionAlreadyAvailable, { status: 400 })
 }
 
 function parseObject(value: unknown): JsonRecord | null {
@@ -121,7 +132,8 @@ function createFlow(mode: OryMode, csrf: string): Response {
 }
 
 export const oryHandlers = [
-  http.get(apiUrl('/__ory/sessions/whoami'), () => {
+  http.get(apiUrl('/__ory/sessions/whoami'), async () => {
+    if (holdNextSessionCheck) await delay('infinite')
     if (failNextSessionCheck) {
       failNextSessionCheck = false
       return new HttpResponse(null, { status: 500 })
@@ -139,6 +151,8 @@ export const oryHandlers = [
     const id = new URL(request.url).searchParams.get('id')
     // Never answers, so the loading state can be inspected.
     if (id === 'ory-slow-flow') await delay('infinite')
+    const refusal = refusedForSession(id)
+    if (refusal) return refusal
     if (id === 'ory-expired-flow') {
       return HttpResponse.json(
         { error: { id: 'self_service_flow_expired', message: 'The flow has expired.' } },
@@ -151,6 +165,8 @@ export const oryHandlers = [
     const id = new URL(request.url).searchParams.get('id')
     // Never answers, so the loading state can be inspected.
     if (id === 'ory-slow-flow') await delay('infinite')
+    const refusal = refusedForSession(id)
+    if (refusal) return refusal
     if (id === 'ory-expired-flow') {
       return HttpResponse.json(
         { error: { id: 'self_service_flow_expired', message: 'The flow has expired.' } },
@@ -209,4 +225,5 @@ export const oryHandlers = [
 export function resetOryMocks(): void {
   currentUser = null
   failNextSessionCheck = false
+  holdNextSessionCheck = false
 }
