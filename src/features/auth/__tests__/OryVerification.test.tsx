@@ -1,0 +1,97 @@
+import { waitFor } from '@testing-library/react'
+import { delay, HttpResponse, http } from 'msw'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import {
+  cleanupOry,
+  fillCredentials,
+  LOGIN_UPDATE,
+  type Mode,
+  REGISTRATION_UPDATE,
+  renderOry,
+  sessionResponse,
+  signedOut,
+  stubOryEnv,
+  useSignedOutKratos,
+  WHOAMI,
+} from '@/test/ory'
+import { server } from '@/test/setup'
+
+beforeEach(() => {
+  stubOryEnv()
+  useSignedOutKratos()
+})
+
+afterEach(cleanupOry)
+
+const FROM_USERS = { from: { pathname: '/users' } }
+const UPDATE = { login: LOGIN_UPDATE, registration: REGISTRATION_UPDATE }
+const SUBMIT = { login: /^sign in$/i, registration: /create account/i }
+
+/** A submit that succeeds, followed by whoami answering from `whoami` in order. */
+async function submitThenVerify(mode: Mode, whoami: Array<() => Response | Promise<Response>>) {
+  const writes = { count: 0 }
+  let submitted = false
+  server.use(
+    http.get(WHOAMI, () => {
+      if (!submitted) return signedOut()
+      const next = whoami.length > 1 ? whoami.shift() : whoami[0]
+      return next?.() ?? signedOut()
+    }),
+    http.post(UPDATE[mode], () => {
+      writes.count += 1
+      submitted = true
+      return HttpResponse.json({ identity: { id: 'ory-user' } })
+    })
+  )
+  const view = renderOry({ pathname: `/${mode}`, state: FROM_USERS })
+  await fillCredentials(view)
+  await view.user.click(view.getByRole('button', { name: SUBMIT[mode] }))
+  return { view, writes }
+}
+
+describe('OryFlowPage session verification', () => {
+  it('announces progress and sends the write once while the session is verified', async () => {
+    let release: () => void = () => {}
+    const held = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const { view, writes } = await submitThenVerify('login', [
+      async () => {
+        await held
+        return sessionResponse()
+      },
+    ])
+
+    expect(await view.findByText('Checking your session…')).toBeInTheDocument()
+    const button = view.getByRole('button', { name: /working/i })
+    expect(button).toHaveAttribute('aria-disabled', 'true')
+    await view.user.click(button)
+    await view.user.type(view.getByLabelText(/password/i), '{Enter}')
+    expect(writes.count).toBe(1)
+
+    release()
+    expect(await view.findByRole('heading', { name: 'Users' })).toBeInTheDocument()
+  })
+
+  it('keeps "Retry verification" single-flight and announces it', async () => {
+    let checks = 0
+    const failing = () => new HttpResponse(null, { status: 500 })
+    const { view } = await submitThenVerify('login', [
+      failing,
+      async () => {
+        checks += 1
+        await delay(50)
+        return sessionResponse()
+      },
+    ])
+    const retry = await view.findByRole('button', { name: /retry verification/i })
+
+    await view.user.click(retry)
+    await view.user.click(retry)
+
+    expect(view.getByText('Checking your session…')).toBeInTheDocument()
+    await waitFor(() => expect(checks).toBe(1))
+    expect(await view.findByRole('heading', { name: 'Users' })).toBeInTheDocument()
+    expect(checks).toBe(1)
+  })
+})

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom'
+import { Link, Navigate, useLocation } from 'react-router-dom'
 import type { OryFlowMode } from '@/auth/oryForm'
 import { recheckOrySession } from '@/auth/providers/ory'
 import { useAuth } from '@/auth/useAuth'
@@ -44,7 +44,6 @@ function safeReturnTo(state: unknown): string {
 
 export function OryFlowPage({ mode }: OryFlowPageProps): React.ReactElement {
   const location = useLocation()
-  const navigate = useNavigate()
   const formRef = useRef<HTMLFormElement | null>(null) as OryFlowFormHandle
   const flowId = new URLSearchParams(location.search).get('flow')
   const { isAuthenticated, isLoading: isCheckingSession } = useAuth()
@@ -56,6 +55,9 @@ export function OryFlowPage({ mode }: OryFlowPageProps): React.ReactElement {
   const [complete, setComplete] = useState(false)
   const [completeMessage, setCompleteMessage] = useState<string | null>(null)
   const [verificationFailed, setVerificationFailed] = useState(false)
+  const inFlight = useRef(false)
+  const [busy, setBusy] = useState(false)
+  const [verifying, setVerifying] = useState(false)
 
   useEffect(() => {
     attemptId.current += 1
@@ -68,26 +70,38 @@ export function OryFlowPage({ mode }: OryFlowPageProps): React.ReactElement {
     if (flow.sessionExists) void recheckOrySession()
   }, [flow.sessionExists])
 
+  /** One write or session check at a time: the ref blocks re-entry, the state shows it. */
+  async function exclusively(task: () => Promise<void>): Promise<void> {
+    if (inFlight.current) return
+    inFlight.current = true
+    setBusy(true)
+    await task()
+    inFlight.current = false
+    setBusy(false)
+  }
+
+  async function verifySession(): Promise<Awaited<ReturnType<typeof recheckOrySession>>> {
+    setVerifying(true)
+    const session = await recheckOrySession()
+    setVerifying(false)
+    return session
+  }
+
   async function finishSubmission(): Promise<void> {
     const currentAttempt = ++attemptId.current
+    setCompleteMessage(null)
     const result = await flow.submit()
     if (attemptId.current !== currentAttempt) return
-    if (result.status !== 'submitted') {
-      if (result.status === 'unknown') {
-        const session = await recheckOrySession()
-        if (attemptId.current !== currentAttempt) return
-        if (session.status === 'authenticated') {
-          navigate(safeReturnTo(location.state), { replace: true })
-        }
-      }
+    if (result.status === 'unknown') {
+      // An authenticated answer redirects on render.
+      await verifySession()
       return
     }
+    if (result.status !== 'submitted') return
 
-    const session = await recheckOrySession()
-    if (attemptId.current !== currentAttempt) return
-    if (session.status === 'authenticated') {
-      navigate(safeReturnTo(location.state), { replace: true })
-    } else if (mode === 'registration' && session.status === 'signed-out') {
+    const session = await verifySession()
+    if (attemptId.current !== currentAttempt || session.status === 'authenticated') return
+    if (mode === 'registration' && session.status === 'signed-out') {
       setComplete(true)
       setCompleteMessage('Account created. Sign in to continue.')
     } else if (mode === 'registration' && session.status === 'failed') {
@@ -103,12 +117,9 @@ export function OryFlowPage({ mode }: OryFlowPageProps): React.ReactElement {
 
   async function retryVerification(): Promise<void> {
     const currentAttempt = ++attemptId.current
-    setCompleteMessage(null)
-    const session = await recheckOrySession()
-    if (attemptId.current !== currentAttempt) return
-    if (session.status === 'authenticated') {
-      navigate(safeReturnTo(location.state), { replace: true })
-    } else if (session.status === 'failed') {
+    const session = await verifySession()
+    if (attemptId.current !== currentAttempt || session.status === 'authenticated') return
+    if (session.status === 'failed') {
       setCompleteMessage(session.message)
     } else {
       setVerificationFailed(false)
@@ -183,7 +194,11 @@ export function OryFlowPage({ mode }: OryFlowPageProps): React.ReactElement {
               <p className="text-sm text-destructive" role="alert">
                 {completeMessage}
               </p>
-              <Button className="min-h-11 w-full" onClick={() => void retryVerification()}>
+              <Button
+                className="min-h-11 w-full aria-disabled:opacity-50"
+                aria-disabled={busy}
+                onClick={() => void exclusively(retryVerification)}
+              >
                 Retry verification
               </Button>
             </div>
@@ -192,9 +207,9 @@ export function OryFlowPage({ mode }: OryFlowPageProps): React.ReactElement {
               <OryForm
                 flow={flow.flow}
                 formRef={formRef}
-                isSubmitting={flow.isSubmitting}
+                isSubmitting={busy}
                 error={flow.error}
-                onSubmit={() => void finishSubmission()}
+                onSubmit={() => void exclusively(finishSubmission)}
               />
               <p className="text-center text-sm text-muted-foreground">
                 {otherText}{' '}
@@ -213,8 +228,14 @@ export function OryFlowPage({ mode }: OryFlowPageProps): React.ReactElement {
               {completeMessage}
             </p>
           ) : null}
-          {flow.flow && !complete ? null : null}
         </CardContent>
+        {/* Mounted while empty so screen readers announce the text when it arrives. */}
+        <p
+          className={verifying ? 'px-6 pb-6 text-center text-sm text-muted-foreground' : 'sr-only'}
+          role="status"
+        >
+          {verifying ? 'Checking your session…' : null}
+        </p>
       </Card>
     </main>
   )

@@ -33,7 +33,7 @@ export function OryForm({
       className="space-y-5"
       onSubmit={(event) => {
         event.preventDefault()
-        onSubmit()
+        if (!isSubmitting && !unsupported) onSubmit()
       }}
     >
       {flow.messages.length > 0 ? (
@@ -109,7 +109,12 @@ export function OryForm({
           {error}
         </p>
       ) : null}
-      <Button type="submit" className="min-h-11 w-full" disabled={isSubmitting || unsupported}>
+      {/* aria-disabled, not disabled: a disabled button drops keyboard focus to the body. */}
+      <Button
+        type="submit"
+        className="min-h-11 w-full aria-disabled:opacity-50"
+        aria-disabled={isSubmitting || unsupported}
+      >
         {isSubmitting ? 'Working…' : flow.submitLabel}
       </Button>
     </form>
