@@ -131,6 +131,8 @@ export function useOryFlow(
       }
     },
     enabled: enabled && !unknownOutcome,
+    // Offline must fail into the error states, not pause and send the password on reconnect.
+    networkMode: 'always',
     retry: false,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
@@ -189,6 +191,7 @@ export function useOryFlow(
         return { status: 'failed' }
       }
     },
+    networkMode: 'always',
     retry: false,
   })
 

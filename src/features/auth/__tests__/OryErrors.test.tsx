@@ -1,3 +1,4 @@
+import { onlineManager } from '@tanstack/react-query'
 import { HttpResponse, http } from 'msw'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
@@ -56,6 +57,30 @@ describe('OryFlowPage submission errors', () => {
     await view.user.click(view.getByRole('button', { name: /start a new sign in/i }))
     expect(await view.findByLabelText(/e-mail/i)).toHaveValue('')
     expect(view.queryByRole('alert')).not.toBeInTheDocument()
+  })
+})
+
+describe('OryFlowPage while offline', () => {
+  afterEach(() => onlineManager.setOnline(true))
+
+  it('reports a failed submit instead of holding the password until reconnect', async () => {
+    server.use(http.post(LOGIN_UPDATE, () => HttpResponse.error()))
+    const view = renderOry('/login')
+    await fillCredentials(view)
+    onlineManager.setOnline(false)
+
+    await view.user.click(view.getByRole('button', { name: /^sign in$/i }))
+
+    expect(await view.findByRole('alert')).toHaveTextContent('We could not submit this form.')
+  })
+
+  it('reports a failed load instead of loading forever', async () => {
+    server.use(http.get(LOGIN_BROWSER, () => HttpResponse.error()))
+    onlineManager.setOnline(false)
+
+    const view = renderOry('/login')
+
+    expect(await view.findByRole('alert')).toHaveTextContent(/could not be loaded/i)
   })
 })
 
