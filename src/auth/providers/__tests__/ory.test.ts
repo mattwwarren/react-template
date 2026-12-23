@@ -194,6 +194,48 @@ describe('Ory provider', () => {
     providerModule.resetOryAuth()
   })
 
+  it('ends signed out without an error when a later session check returns 401', async () => {
+    sdk.toSession
+      .mockResolvedValueOnce(session('ory-user', 'person@example.test'))
+      .mockRejectedValueOnce(new Error('401 session expired'))
+
+    const providerModule = await import('../ory')
+    const provider = providerModule.createOryProvider()
+    const first = renderHook(provider.useAuthState)
+    await waitFor(() => expect(first.result.current.isAuthenticated).toBe(true))
+    first.unmount()
+
+    providerModule.resetOryAuth()
+    providerModule.createOryProvider()
+    const second = renderHook(provider.useAuthState)
+    await waitFor(() => expectSnapshot(second.result.current, null, false, null))
+    expect(sdk.toSession).toHaveBeenCalledTimes(2)
+
+    second.unmount()
+    providerModule.resetOryAuth()
+  })
+
+  it('clears organization selection and redirects when an authenticated user logs out', async () => {
+    sdk.toSession.mockResolvedValueOnce(session('ory-user', 'person@example.test'))
+    sdk.createBrowserLogoutFlow.mockResolvedValueOnce({
+      logout_url: 'https://ory.example.test/logout/finish',
+    })
+
+    const providerModule = await import('../ory')
+    const provider = providerModule.createOryProvider()
+    const { result, unmount } = renderHook(provider.useAuthState)
+    await waitFor(() => expect(result.current.isAuthenticated).toBe(true))
+
+    localStorage.setItem('selectedOrganizationId', 'org-1')
+    const currentLocation = stubLocation('https://app.example.test/home')
+    await act(async () => provider.logout())
+    expect(localStorage.getItem('selectedOrganizationId')).toBeNull()
+    expect(currentLocation.href).toBe('https://ory.example.test/logout/finish')
+
+    unmount()
+    providerModule.resetOryAuth()
+  })
+
   it('reports the optional SDK as unavailable when SDK loading fails', async () => {
     sdk.clientUnavailable = true
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
