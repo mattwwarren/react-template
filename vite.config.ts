@@ -99,12 +99,20 @@ export default defineConfig(({ command, mode, isPreview }) => {
     },
     build: {
       sourcemap: false,
-      rollupOptions: {
+      rolldownOptions: {
         external: optionalAuthSdks,
         output: {
-          manualChunks: {
-            vendor: ['react', 'react-dom', 'react-router-dom'],
-            query: ['@tanstack/react-query'],
+          codeSplitting: {
+            groups: [
+              {
+                name: 'vendor',
+                test: /(?:^|[\\/])node_modules[\\/](?:react|react-dom|react-router-dom|react-router)(?:[\\/]|$)/,
+              },
+              {
+                name: 'query',
+                test: /(?:^|[\\/])node_modules[\\/]@tanstack[\\/](?:react-query|query-core)(?:[\\/]|$)/,
+              },
+            ],
           },
         },
       },

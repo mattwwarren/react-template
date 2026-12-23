@@ -5,7 +5,7 @@ rules, the data and auth flow, the mock/test strategy, and the invariants
 that keep projects consistent. It covers the reference frontend for the
 FastAPI backend.
 
-Stack (as shipped in `package.json`): Vite 7, React 19, react-router-dom 7
+Stack (as shipped in `package.json`): Vite 8, React 19, react-router-dom 7
 (declarative `<BrowserRouter>`/`<Routes>`), TanStack Query 5, Tailwind CSS 4
 + shadcn/ui, react-hook-form + zod, socket.io-client, MSW 2, Biome
 (lint + format — there is no ESLint), Vitest + Playwright.

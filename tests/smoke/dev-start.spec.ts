@@ -2,7 +2,7 @@ import { copyFile, mkdir, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { expect, test } from '@playwright/test'
-import { loadConfigFromFile } from 'vite'
+import { build, loadConfigFromFile } from 'vite'
 
 const reactRuntimeDiagnostics = [
   /\binvalid hook call\b/i,
@@ -33,9 +33,13 @@ test('plain dev startup renders login without React runtime errors', async ({ pa
 
 test('Vite skips optional auth SDKs in development and externalizes them in builds', async () => {
   const configPath = fileURLToPath(new URL('../../vite.config.ts', import.meta.url))
-  const loaded = await loadConfigFromFile({ command: 'serve', mode: 'development' }, configPath)
+  const [developmentConfig, productionConfig] = await Promise.all([
+    loadConfigFromFile({ command: 'serve', mode: 'development' }, configPath),
+    loadConfigFromFile({ command: 'build', mode: 'production' }, configPath),
+  ])
 
-  expect(loaded).not.toBeNull()
+  expect(developmentConfig).not.toBeNull()
+  expect(productionConfig).not.toBeNull()
   const optionalAuthSdks = [
     '@ory/client-fetch',
     '@auth0/auth0-react',
@@ -43,9 +47,124 @@ test('Vite skips optional auth SDKs in development and externalizes them in buil
     'aws-amplify',
     'aws-amplify/auth',
   ]
-  expect(loaded?.config.build?.rollupOptions?.external).toEqual(optionalAuthSdks)
-  expect(loaded?.config.optimizeDeps?.exclude).toEqual(optionalAuthSdks)
+  expect(productionConfig?.config.build?.rolldownOptions?.external).toEqual(optionalAuthSdks)
+  expect(developmentConfig?.config.optimizeDeps?.exclude).toEqual(optionalAuthSdks)
+
+  const testInfo = test.info()
+  const probeDir = testInfo.outputPath('vite-auth-sdk-probe')
+  const probePath = join(probeDir, 'auth-sdk-probe.js')
+  const appEntry = fileURLToPath(new URL('../../index.html', import.meta.url))
+  const probeSource = `export const sdkLoads = Promise.all([
+  import('@ory/client-fetch'),
+  import('@auth0/auth0-react'),
+  import('keycloak-js'),
+  import('aws-amplify'),
+  import('aws-amplify/auth'),
+])\n`
+
+  await mkdir(probeDir, { recursive: true })
+  await writeFile(probePath, probeSource)
+
+  const result: unknown = await build({
+    configFile: configPath,
+    mode: 'production',
+    build: {
+      write: false,
+      rolldownOptions: {
+        input: {
+          app: appEntry,
+          authSdkProbe: probePath,
+        },
+      },
+    },
+  })
+  const outputGroups: unknown[] = Array.isArray(result) ? result : [result]
+  const chunks = outputGroups.flatMap((group) => {
+    if (
+      typeof group !== 'object' ||
+      group === null ||
+      !('output' in group) ||
+      !Array.isArray(group.output)
+    ) {
+      throw new Error('Vite returned a watcher or invalid build output')
+    }
+
+    const output: unknown[] = group.output
+    return output.filter(isJavaScriptChunk)
+  })
+  expect(chunks.length).toBeGreaterThan(0)
+
+  const dynamicImports = chunks.flatMap((chunk) => chunk.dynamicImports)
+  expect(dynamicImports).toEqual(expect.arrayContaining(optionalAuthSdks))
+
+  const bundledSdkModules = chunks.flatMap((chunk) =>
+    Object.keys(chunk.modules).filter((moduleId) =>
+      optionalAuthSdks.some((specifier) => isPackageModule(moduleId, specifier))
+    )
+  )
+  expect(bundledSdkModules).toEqual([])
+
+  const vendorChunk = chunks.find((chunk) => !chunk.isEntry && chunk.name === 'vendor')
+  const queryChunk = chunks.find((chunk) => !chunk.isEntry && chunk.name === 'query')
+  expect(vendorChunk).toBeDefined()
+  expect(queryChunk).toBeDefined()
+
+  const vendorModules = Object.keys(vendorChunk?.modules ?? {})
+  const queryModules = Object.keys(queryChunk?.modules ?? {})
+  expect(vendorModules.some((moduleId) => isPackageModule(moduleId, 'react'))).toBe(true)
+  expect(vendorModules.some((moduleId) => isPackageModule(moduleId, 'react-dom'))).toBe(true)
+  expect(vendorModules.some((moduleId) => isPackageModule(moduleId, 'react-router'))).toBe(true)
+  expect(queryModules.some((moduleId) => isPackageModule(moduleId, '@tanstack/react-query'))).toBe(
+    true
+  )
+  expect(queryModules.some((moduleId) => isPackageModule(moduleId, '@tanstack/query-core'))).toBe(
+    true
+  )
 })
+
+type JavaScriptChunk = {
+  type: 'chunk'
+  fileName: string
+  name: string
+  isEntry: boolean
+  dynamicImports: string[]
+  modules: Record<string, unknown>
+}
+
+function isJavaScriptChunk(value: unknown): value is JavaScriptChunk {
+  if (typeof value !== 'object' || value === null) return false
+  if (!('type' in value) || value.type !== 'chunk') return false
+  if (!('fileName' in value) || typeof value.fileName !== 'string') return false
+  if (!value.fileName.endsWith('.js')) return false
+  if (!('name' in value) || typeof value.name !== 'string') return false
+  if (!('isEntry' in value) || typeof value.isEntry !== 'boolean') return false
+  if (!('dynamicImports' in value) || !isStringArray(value.dynamicImports)) return false
+  if (
+    !('modules' in value) ||
+    typeof value.modules !== 'object' ||
+    value.modules === null ||
+    Array.isArray(value.modules)
+  ) {
+    return false
+  }
+
+  return true
+}
+
+function isStringArray(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((item: unknown) => typeof item === 'string')
+}
+
+function isPackageModule(moduleId: string, specifier: string): boolean {
+  const normalized = moduleId.replaceAll('\\', '/')
+  const packagePath = `node_modules/${specifier}`
+  return (
+    normalized === packagePath ||
+    normalized.startsWith(`${packagePath}/`) ||
+    normalized.endsWith(`/${packagePath}`) ||
+    normalized.includes(`/${packagePath}/`)
+  )
+}
 
 test('Vite proxies the configured API URL only for the development server', async () => {
   const testInfo = test.info()
