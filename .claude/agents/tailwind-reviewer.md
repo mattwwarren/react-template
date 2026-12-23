@@ -27,7 +27,7 @@ Specialized agent for reviewing Tailwind CSS patterns, responsive design, dark m
   flex items-center justify-between    /* Layout */
   w-full max-w-md                      /* Sizing */
   p-4 mx-auto                          /* Spacing */
-  bg-white dark:bg-gray-900            /* Colors */
+  bg-background text-foreground        /* Colors */
   rounded-lg shadow-md                  /* Effects */
   hover:shadow-lg transition-shadow    /* States */
 ">
@@ -59,7 +59,7 @@ function Button({ variant = 'default', className, ...props }) {
 ❌ Wrong - inline conditionals:
 ```tsx
 <button
-  className={`px-4 py-2 ${isActive ? 'bg-blue-500' : 'bg-gray-500'}`}
+  className={`px-4 py-2 ${isActive ? 'bg-primary' : 'bg-secondary'}`}
 >
 ```
 
@@ -128,7 +128,7 @@ function Button({ variant = 'default', className, ...props }) {
 
 ### Extending Components
 
-✅ Correct - extend via variants:
+✅ Correct - use an existing button variant:
 ```tsx
 // components/ui/button.tsx
 const buttonVariants = cva(
@@ -138,8 +138,8 @@ const buttonVariants = cva(
       variant: {
         default: '...',
         destructive: '...',
-        // Add custom variant
-        success: 'bg-green-500 text-white hover:bg-green-600',
+        // Use the existing secondary variant
+        secondary: 'bg-secondary text-secondary-foreground hover:bg-secondary/80',
       },
       size: {
         default: 'h-10 px-4',
@@ -195,7 +195,7 @@ function UserCard({ user }) {
 
 ✅ Correct - Tailwind classes:
 ```tsx
-<div className="mt-5 bg-gray-100">
+<div className="mt-5 bg-muted">
 ```
 
 ### No styled-components
@@ -213,7 +213,7 @@ const StyledButton = styled.button`
 function Button({ className, ...props }) {
   return (
     <button
-      className={cn('bg-blue-500 px-4 py-2', className)}
+      className={cn('bg-primary text-primary-foreground px-4 py-2', className)}
       {...props}
     />
   )
