@@ -97,7 +97,7 @@ afterEach(() => {
 })
 
 describe('Cognito provider', () => {
-  it('holds initial loading, maps a sparse session, delegates actions, and handles signedOut', async () => {
+  it('holds initial loading, maps a sparse session, and delegates actions', async () => {
     let releaseSession: ((value: AuthSession) => void) | undefined
     sdk.fetchAuthSession.mockReturnValueOnce(
       new Promise((resolve) => {
@@ -149,10 +149,27 @@ describe('Cognito provider', () => {
     expect(sdk.signOut).toHaveBeenCalledOnce()
     expectSnapshot(result.current, null, false, null)
 
-    await act(async () => emit('signedOut'))
-    expectSnapshot(result.current, null, false, null)
     unmount()
     expect(sdk.unsubscribe).toHaveBeenCalledOnce()
+    providerModule.resetCognitoAuth()
+  })
+
+  it('clears an authenticated user when the Hub reports signedOut', async () => {
+    sdk.fetchAuthSession.mockResolvedValueOnce({
+      tokens: { idToken: { payload: { sub: 'cognito-user', email: 'pat@example.test' } } },
+    })
+
+    const providerModule = await import('../cognito')
+    const provider = providerModule.createCognitoProvider()
+    const { result, unmount } = renderHook(provider.useAuthState)
+    await waitFor(() => expect(sdk.listen).toHaveBeenCalledOnce())
+    await waitFor(() => expect(result.current.isAuthenticated).toBe(true))
+
+    await act(async () => emit('signedOut'))
+    expectSnapshot(result.current, null, false, null)
+    expect(sdk.signOut).not.toHaveBeenCalled()
+
+    unmount()
     providerModule.resetCognitoAuth()
   })
 
