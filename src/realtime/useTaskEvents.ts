@@ -34,7 +34,10 @@ export function useTaskEvents(options: UseTaskEventsOptions = {}): UseTaskEvents
   const [lastEvent, setLastEvent] = useState<TaskEvent | null>(null)
   const [isConnected, setIsConnected] = useState(false)
   const optionsRef = useRef(options)
-  optionsRef.current = options
+
+  useEffect(() => {
+    optionsRef.current = options
+  }, [options])
 
   useEffect(() => {
     if (!socket) {

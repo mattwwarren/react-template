@@ -82,7 +82,14 @@ export default defineConfig(({ command, mode, isPreview }) => {
     : undefined
 
   return {
-    plugins: [react(), ...(isDevServer && serverId ? [e2eIdentityPlugin(serverId, isMock)] : [])],
+    plugins: [
+      react({
+        babel: {
+          plugins: [['babel-plugin-react-compiler', {}]],
+        },
+      }),
+      ...(isDevServer && serverId ? [e2eIdentityPlugin(serverId, isMock)] : []),
+    ],
     ...(process.env.E2E_VITE_CACHE_DIR ? { cacheDir: process.env.E2E_VITE_CACHE_DIR } : {}),
     resolve: {
       alias: {

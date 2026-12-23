@@ -1,12 +1,19 @@
-import { act, renderHook, waitFor } from '@testing-library/react'
+import { act, render, renderHook, waitFor } from '@testing-library/react'
+import { createElement, Suspense } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { renderHookWithProviders } from '@/test/utils'
+import { AuthProvider } from '../context'
 import { createAuthProvider } from '../providers'
-import { resetMockAuth } from '../providers/mock'
+import { createMockProvider, resetMockAuth } from '../providers/mock'
 import type { AuthProviderType } from '../types'
 import { useAuth } from '../useAuth'
 
 const SDK_PROVIDERS = ['ory', 'auth0', 'keycloak', 'cognito'] as const
+const NEVER_RESOLVES = new Promise<never>(() => {})
+
+function SuspendedChild(): React.ReactElement {
+  throw NEVER_RESOLVES
+}
 
 // Generated projects install their provider's SDK, so force the load failure here.
 function makeProviderUnavailable(providerType: (typeof SDK_PROVIDERS)[number]) {
@@ -40,6 +47,37 @@ describe('useAuth', () => {
     }).toThrow('useAuth must be used within an AuthProvider')
 
     consoleSpy.mockRestore()
+  })
+
+  it('does not start mock auth initialization while creating its provider', () => {
+    const timeout = vi.spyOn(globalThis, 'setTimeout')
+
+    try {
+      createMockProvider()
+
+      expect(timeout).not.toHaveBeenCalled()
+    } finally {
+      timeout.mockRestore()
+    }
+  })
+
+  it('does not warn about an invalid provider during an uncommitted render', () => {
+    vi.stubEnv('VITE_AUTH_PROVIDER', 'not-a-provider')
+    const warning = vi.spyOn(console, 'warn').mockImplementation(() => {})
+
+    try {
+      render(
+        createElement(
+          Suspense,
+          { fallback: null },
+          createElement(AuthProvider, null, createElement(SuspendedChild))
+        )
+      )
+
+      expect(warning).not.toHaveBeenCalled()
+    } finally {
+      warning.mockRestore()
+    }
   })
 
   it('returns auth state when inside AuthProvider', async () => {
