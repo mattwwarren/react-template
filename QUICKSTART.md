@@ -238,8 +238,8 @@ OPENAPI_FILE=../specs/openapi.json npm run check:types
 ```
 
 A full backend export may add schemas and API paths. If an integrated project adopts that output, use
-the same `OPENAPI_FILE` for its generation and verification in development and CI. The template
-continues to ship and check the bundled subset. Updating the bundled specification is a separate
+the same `OPENAPI_FILE` for its generation and verification in development and CI. Otherwise the
+bundled subset stays in use. Updating the bundled specification is a separate
 maintenance operation: compare a newer backend export's wire shapes, review changes to the intended
 subset, update the fixture deliberately, regenerate with the default command, and commit the fixture
 and snapshot together. Generation and CI do not fetch or refresh the fixture.

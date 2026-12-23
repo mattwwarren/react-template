@@ -38,8 +38,8 @@ OPENAPI_FILE=../specs/openapi.json npm run check:types
 ```
 
 A full backend export may generate additional schemas and API paths. Projects that adopt those generated
-types should select that same export consistently in development and CI. The template itself continues
-to ship and check the bundled subset. Updating that subset is a separate maintenance change: compare a
+types should select that same export consistently in development and CI. Without that choice, the
+bundled subset stays in use. Updating that subset is a separate maintenance change: compare a
 newer backend export's wire shapes, review intended schema changes, update the fixture, regenerate the
 snapshot with the default command, and commit both reviewed files together. Routine generation and CI
 never refresh the fixture from a backend.
@@ -156,7 +156,10 @@ devspace dev
 - Cluster and namespace default to the same DNS-safe label derived from the project slug.
 - The label is lowercase; dots and underscores become hyphens, unsupported characters are removed, and the result is capped at 32 characters because k3d rejects longer cluster names.
 - Set `CLUSTER_NAME` and `NAMESPACE` explicitly for a shared cluster or when another project resolves to the same label.
+- `devspace.yaml` sets the default `API_URL`; set the environment variable to point at another backend.
+<!-- template-only:start -->
 - The runnable checkout points `API_URL` at its sibling API service in the checkout namespace. Generated projects use the Copier `api_url` answer instead, defaulting to `http://localhost:8000`.
+<!-- template-only:end -->
 - Set `VITE_USE_MOCKS=true` for mock data
 
 ### Option B: Full-Stack Deployment
@@ -207,7 +210,7 @@ See [Workspace DevSpace Configuration](#workspace-devspace-configuration) below.
 |----------|---------|-------------|
 | `CLUSTER_NAME` | `react-template` | DNS-safe label derived from the project slug |
 | `NAMESPACE` | `react-template` | Same DNS-safe label as `CLUSTER_NAME` |
-| `API_URL` | Checkout: sibling API service; generated: Copier `api_url` answer | Backend API URL |
+| `API_URL` | Set in `devspace.yaml` | Backend API URL |
 | `VITE_USE_MOCKS` | `false` | Enable MSW mock handlers |
 
 ---
@@ -268,7 +271,10 @@ npm run test:e2e
 npm run test:coverage
 ```
 
-The required coverage check is the `gate` job in the `CI` workflow. It enforces a global minimum of 80% for lines, functions, branches and statements; `image-smoke` is the companion job. After `CI` is green on `main`, an operator must add `gate` and `image-smoke` to the required status checks in branch protection.
+The required coverage check is the `gate` job in the `CI` workflow. It enforces a global minimum of 80% for lines, functions, branches and statements; `image-smoke` is the companion job.
+<!-- template-only:start -->
+After `CI` is green on `main`, an operator must add `gate` and `image-smoke` to the required status checks in branch protection.
+<!-- template-only:end -->
 
 ## Documentation
 

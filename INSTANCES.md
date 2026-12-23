@@ -109,7 +109,7 @@ Frontend available at: `http://localhost:5173`
 Deploy frontend + backend together:
 
 ```bash
-# Clone both templates into workspace
+# Clone both projects into workspace
 cd workspace/
 git clone ... my-frontend
 git clone ... my-backend

@@ -192,6 +192,7 @@ jobs:
               r"copier copy|copier update|scripts/templatize\.sh|copier\.yaml|_tasks\.py|_post_copy\.py|"
               r"validate-template\.yml|publish-template\.yml|validate \(\*\)|branch protection|"
               r"template-testing|react template \(copier branch\)|template-only:(start|end)|"
+              r"the template (?:itself|continues|keeps)|both templates|generated projects use the copier|"
               r"__PROJECT_(?:NAME|SLUG(?:_UNDERSCORE)?)__|"
               r"\{\{\s*project_(?:name|slug(?:_underscore)?)\b|\{%[^%]*(?:project_name|project_slug)[^%]*%}",
               re.I,
