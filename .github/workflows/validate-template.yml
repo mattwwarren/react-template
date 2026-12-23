@@ -180,6 +180,8 @@ jobs:
                   errors.append(f"forbidden maintenance document: {rel}")
               if rel.startswith((".claude/review-verdict.", ".claude/cw-context.json", ".claude/prep-pr-state.json")):
                   errors.append(f"forbidden worker file: {rel}")
+              if p.name == "__pycache__" or p.suffix == ".pyc":
+                  errors.append(f"maintainer bytecode: {rel}")
               if p.is_symlink() and not p.exists():
                   errors.append(f"dangling symlink: {rel}")
           banned = re.compile(

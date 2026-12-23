@@ -69,6 +69,7 @@ EXCLUDE_PATTERNS=(
     ".codex"
     ".cw"
     ".*_cache"
+    "__pycache__"
     ".claude/cw-context.json*"
     ".claude/review-verdict.*"
     ".claude/prep-pr-state.json*"
