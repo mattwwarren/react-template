@@ -15,7 +15,7 @@ export interface components {
          *
          *     `type` discriminates this event in a union of Task*Event payloads
          *     (e.g. for ``openapi-typescript`` consumers) and is always
-         *     ``"task_status_changed"`.
+         *     ``"task_status_changed"``.
          */
         TaskStatusEvent: {
             /**
@@ -107,7 +107,7 @@ export interface components {
          * @description Emitted when a task fails permanently.
          *
          *     `type` discriminates this event in a union of Task*Event payloads
-         *     and is always ``"task_failed"`.
+         *     and is always ``"task_failed"``.
          */
         TaskFailedEvent: {
             /**

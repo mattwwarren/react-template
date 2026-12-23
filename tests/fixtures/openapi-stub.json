@@ -33,7 +33,7 @@
         "type": "object",
         "required": ["type", "task_id", "task_name", "status", "tenant_id"],
         "title": "TaskStatusEvent",
-        "description": "Emitted when a task's status changes.\n\n`type` discriminates this event in a union of Task*Event payloads\n(e.g. for ``openapi-typescript`` consumers) and is always\n``\"task_status_changed\"`."
+        "description": "Emitted when a task's status changes.\n\n`type` discriminates this event in a union of Task*Event payloads\n(e.g. for ``openapi-typescript`` consumers) and is always\n``\"task_status_changed\"``."
       },
       "TaskProgressEvent": {
         "properties": {
@@ -84,7 +84,7 @@
         "type": "object",
         "required": ["type", "task_id", "task_name", "tenant_id"],
         "title": "TaskFailedEvent",
-        "description": "Emitted when a task fails permanently.\n\n`type` discriminates this event in a union of Task*Event payloads\nand is always ``\"task_failed\"`."
+        "description": "Emitted when a task fails permanently.\n\n`type` discriminates this event in a union of Task*Event payloads\nand is always ``\"task_failed\"``."
       },
       "UserInfo": {
         "type": "object",
