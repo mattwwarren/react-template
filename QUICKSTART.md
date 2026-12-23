@@ -1,11 +1,11 @@
 # Quick Start Guide
 
-Welcome! This is a production-ready React template with TypeScript, TanStack Query, and MSW mocks.
+Welcome! This is a production-ready React project with TypeScript, TanStack Query, and MSW mocks.
 
 ## Prerequisites
 
-- Node.js 20+
-- npm 10+
+- Node.js 24+
+- npm version pinned in `package.json`'s `packageManager` field
 - Docker (optional, for containerized deployment)
 
 ## Quick Start (2 minutes)
@@ -16,15 +16,17 @@ Welcome! This is a production-ready React template with TypeScript, TanStack Que
 npm install
 ```
 
-### 2. Configure Environment
+### 2. Set the Backend API URL (Optional)
 
-```bash
-# Copy environment template
-cp .env.example .env.development.local
+Vite proxies same-origin `/api` requests to `VITE_API_URL`. Preserve other
+settings in the generated `.env.development.local` when changing that value.
 
-# Edit .env.development.local:
-VITE_API_BASE_URL=http://localhost:8000
+```env
+VITE_API_URL=http://localhost:8000
 ```
+
+Shell `VITE_API_URL` overrides files, and `.env.development.local` has highest
+file priority. Restart Vite after changing the upstream.
 
 ### 3. Start Development Server
 
@@ -36,10 +38,13 @@ npm run dev:mock
 
 **Connected to real API:**
 ```bash
-npm run dev
+VITE_USE_MOCKS=false npm run dev
 # Opens http://localhost:{{ port }}
 # Requires backend at {{ api_url }}
 ```
+
+MSW may be enabled by default; this command disables it and
+Vite forwards browser `/api/users` as backend `/users`.
 
 Verify the server is running by visiting http://localhost:{{ port }} in your browser.
 
@@ -51,7 +56,7 @@ All configuration is done via environment variables in `.env.*` files.
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `VITE_API_BASE_URL` | `{{ api_url }}` | Backend API URL |
+| `VITE_API_URL` | `{{ api_url }}` | Development proxy upstream and production API base at build time |
 | `VITE_USE_MOCKS` | `false` | Enable MSW mocks |
 
 ### Environment Files
@@ -106,13 +111,35 @@ All routes except `/login` require authentication. The `ProtectedRoute` componen
 {% else %}
 ## Authentication
 
-**Status**: Disabled
+**Default provider**: Mock
 
-To enable authentication, regenerate the project with `auth_enabled=true`:
+Provider SDKs are not installed by default. To use a real authentication provider, first install its SDK:
 
 ```bash
-copier update --data auth_enabled=true --data auth_provider=ory
+# Ory
+npm install @ory/client-fetch
+# Auth0
+npm install @auth0/auth0-react
+# Keycloak
+npm install keycloak-js
+# Cognito
+npm install aws-amplify @aws-amplify/auth
 ```
+
+Then set `VITE_AUTH_PROVIDER` (`ory`, `auth0`, `keycloak` or `cognito`) and that provider's credentials in `.env.development.local`, and restart the dev server:
+
+```bash
+VITE_AUTH_PROVIDER=ory
+VITE_ORY_SDK_URL=https://your-project.projects.oryapis.com
+```
+
+The other providers use these credential variables:
+
+- Auth0: `VITE_AUTH0_DOMAIN`, `VITE_AUTH0_CLIENT_ID` and, optionally, `VITE_AUTH0_AUDIENCE`
+- Keycloak: `VITE_KEYCLOAK_URL`, `VITE_KEYCLOAK_REALM` and `VITE_KEYCLOAK_CLIENT_ID`
+- Cognito: `VITE_COGNITO_REGION`, `VITE_COGNITO_USER_POOL_ID` and `VITE_COGNITO_CLIENT_ID`
+
+`VITE_*` values are inlined at build time, so a production build needs them when it is built. It does not read `.env.development.local`.
 
 {% endif %}
 
@@ -167,12 +194,38 @@ npm run test:coverage
 npm run test:e2e
 ```
 
+`scripts/ci-local.sh` is the merge gate that CI also runs. With no arguments, it keeps the full CI check order. Each invocation runs `npm ci` once, including a partial run.
+
+Parts run in the order you pass them:
+
+- `lint`: suppression, size, layering, import-cycle, design-token, ratchet and harness checks, then strict Biome.
+- `types`: API type generation tests, snapshot drift check and `tsc -b`.
+- `unit`: Vitest.
+- `build`: API type checks, cold-start smoke test, Playwright server checks and production build.
+- `e2e`: full Playwright suite. Add `shard N/M` immediately after `e2e` to select a shard.
+
+Unknown parts and invalid shard fractions (including zero or `N > M`) print usage and exit 2 before dependency installation.
+
+```bash
+# Full CI gate
+scripts/ci-local.sh
+
+# Selected checks, in this order
+scripts/ci-local.sh lint types unit build
+
+# Run both halves of the Playwright suite in separate invocations
+scripts/ci-local.sh e2e shard 1/2
+scripts/ci-local.sh e2e shard 2/2
+```
+
+The size and import-cycle gates compare against the merge base, so they need an `origin` remote with `main` pushed.
+
 ---
 
 ## Code Quality
 
 ```bash
-# ESLint
+# Lint + format check (Biome)
 npm run lint
 
 # TypeScript type check
@@ -186,14 +239,30 @@ npm run build
 
 ## Type Generation
 
-Generate TypeScript types from your backend's OpenAPI spec:
+The project ships a generated API type snapshot from the bundled, backend-derived OpenAPI subset.
+Builds and default checks need no backend or sibling checkout:
 
 ```bash
-# Ensure backend is running at {{ api_url }}
-npm run generate:types
+# Verify the snapshot against the bundled specification without changing it
+npm run check:types
 
-# Types are written to src/api/generated/types.ts
+# Regenerate the snapshot from the bundled specification
+npm run generate:types
 ```
+
+To generate from a local backend export, pass its path to both commands:
+
+```bash
+OPENAPI_FILE=../specs/openapi.json npm run generate:types
+OPENAPI_FILE=../specs/openapi.json npm run check:types
+```
+
+A full backend export may add schemas and API paths. If an integrated project adopts that output, use
+the same `OPENAPI_FILE` for its generation and verification in development and CI. Otherwise the
+bundled subset stays in use. Updating the bundled specification is a separate
+maintenance operation: compare a newer backend export's wire shapes, review changes to the intended
+subset, update the fixture deliberately, regenerate with the default command, and commit the fixture
+and snapshot together. Generation and CI do not fetch or refresh the fixture.
 
 ---
 
@@ -244,7 +313,8 @@ docker run -p 8080:80 \
 | `npm run test:e2e` | Run E2E tests |
 | `npm run lint` | ESLint check |
 | `npm run typecheck` | TypeScript check |
-| `npm run generate:types` | Generate types from OpenAPI |
+| `npm run generate:types` | Generate types from the bundled OpenAPI subset |
+| `npm run check:types` | Check the generated snapshot without changing it |
 | `npm run docker:prod` | Build production image |
 
 ---
@@ -294,8 +364,9 @@ docker run -p 8080:80 \
 **Problem**: Backend not allowing frontend origin
 
 **Solution**:
-1. Configure CORS on backend: `http://localhost:{{ port }}`
-2. Or use MSW mocks: `npm run dev:mock`
+First check DevTools for same-origin `/api/...` and Vite's prefix-stripped
+upstream request. Change CORS for direct cross-origin calls only; use
+`npm run dev:mock` without a backend.
 
 ### "MSW not intercepting requests"
 
@@ -312,11 +383,11 @@ docker run -p 8080:80 \
 
 **Solution**:
 ```bash
-# Regenerate types
-npm run generate:types
+# Verify the generated snapshot against its selected OpenAPI file
+npm run check:types
 
-# Check for breaking changes
-npm run typecheck
+# Regenerate after reviewing an intended API contract change
+npm run generate:types
 ```
 
 ---
@@ -327,7 +398,8 @@ npm run typecheck
 2. **Read Component Docs**: Check shadcn/ui documentation
 3. **Customize Theme**: Edit `tailwind.config.js` and `src/index.css`
 4. **Add Features**: Create new pages in `src/features/`
-5. **Connect Backend**: Update `VITE_API_BASE_URL` and generate types
+5. **Connect Backend**: Set `VITE_API_URL` in `.env.development.local` and restart Vite
+6. **Generate Types**: Run `npm run generate:types` separately to sync with the OpenAPI spec
 
 ---
 

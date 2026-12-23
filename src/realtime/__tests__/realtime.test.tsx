@@ -1,7 +1,8 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, render, renderHook, screen } from '@testing-library/react'
-import type { ReactElement, ReactNode } from 'react'
+import { type ReactElement, type ReactNode, Suspense, startTransition } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { components } from '@/api/generated/types'
 
 // ---------------------------------------------------------------------------
 // Mock socket.io-client
@@ -37,6 +38,21 @@ import { io } from 'socket.io-client'
 import { SocketProvider } from '../SocketContext'
 import { useSocket } from '../useSocket'
 import { useTaskEvents } from '../useTaskEvents'
+
+type TaskCompletedEvent = components['schemas']['TaskCompletedEvent']
+const NEVER_RESOLVES = new Promise<never>(() => {})
+
+function SuspenseTaskEvents({
+  onCompleted,
+  suspend,
+}: {
+  onCompleted: (event: TaskCompletedEvent) => void
+  suspend: boolean
+}): ReactElement {
+  useTaskEvents({ onCompleted })
+  if (suspend) throw NEVER_RESOLVES
+  return <></>
+}
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -312,6 +328,39 @@ describe('useTaskEvents', () => {
     expect(onCompleted).toHaveBeenCalledWith(
       expect.objectContaining({ task_id: '123', task_name: 'test-task' })
     )
+  })
+
+  it('keeps callbacks from the last committed render when a new render suspends', () => {
+    const committedCallback = vi.fn()
+    const uncommittedCallback = vi.fn()
+    const event: TaskCompletedEvent = {
+      task_id: 'suspended-1',
+      task_name: 'suspended-task',
+      result_url: null,
+      tenant_id: 'org1',
+    }
+
+    const { rerender } = renderWithSocket(
+      <Suspense fallback={null}>
+        <SuspenseTaskEvents onCompleted={committedCallback} suspend={false} />
+      </Suspense>
+    )
+    const handler = getRegisteredHandler('task_completed')
+
+    act(() => {
+      startTransition(() => {
+        rerender(
+          <Suspense fallback={null}>
+            <SuspenseTaskEvents onCompleted={uncommittedCallback} suspend />
+          </Suspense>
+        )
+      })
+    })
+
+    act(() => handler(event))
+
+    expect(committedCallback).toHaveBeenCalledWith(event)
+    expect(uncommittedCallback).not.toHaveBeenCalled()
   })
 
   it('calls onFailed callback when task_failed fires', () => {
