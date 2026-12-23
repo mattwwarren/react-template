@@ -70,7 +70,7 @@ The diagram shows request flow; the import-order layers the gate enforces (`lib 
 
 ### Component placement rule
 
-- `src/components/ui/` — shadcn/ui primitives, unmodified apart from the recorded token-role edits listed in §7.3. No business
+- `src/components/ui/` — shadcn/ui primitives, unmodified apart from the recorded token-role edits listed in §7.3 and marked type-only patches (Invariant 5). No business
   logic; excluded from coverage.
 - `src/components/layout/` — app chrome (Header, Sidebar, MobileSidebar,
   Layout, navigation).
@@ -362,8 +362,24 @@ The rationale behind each of these, and the failure modes they exist to prevent,
    safe mock fallback; no client-held tokens or refresh logic.
 4. Tenancy is explicit: validated `X-Selected-Org` header, cleared on
    logout/403.
-5. shadcn primitives in `ui/` stay unmodified apart from the recorded token-role edits listed in §7.3; feature-owned code lives in
-   its feature directory.
+5. shadcn primitives in `ui/` stay unmodified apart from the recorded token-role
+   edits listed in §7.3 and marked type-only patches; feature-owned code lives in
+   its feature directory. Refresh primitives with
+   `npx shadcn@latest add <component> --overwrite --path src/components/ui`,
+   then run the pinned Biome format pass. Review the full diff and search its
+   consumers: registry refreshes can change behavior as well as styling,
+   including scrolling, controlled state, form guards, focus order and theme
+   lookup. React 19 ref-as-prop arrives when upstream shadcn drops
+   `forwardRef`; do not hand-convert refs. The root `tsconfig.json` is a project-references shell with no
+   `compilerOptions.paths`; without `--path src/components/ui`, the CLI cannot
+   resolve the `@/*` alias in `tsconfig.app.json` and silently writes to a
+   bogus `./@/components/ui/` directory. The parity test stores SHA-256 hashes
+   from clean CLI output after Biome; renew them only from clean output, then
+   restore the two recorded `text-destructive-text` roles in FormLabel and
+   FormMessage. `exactOptionalPropertyTypes: true` may also require a minimal
+   type-only line edit. Prefix each such line immediately with
+   `// shadcn-patch(exactOptionalPropertyTypes): <why>`; the parity test permits
+   only the exact marked edits in `src/components/ui/__tests__/shadcn-patch-markers.test.ts`.
 6. MSW is the only mock layer; factories are seeded and deterministic.
 7. Only the integration Playwright tier talks to a real backend.
 8. Biome is the lint/format authority (pinned exact; enforced by lint-staged
@@ -373,14 +389,14 @@ The rationale behind each of these, and the failure modes they exist to prevent,
 
 1. **Server state ownership** — TanStack Query owns all server state (caching, invalidation, retries) so no feature reinvents that machinery via hand-rolled `useEffect`+`fetch`. Governs `src/hooks/*.ts`, `src/features/**`. Cross-refs Invariant 1.
 2. **Generated contracts** — `src/api/types.ts` only ever aliases `src/api/generated/types.ts`, a tracked snapshot generated from the bundled subset verified against the backend's OpenAPI wire shapes. The backend remains the contract authority; `OPENAPI_FILE` selects a local export, while `npm run check:types` checks the chosen spec without changing the snapshot. Governs `src/api/generated/`, `src/api/types.ts` and `tests/fixtures/openapi-stub.json`. Cross-refs Invariant 2 and §8.1.
-3. **CLI-refreshed primitives** — shadcn/ui primitives are added/upgraded only via the shadcn CLI, never hand-edited (the one exception is a recorded token-role edit, below), because a hand-edit silently forks the primitive from upstream and the next regenerate either clobbers the fix or freezes the primitive in place forever. A shadcn primitive may carry a recorded token-role edit (swapping a colour-role class for a project token class, nothing else), listed by file here and guarded by an axe scan that fails if a CLI refresh removes it. Recorded edits: `src/components/ui/form.tsx` (`FormLabel`, `FormMessage`; guarded by the dark `users-create-dialog-errors` scan). Governs `src/components/ui/`. Cross-refs Invariant 5 and §8.2.
+3. **CLI-refreshed primitives** — shadcn/ui primitives are added/upgraded through the CLI, followed by the pinned Biome pass; review the complete output because registry refreshes can change behavior as well as styling. Other direct edits are forbidden except two recorded form colour-role substitutions and minimal type-only lines prefixed immediately by `// shadcn-patch(exactOptionalPropertyTypes): <why>` (Invariant 5). The parity test hashes clean CLI output and permits only these exact exceptions; renew hashes from unpatched CLI output after a deliberate refresh. Recorded token-role edits: `src/components/ui/form.tsx` (`FormLabel`, `FormMessage`; guarded by the dark `users-create-dialog-errors` scan). Governs `src/components/ui/`. Cross-refs Invariant 5 and §8.2.
 4. **Deliberate tooling bumps** — Biome is pinned exact and bumped only in a change that also fixes whatever the new default ruleset newly flags, so a minor release can't fail CI on an unrelated PR days later. Governs `package.json` (`"//biome"` comment), `biome.json`; precedent `d333fa9` (#7/#27). Cross-refs Invariant 8 and §8.3.
 5. **Single mock layer** — MSW is the only mock implementation, shared byte-for-byte between the browser (`main.tsx`, gated on `VITE_USE_MOCKS`) and tests (`src/test/setup.ts`), seeded via `faker.seed(12345)`, so dev and test data can't silently diverge. Governs `src/mocks/factories/`, `src/mocks/handlers/`. Cross-refs Invariant 6 and §8.4.
 
 ## 8. Anti-patterns
 
 1. **Hand-written types duplicating a generated contract** — do not define another payload shape for an event schema in the tracked generated snapshot. Realtime consumers alias those generated entries; update the reviewed OpenAPI subset and regenerate its snapshot when the backend contract changes (see "Types are generated, not written"). Governs `src/api/generated/` and `src/realtime/useTaskEvents.ts`.
-2. **Hand-edited shadcn primitives** — editing a file under `src/components/ui/` directly (business logic, prop renames, style overrides) instead of composing around it from `src/components/shared/` or a feature directory. A recorded token-role edit listed in §7.3 is not this anti-pattern. Governs `src/components/ui/`.
+2. **Hand-edited shadcn primitives** — editing a file under `src/components/ui/` directly (business logic, prop renames, style overrides) instead of composing around it from `src/components/shared/` or a feature directory. Neither a recorded token-role edit listed in §7.3 nor a minimal type-only line with its required adjacent marker and parity-test coverage (Invariant 5) is this anti-pattern. Governs `src/components/ui/`.
 3. **Undeliberate pinned-dependency bumps** — bumping Biome (or any future pinned-exact tool) in a commit that doesn't also resolve what the new version newly flags, deferring fallout to an unrelated PR's CI run. Governs `package.json`, `biome.json`.
 4. **A second mock/fixture mechanism** — per-test `fetch` mocks, a second faker seed, or any handler bypassing `src/mocks/handlers/`, because it immediately diverges from the dataset every other test and the dev-mode session share. Governs `src/mocks/`, `tests/`.
 <!-- template-only:start -->

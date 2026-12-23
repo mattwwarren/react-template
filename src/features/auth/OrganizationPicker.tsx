@@ -133,7 +133,7 @@ export function OrganizationPicker({
             {/* Review fix #8: Accessibility */}
             <SelectValue placeholder="Select an organization" />
           </SelectTrigger>
-          <SelectContent>
+          <SelectContent className="max-h-[var(--radix-select-content-available-height)]">
             {orgs.items.map((org) => (
               <SelectItem key={org.id} value={org.id} aria-label={`Select ${org.name}`}>
                 {org.name}
