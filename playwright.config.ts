@@ -27,9 +27,11 @@ export default isOryRun
       ...config,
       testMatch: '**/ory.spec.ts',
       outputDir: 'test-results/ory',
-      reporter: [['html', { outputFolder: 'playwright-report-ory' }], ['list']],
+      reporter: [['html', { outputFolder: 'test-results/ory-report' }], ['list']],
     }
   : {
       ...config,
+      // Playwright empties outputDir at start; a subfolder spares the Ory run's results and report.
+      outputDir: 'test-results/main',
       testIgnore: '**/ory.spec.ts',
     }
