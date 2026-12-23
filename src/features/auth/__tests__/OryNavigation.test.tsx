@@ -4,6 +4,7 @@ import { HttpResponse, http } from 'msw'
 import { StrictMode } from 'react'
 import { Link, Route, Routes, useLocation } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import observedFlows from '@/mocks/fixtures/ory.json'
 import {
   browserFlow,
   cleanupOry,
@@ -20,7 +21,7 @@ import {
   WHOAMI,
 } from '@/test/ory'
 import { server } from '@/test/setup'
-import { renderWithProviders } from '@/test/utils'
+import { createTestQueryClient, renderWithProviders } from '@/test/utils'
 import { OryFlowPage } from '../OryFlowPage'
 
 beforeEach(() => {
@@ -209,5 +210,89 @@ describe('OryFlowPage flow loading', () => {
 
     expect(await view.findByText('Use work mail.')).toBeInTheDocument()
     expect(view.getByText('Contractors use their own.')).toBeInTheDocument()
+  })
+})
+
+/** A login screen that can be left while its submit is held, then reopened at the same address. */
+function renderHeldRejection(entry: string) {
+  let release: () => void = () => {}
+  const held = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  let posted = 0
+  server.use(
+    http.get(LOGIN_FLOWS, () => HttpResponse.json(browserFlow('login'))),
+    http.post(LOGIN_UPDATE, async () => {
+      posted += 1
+      await held
+      const flow = browserFlow('login')
+      const identifier = flow.ui.nodes.find((node) => node.attributes.name === 'identifier')
+      if (identifier?.type === 'input') identifier.attributes.value = 'person@example.test'
+      const ui = { ...flow.ui, messages: [observedFlows.loginValidation.error] }
+      return HttpResponse.json({ ...flow, ui }, { status: 400 })
+    })
+  )
+  // The app keeps unused entries for minutes; the test default of 0 would hide a recreated one.
+  const queryClient = createTestQueryClient()
+  queryClient.setDefaultOptions({ queries: { retry: false, gcTime: 60_000 } })
+  const view = renderWithProviders(
+    <>
+      <Link to="/users">Leave</Link>
+      <Link to={entry}>Come back</Link>
+      <Routes>
+        <Route path="/login" element={<OryFlowPage mode="login" />} />
+        <Route path="/users" element={<h1>Users</h1>} />
+      </Routes>
+    </>,
+    { queryClient, routerProps: { initialEntries: [entry] } }
+  )
+  const user = userEvent.setup()
+  return {
+    view,
+    user,
+    async submitAndLeave() {
+      await user.type(await view.findByLabelText(/e-mail/i), 'person@example.test')
+      await user.type(view.getByLabelText(/password/i), 'synthetic-password')
+      await user.click(view.getByRole('button', { name: /^sign in$/i }))
+      await waitFor(() => expect(posted).toBe(1))
+      await user.click(view.getByRole('link', { name: 'Leave' }))
+    },
+    async reject() {
+      release()
+      await waitFor(() => expect(queryClient.isMutating()).toBe(0))
+    },
+    comeBack: () => user.click(view.getByRole('link', { name: 'Come back' })),
+    cachedFlows: () => queryClient.getQueryCache().findAll({ queryKey: ['ory-flow'] }),
+  }
+}
+
+describe('OryFlowPage late validation response', () => {
+  it('caches nothing for a screen that was left', async () => {
+    const screen = renderHeldRejection('/login')
+    await screen.submitAndLeave()
+    await waitFor(() => expect(screen.cachedFlows()).toHaveLength(0))
+
+    await screen.reject()
+
+    expect(screen.cachedFlows()).toHaveLength(0)
+    await screen.comeBack()
+    expect(screen.view.queryByRole('alert')).not.toBeInTheDocument()
+    expect(await screen.view.findByLabelText(/e-mail/i)).toHaveValue('')
+  })
+
+  it.each([
+    ['a new flow', '/login'],
+    ['the same resumed flow', `/login?flow=${browserFlow('login').id}`],
+  ])('leaves a reopened screen on %s alone', async (_label, entry) => {
+    const screen = renderHeldRejection(entry)
+    await screen.submitAndLeave()
+    await screen.comeBack()
+    const email = await screen.view.findByLabelText(/e-mail/i)
+
+    await screen.reject()
+
+    expect(screen.view.queryByRole('alert')).not.toBeInTheDocument()
+    expect(screen.view.getByLabelText(/e-mail/i)).toHaveValue('')
+    expect(email).toBeInTheDocument()
   })
 })

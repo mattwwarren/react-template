@@ -165,6 +165,10 @@ export function useOryFlow(
         if (status === 400) {
           const updatedFlow = await validationFlow(error, mode)
           if (!updatedFlow) return { status: 'failed' }
+          // A screen that was left takes its form out of the document. Its late answer is
+          // dropped: a reopened screen may share this key, and writing a removed entry would
+          // create it again with the app's default retention.
+          if (!activeForm.isConnected) return { status: 'invalid' }
           try {
             revision.current += 1
             queryClient.setQueryData(queryKey, {
