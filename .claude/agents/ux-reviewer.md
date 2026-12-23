@@ -15,7 +15,7 @@ commands one at a time. Never commit, push or stash.
    the acceptance criteria. Do not apply your own taste.
 2. Get the diff against the merge base (`git merge-base HEAD origin/main`, else `main`) and read every changed
    file under `src/`, the tests, and any changed docs. Identify the user task the change affects.
-3. Check the structure rules: layer order (lib < auth < realtime < api < hooks < components < features), files under the size budget, raw values only in
+3. Check the structure rules: layer order (lib < auth < generated < realtime < api < hooks < components < features), files under the size budget, raw values only in
    `src/index.css`, no edit that raises a ratchet file or adds an axe allowlist entry (`axe.allowlist` in
    `harness.config.json`, default `tests/e2e/axe-allowlist.json`), no suppression comments. Check by reading what the gates cannot see (their "Known gaps" list in `ARCHITECTURE.md`).
 4. Walk the baseline's conventions against the change: focus visible, ordered and restored, targets, contrast,

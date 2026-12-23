@@ -9,6 +9,127 @@ export interface components {
     schemas: {
         /** @enum {string} */
         MembershipRole: "owner" | "admin" | "member";
+        /**
+         * TaskStatusEvent
+         * @description Emitted when a task's status changes.
+         *
+         *     `type` discriminates this event in a union of Task*Event payloads
+         *     (e.g. for ``openapi-typescript`` consumers) and is always
+         *     ``"task_status_changed"`.
+         */
+        TaskStatusEvent: {
+            /**
+             * Type
+             * @constant
+             */
+            type: "task_status_changed";
+            /**
+             * Task Id
+             * Format: uuid
+             */
+            task_id: string;
+            /** Task Name */
+            task_name: string;
+            /** Status */
+            status: string;
+            /** Total Steps */
+            total_steps?: number | null;
+            /**
+             * Completed Steps
+             * @default 0
+             */
+            completed_steps: number;
+            /** Status Message */
+            status_message?: string | null;
+            /** Error Detail */
+            error_detail?: string | null;
+            /**
+             * Tenant Id
+             * Format: uuid
+             */
+            tenant_id: string;
+        };
+        /**
+         * TaskProgressEvent
+         * @description Emitted on step completion within a running task.
+         *
+         *     `type` discriminates this event in a union of Task*Event payloads
+         *     and is always ``"task_progress"``.
+         */
+        TaskProgressEvent: {
+            /**
+             * Type
+             * @constant
+             */
+            type: "task_progress";
+            /**
+             * Task Id
+             * Format: uuid
+             */
+            task_id: string;
+            /** Completed Steps */
+            completed_steps: number;
+            /** Total Steps */
+            total_steps?: number | null;
+            /** Status Message */
+            status_message?: string | null;
+        };
+        /**
+         * TaskCompletedEvent
+         * @description Emitted when a task finishes successfully.
+         *
+         *     `type` discriminates this event in a union of Task*Event payloads
+         *     and is always ``"task_completed"``.
+         */
+        TaskCompletedEvent: {
+            /**
+             * Type
+             * @constant
+             */
+            type: "task_completed";
+            /**
+             * Task Id
+             * Format: uuid
+             */
+            task_id: string;
+            /** Task Name */
+            task_name: string;
+            /** Result Url */
+            result_url?: string | null;
+            /**
+             * Tenant Id
+             * Format: uuid
+             */
+            tenant_id: string;
+        };
+        /**
+         * TaskFailedEvent
+         * @description Emitted when a task fails permanently.
+         *
+         *     `type` discriminates this event in a union of Task*Event payloads
+         *     and is always ``"task_failed"`.
+         */
+        TaskFailedEvent: {
+            /**
+             * Type
+             * @constant
+             */
+            type: "task_failed";
+            /**
+             * Task Id
+             * Format: uuid
+             */
+            task_id: string;
+            /** Task Name */
+            task_name: string;
+            /** Error Detail */
+            error_detail?: string | null;
+            /**
+             * Tenant Id
+             * Format: uuid
+             */
+            tenant_id: string;
+        };
         UserInfo: {
             /** Format: uuid */
             id: string;

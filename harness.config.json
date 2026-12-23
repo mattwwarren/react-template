@@ -18,6 +18,10 @@
         "dirs": ["src/auth/"]
       },
       {
+        "name": "generated",
+        "dirs": ["src/api/generated/"]
+      },
+      {
         "name": "realtime",
         "dirs": ["src/realtime/"]
       },

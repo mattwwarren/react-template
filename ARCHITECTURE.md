@@ -66,7 +66,7 @@ fetchApi()    src/api/client.ts — cookie credentials, X-Selected-Org
 FastAPI backend (or MSW, when VITE_USE_MOCKS=true)
 ```
 
-The diagram shows request flow; the import-order layers the gate enforces (`lib < auth < realtime < api < hooks < components < features`) are described in [The gates](#the-gates).
+The diagram shows request flow; the import-order layers the gate enforces (`lib < auth < generated < realtime < api < hooks < components < features`) are described in [The gates](#the-gates).
 
 ### Component placement rule
 
@@ -98,11 +98,11 @@ changes, update the fixture deliberately, regenerate the snapshot with the
 default command, and commit both changes together. Routine generation and CI
 do not retrieve or refresh the fixture from the backend.
 
-> **Known gap:** `src/realtime/useTaskEvents.ts` hand-writes its event
-> payload interfaces even though the backend publishes exactly these schemas
-> through `GET /realtime/events` for `openapi-typescript` to generate. The
-> contract-sync mechanism exists but isn't consumed on the client yet, so
-> those interfaces can drift silently.
+`src/realtime/useTaskEvents.ts` aliases its four task-event payloads to the
+generated schemas. The bundled OpenAPI subset includes the event schemas from
+the verified backend export; update that subset deliberately, regenerate the
+tracked snapshot with the default command, and keep the compile-time consumer
+spec in the default TypeScript project. Routine generation and CI stay offline.
 
 ## App shell and routing
 
@@ -227,7 +227,7 @@ in `harness.config.json` (`t1` or `t2`); steps marked "(tier 2 only)" do not exi
   each file that was already over. Such a file may only shrink (compared with the merge base); when it shrinks,
   its entry must be lowered to the new count, and when it drops under the limit (or is deleted) its entry must
   be removed. New files get no exemption: split by responsibility.
-- `layering`: layers, lowest first: lib < auth < realtime < api < hooks < components < features (`harness.config.json`). A layer imports itself and layers
+- `layering`: layers, lowest first: lib < auth < generated < realtime < api < hooks < components < features (`harness.config.json`). A layer imports itself and layers
   to its left. `node scripts/check-layering.mjs --matrix` shows which layer imports which.
 - `import cycles`: cycles among the files under `cycles.scopePrefixes` are recorded by size in
   `scripts/import-cycles.json`, shrink-only against the merge base. `node scripts/check-import-cycles.mjs --list`
@@ -349,7 +349,7 @@ The rationale behind each of these, and the failure modes they exist to prevent,
 
 ## 8. Anti-patterns
 
-1. **Hand-written types mirroring a generated contract** — `src/realtime/useTaskEvents.ts` hand-writes interfaces for `task_status_changed`/`task_progress`/`task_completed`/`task_failed` even though the backend exposes exactly these payloads via `GET /realtime/events` for `openapi-typescript` to generate (see the existing "Known gap" at ARCHITECTURE.md's "Types are generated, not written" subsection). Do not add a second hand-written interface for a schema the backend already exposes for generation. Governs `src/realtime/useTaskEvents.ts`.
+1. **Hand-written types duplicating a generated contract** — do not define another payload shape for an event schema in the tracked generated snapshot. Realtime consumers alias those generated entries; update the reviewed OpenAPI subset and regenerate its snapshot when the backend contract changes (see "Types are generated, not written"). Governs `src/api/generated/` and `src/realtime/useTaskEvents.ts`.
 2. **Hand-edited shadcn primitives** — editing a file under `src/components/ui/` directly (business logic, prop renames, style overrides) instead of composing around it from `src/components/shared/` or a feature directory. A recorded token-role edit listed in §7.3 is not this anti-pattern. Governs `src/components/ui/`.
 3. **Undeliberate pinned-dependency bumps** — bumping Biome (or any future pinned-exact tool) in a commit that doesn't also resolve what the new version newly flags, deferring fallout to an unrelated PR's CI run. Governs `package.json`, `biome.json`.
 4. **A second mock/fixture mechanism** — per-test `fetch` mocks, a second faker seed, or any handler bypassing `src/mocks/handlers/`, because it immediately diverges from the dataset every other test and the dev-mode session share. Governs `src/mocks/`, `tests/`.
