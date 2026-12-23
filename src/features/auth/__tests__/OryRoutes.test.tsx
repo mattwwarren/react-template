@@ -1,0 +1,44 @@
+import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { HttpResponse, http } from 'msw'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import App from '@/App'
+import { cleanupOry, REGISTRATION_UPDATE, stubOryEnv, useSignedOutKratos } from '@/test/ory'
+import { server } from '@/test/setup'
+
+beforeEach(() => {
+  stubOryEnv()
+  // jsdom has no matchMedia; the app's Toaster needs it.
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    matches: false,
+    media: query,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  }))
+  useSignedOutKratos()
+})
+
+afterEach(() => {
+  cleanupOry()
+  window.history.replaceState(null, '', '/')
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+})
+
+describe('Ory routes in the real router', () => {
+  it('shows the sign-in fields after following "Sign in to check"', async () => {
+    server.use(http.post(REGISTRATION_UPDATE, () => HttpResponse.error()))
+    window.history.pushState(null, '', '/registration')
+    render(<App />)
+    const user = userEvent.setup()
+
+    await user.type(await screen.findByLabelText(/e-mail/i), 'person@example.test')
+    await user.type(screen.getByLabelText(/password/i), 'synthetic-registration-password')
+    await user.click(screen.getByRole('button', { name: /create account/i }))
+    await user.click(await screen.findByRole('link', { name: /sign in to check/i }))
+
+    expect(await screen.findByRole('button', { name: /^sign in$/i })).toBeInTheDocument()
+    expect(screen.getByLabelText(/password/i)).toBeInTheDocument()
+    expect(screen.queryByText(/could not confirm account creation/i)).not.toBeInTheDocument()
+  })
+})

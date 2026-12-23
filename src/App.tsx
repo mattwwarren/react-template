@@ -71,10 +71,15 @@ function App(): React.ReactElement {
                   <Route>
                     <Route
                       path="/login"
-                      element={isLocalOryMode() ? <OryFlowPage mode="login" /> : <LoginPage />}
+                      element={
+                        isLocalOryMode() ? <OryFlowPage key="login" mode="login" /> : <LoginPage />
+                      }
                     />
                     {isLocalOryMode() ? (
-                      <Route path="/registration" element={<OryFlowPage mode="registration" />} />
+                      <Route
+                        path="/registration"
+                        element={<OryFlowPage key="registration" mode="registration" />}
+                      />
                     ) : null}
                     <Route path="/auth/callback" element={<AuthCallback />} />
                   </Route>
