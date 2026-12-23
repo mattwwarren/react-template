@@ -7,6 +7,7 @@ import {
   fillCredentials,
   LOGIN_BROWSER,
   LOGIN_UPDATE,
+  REGISTRATION_UPDATE,
   renderOry,
   stubOryEnv,
   useSignedOutKratos,
@@ -63,15 +64,29 @@ describe('OryFlowPage submission errors', () => {
 describe('OryFlowPage while offline', () => {
   afterEach(() => onlineManager.setOnline(true))
 
-  it('reports a failed submit instead of holding the password until reconnect', async () => {
-    server.use(http.post(LOGIN_UPDATE, () => HttpResponse.error()))
-    const view = renderOry('/login')
+  it.each([
+    ['login', LOGIN_UPDATE, /^sign in$/i],
+    ['registration', REGISTRATION_UPDATE, /create account/i],
+  ] as const)('sends no %s and keeps the typed values', async (mode, update, name) => {
+    let writes = 0
+    server.use(
+      http.post(update, () => {
+        writes += 1
+        return HttpResponse.error()
+      })
+    )
+    const view = renderOry(`/${mode}`)
     await fillCredentials(view)
     onlineManager.setOnline(false)
 
-    await view.user.click(view.getByRole('button', { name: /^sign in$/i }))
+    await view.user.click(view.getByRole('button', { name }))
 
-    expect(await view.findByRole('alert')).toHaveTextContent('We could not submit this form.')
+    expect(await view.findByRole('alert')).toHaveTextContent(
+      'Your device is offline, so nothing was sent.'
+    )
+    expect(view.getByLabelText(/e-mail/i)).toHaveValue('person@example.test')
+    expect(view.getByLabelText(/password/i)).toHaveValue('synthetic-password')
+    expect(writes).toBe(0)
   })
 
   it('reports a failed load instead of loading forever', async () => {

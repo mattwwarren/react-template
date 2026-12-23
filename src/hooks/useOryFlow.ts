@@ -1,5 +1,5 @@
 import type { LoginFlow, RegistrationFlow } from '@ory/client-fetch'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { onlineManager, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useRef, useState } from 'react'
 import { getOryConfig, OryConfigError } from '@/auth/oryConfig'
 import {
@@ -146,6 +146,13 @@ export function useOryFlow(
       if (!activeForm || !query.data) return { status: 'failed' }
       const { view: flow, csrfToken } = query.data
       if (flow.expiresAt <= Date.now()) return { status: 'expired' }
+      // Checked before sending: a failure after this point may mean the request arrived.
+      if (!onlineManager.isOnline()) {
+        return {
+          status: 'failed',
+          message: 'Your device is offline, so nothing was sent. Reconnect and try again.',
+        }
+      }
 
       try {
         const fields = formFields(activeForm)

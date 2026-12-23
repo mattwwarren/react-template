@@ -6,6 +6,7 @@ import { assertAccessible } from './support/axe.mjs'
 // after Kratos session verification. Hosted Ory stays outside this local-flow test mode.
 // Acceptance: keyboard users can finish both flows at desktop and phone widths; synthetic
 // passwords and CSRF values never reach browser console output, including MSW diagnostics.
+// Acceptance: submitting while the device is offline says nothing was sent and keeps typed values.
 
 const SYNTHETIC = {
   loginEmail: 'login.person@example.test',
@@ -279,6 +280,27 @@ for (const { size, width, height } of VIEWPORTS) {
     await page.getByRole('link', { name: /sign in to check/i }).press('Enter')
     await expect(page.getByLabel(/password/i)).toBeVisible()
     await expect(page.getByRole('button', { name: /^sign in$/i })).toBeVisible()
+  })
+
+  test(`submitting while offline at ${size} width`, async ({ page }, testInfo) => {
+    await page.setViewportSize({ width, height })
+
+    await page.goto('/registration')
+    const email = page.getByLabel(/e[-\s]?mail/i)
+    await expect(email).toBeVisible({ timeout: 20_000 })
+    await page.context().setOffline(true)
+    await submitByKeyboard(
+      page,
+      SYNTHETIC.registrationEmail,
+      SYNTHETIC.registrationPassword,
+      /create account/i
+    )
+
+    await expect(page.getByRole('alert')).toContainText(/offline, so nothing was sent/i)
+    await expect(page.getByRole('alert')).toBeFocused()
+    await expect(email).toHaveValue(SYNTHETIC.registrationEmail)
+    await inspect(page, testInfo, `registration-offline-${size}`)
+    await page.context().setOffline(false)
   })
 
   test(`server failures at ${size} width`, async ({ page }, testInfo) => {
