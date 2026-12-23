@@ -1,9 +1,15 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { HttpResponse, http } from 'msw'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from '@/App'
-import { cleanupOry, REGISTRATION_UPDATE, stubOryEnv, useSignedOutKratos } from '@/test/ory'
+import {
+  cleanupOry,
+  REGISTRATION_BROWSER,
+  REGISTRATION_UPDATE,
+  stubOryEnv,
+  useSignedOutKratos,
+} from '@/test/ory'
 import { server } from '@/test/setup'
 
 beforeEach(() => {
@@ -40,5 +46,28 @@ describe('Ory routes in the real router', () => {
     expect(await screen.findByRole('button', { name: /^sign in$/i })).toBeInTheDocument()
     expect(screen.getByLabelText(/password/i)).toBeInTheDocument()
     expect(screen.queryByText(/could not confirm account creation/i)).not.toBeInTheDocument()
+  })
+
+  it.each([
+    ['hosted Ory', { VITE_AUTH_PROVIDER: 'ory', VITE_ORY_HOSTED_UI: 'true' }],
+    ['the mock provider', { VITE_AUTH_PROVIDER: 'mock', VITE_ORY_HOSTED_UI: 'false' }],
+    ['another provider', { VITE_AUTH_PROVIDER: 'keycloak', VITE_ORY_HOSTED_UI: 'false' }],
+  ])('exposes no local registration route for %s', async (_label, env) => {
+    for (const [name, value] of Object.entries(env)) vi.stubEnv(name, value)
+    let created = 0
+    server.use(
+      http.get(REGISTRATION_BROWSER, () => {
+        created += 1
+        return new HttpResponse(null, { status: 500 })
+      })
+    )
+    window.history.pushState(null, '', '/registration')
+
+    render(<App />)
+
+    // The app settles on the existing sign-in card or its not-found screen.
+    await waitFor(() => expect(document.body).toHaveTextContent(/sign in|not found/i))
+    expect(screen.queryByRole('heading', { name: /create account/i })).not.toBeInTheDocument()
+    expect(created).toBe(0)
   })
 })

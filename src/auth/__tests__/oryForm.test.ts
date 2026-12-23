@@ -113,4 +113,80 @@ describe('Ory flow projection and form mapping', () => {
       'rejected [redacted]',
     ])
   })
+
+  it.each([
+    ['not an object', null],
+    ['no ui', {}],
+    ['no nodes', { ui: {} }],
+    ['a node without messages', { ui: { nodes: [{}] } }],
+  ])('rejects a flow payload with %s', (_label, payload) => {
+    expect(() => parseOryFlow('login', payload)).toThrow(/response is invalid/)
+  })
+
+  it.each([
+    ['another path', `${SDK_BASE}/self-service/settings?flow=redacted-login-flow-id`],
+    ['another flow', `${SDK_BASE}/self-service/login?flow=other`],
+    [
+      'embedded credentials',
+      'https://user:pw@kratos.example.test/self-service/login?flow=redacted-login-flow-id',
+    ],
+    ['an unparsable URL', 'http://['],
+  ])('rejects an action with %s', (_label, action) => {
+    const flow = parseOryFlow('login', observedFlows.login)
+
+    expect(() =>
+      projectOryFlow('login', { ...flow, ui: { ...flow.ui, action } }, SDK_BASE)
+    ).toThrow(/not trusted/)
+  })
+
+  it('rejects API flows and flows without a CSRF token', () => {
+    const flow = parseOryFlow('login', observedFlows.login)
+
+    expect(() => projectOryFlow('login', { ...flow, type: 'api' }, SDK_BASE)).toThrow(
+      /not a browser flow/
+    )
+    expect(() => extractOryCsrfToken({ ...flow, ui: { ...flow.ui, nodes: [] } })).toThrow(
+      /did not include a browser CSRF token/
+    )
+  })
+
+  it.each([
+    ['login', [], '', /CSRF token is missing/],
+    ['login', [{ name: 'identifier', value: 'a@example.test' }], 'csrf', /Enter a password/],
+    ['login', [{ name: 'password', value: 'synthetic' }], 'csrf', /Enter your email/],
+    ['registration', [{ name: 'password', value: 'synthetic' }], 'csrf', /identity fields/],
+    ['registration', [{ name: 'traits.email', value: 'a@example.test' }], 'csrf', /password/],
+    ['registration', [{ name: 'traits..email', value: 'x' }], 'csrf', /invalid trait path/],
+    [
+      'registration',
+      [
+        { name: 'traits.name.first', value: 'Pat' },
+        { name: 'traits.name', value: 'Pat' },
+      ],
+      'csrf',
+      /conflicting trait paths/,
+    ],
+  ] as const)('refuses an incomplete %s body %#', (mode, fields, csrf, message) => {
+    const build = () =>
+      mode === 'login'
+        ? buildOryUpdateBody('login', [...fields], csrf, 'password')
+        : buildOryUpdateBody('registration', [...fields], csrf, 'password')
+
+    expect(build).toThrow(message)
+  })
+
+  it('merges sibling traits under one object', () => {
+    const body = buildOryUpdateBody(
+      'registration',
+      [
+        { name: 'traits.name.first', value: 'Pat' },
+        { name: 'traits.name.last', value: 'Lee' },
+        { name: 'password', value: 'synthetic' },
+      ],
+      'csrf',
+      'password'
+    )
+
+    expect(body).toMatchObject({ traits: { name: { first: 'Pat', last: 'Lee' } } })
+  })
 })
