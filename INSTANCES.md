@@ -176,7 +176,7 @@ Copier will:
 
 ## Verification Steps
 
-After generating or updating, verify the project works:
+Verify the project works:
 
 ```bash
 # 1. Type checking

@@ -43,7 +43,7 @@ VITE_USE_MOCKS=false npm run dev
 # Requires backend at {{ api_url }}
 ```
 
-Generated projects may enable MSW by default; this command disables it and
+MSW may be enabled by default; this command disables it and
 Vite forwards browser `/api/users` as backend `/users`.
 
 Verify the server is running by visiting http://localhost:{{ port }} in your browser.
@@ -113,13 +113,33 @@ All routes except `/login` require authentication. The `ProtectedRoute` componen
 
 **Default provider**: Mock
 
-To use a real authentication provider, set `VITE_AUTH_PROVIDER` in your runtime environment:
+Provider SDKs are not installed by default. To use a real authentication provider, first install its SDK:
+
+```bash
+# Ory
+npm install @ory/client-fetch
+# Auth0
+npm install @auth0/auth0-react
+# Keycloak
+npm install keycloak-js
+# Cognito
+npm install aws-amplify @aws-amplify/auth
+```
+
+Then set `VITE_AUTH_PROVIDER` (`ory`, `auth0`, `keycloak` or `cognito`) and that provider's credentials in `.env.development.local`, and restart the dev server:
 
 ```bash
 VITE_AUTH_PROVIDER=ory
+VITE_ORY_SDK_URL=https://your-project.projects.oryapis.com
 ```
 
-Set provider credentials in `.env.development.local` and restart the dev server.
+The other providers use these credential variables:
+
+- Auth0: `VITE_AUTH0_DOMAIN`, `VITE_AUTH0_CLIENT_ID` and, optionally, `VITE_AUTH0_AUDIENCE`
+- Keycloak: `VITE_KEYCLOAK_URL`, `VITE_KEYCLOAK_REALM` and `VITE_KEYCLOAK_CLIENT_ID`
+- Cognito: `VITE_COGNITO_REGION`, `VITE_COGNITO_USER_POOL_ID` and `VITE_COGNITO_CLIENT_ID`
+
+`VITE_*` values are inlined at build time, so a production build needs them when it is built. It does not read `.env.development.local`.
 
 {% endif %}
 

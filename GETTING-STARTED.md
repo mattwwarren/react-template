@@ -109,7 +109,7 @@ Connect to a running backend by setting `VITE_API_URL` in
 VITE_API_URL=http://localhost:8000
 ```
 
-Then disable the generated project's default MSW setting for this run and
+Then disable the default MSW setting for this run and
 start the frontend:
 
 ```bash
