@@ -31,7 +31,7 @@ The operator describes features as product behaviour. Everything technical is yo
 2. **Reuse before inventing.** Search `src/components/ui/, src/components/shared/, src/features/`, the tokens in `src/index.css` and the current UI
    wording. Same job, same control, same words. Extend a shared rule instead of adding an isolated style.
    Name what you reused in your report, or say why nothing fit.
-3. **Plan the placement** with the rules in `ARCHITECTURE.md`. Layers, lowest first: lib < auth < realtime < api < hooks < components < features; a layer
+3. **Plan the placement** with the rules in `ARCHITECTURE.md`. Layers, lowest first: lib < auth < generated < realtime < api < hooks < components < features; a layer
    imports itself and layers to its left. Raw colours, font sizes and z-index values go in `src/index.css`
    only.
 4. **E2E first.** Write `tests/e2e/<name>.spec.ts` (or extend one): drive the feature the way a user does

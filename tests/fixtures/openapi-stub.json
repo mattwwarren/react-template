@@ -9,6 +9,83 @@
   "components": {
     "schemas": {
       "MembershipRole": { "type": "string", "enum": ["owner", "admin", "member"] },
+      "TaskStatusEvent": {
+        "properties": {
+          "type": { "type": "string", "const": "task_status_changed", "title": "Type" },
+          "task_id": { "type": "string", "format": "uuid", "title": "Task Id" },
+          "task_name": { "type": "string", "title": "Task Name" },
+          "status": { "type": "string", "title": "Status" },
+          "total_steps": {
+            "anyOf": [{ "type": "integer" }, { "type": "null" }],
+            "title": "Total Steps"
+          },
+          "completed_steps": { "type": "integer", "title": "Completed Steps", "default": 0 },
+          "status_message": {
+            "anyOf": [{ "type": "string" }, { "type": "null" }],
+            "title": "Status Message"
+          },
+          "error_detail": {
+            "anyOf": [{ "type": "string" }, { "type": "null" }],
+            "title": "Error Detail"
+          },
+          "tenant_id": { "type": "string", "format": "uuid", "title": "Tenant Id" }
+        },
+        "type": "object",
+        "required": ["type", "task_id", "task_name", "status", "tenant_id"],
+        "title": "TaskStatusEvent",
+        "description": "Emitted when a task's status changes.\n\n`type` discriminates this event in a union of Task*Event payloads\n(e.g. for ``openapi-typescript`` consumers) and is always\n``\"task_status_changed\"``."
+      },
+      "TaskProgressEvent": {
+        "properties": {
+          "type": { "type": "string", "const": "task_progress", "title": "Type" },
+          "task_id": { "type": "string", "format": "uuid", "title": "Task Id" },
+          "completed_steps": { "type": "integer", "title": "Completed Steps" },
+          "total_steps": {
+            "anyOf": [{ "type": "integer" }, { "type": "null" }],
+            "title": "Total Steps"
+          },
+          "status_message": {
+            "anyOf": [{ "type": "string" }, { "type": "null" }],
+            "title": "Status Message"
+          }
+        },
+        "type": "object",
+        "required": ["type", "task_id", "completed_steps"],
+        "title": "TaskProgressEvent",
+        "description": "Emitted on step completion within a running task.\n\n`type` discriminates this event in a union of Task*Event payloads\nand is always ``\"task_progress\"``."
+      },
+      "TaskCompletedEvent": {
+        "properties": {
+          "type": { "type": "string", "const": "task_completed", "title": "Type" },
+          "task_id": { "type": "string", "format": "uuid", "title": "Task Id" },
+          "task_name": { "type": "string", "title": "Task Name" },
+          "result_url": {
+            "anyOf": [{ "type": "string" }, { "type": "null" }],
+            "title": "Result Url"
+          },
+          "tenant_id": { "type": "string", "format": "uuid", "title": "Tenant Id" }
+        },
+        "type": "object",
+        "required": ["type", "task_id", "task_name", "tenant_id"],
+        "title": "TaskCompletedEvent",
+        "description": "Emitted when a task finishes successfully.\n\n`type` discriminates this event in a union of Task*Event payloads\nand is always ``\"task_completed\"``."
+      },
+      "TaskFailedEvent": {
+        "properties": {
+          "type": { "type": "string", "const": "task_failed", "title": "Type" },
+          "task_id": { "type": "string", "format": "uuid", "title": "Task Id" },
+          "task_name": { "type": "string", "title": "Task Name" },
+          "error_detail": {
+            "anyOf": [{ "type": "string" }, { "type": "null" }],
+            "title": "Error Detail"
+          },
+          "tenant_id": { "type": "string", "format": "uuid", "title": "Tenant Id" }
+        },
+        "type": "object",
+        "required": ["type", "task_id", "task_name", "tenant_id"],
+        "title": "TaskFailedEvent",
+        "description": "Emitted when a task fails permanently.\n\n`type` discriminates this event in a union of Task*Event payloads\nand is always ``\"task_failed\"``."
+      },
       "UserInfo": {
         "type": "object",
         "properties": {
