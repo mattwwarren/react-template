@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, Navigate, useLocation } from 'react-router-dom'
 import type { OryFlowMode } from '@/auth/oryForm'
-import { recheckOrySession } from '@/auth/providers/ory'
+import { type OrySessionCheckOutcome, recheckOrySession } from '@/auth/providers/ory'
 import { useAuth } from '@/auth/useAuth'
 import { LoadingSpinner } from '@/components/shared'
 import { Button } from '@/components/ui/button'
@@ -65,6 +65,9 @@ function OryFlowScreen({ mode }: OryFlowPageProps): React.ReactElement {
   const inFlight = useRef(false)
   const [busy, setBusy] = useState(false)
   const [verifying, setVerifying] = useState(false)
+  // Kratos refused a flow for a session that the check then could not find.
+  const [sessionLost, setSessionLost] = useState(false)
+  const sessionExists = flow.sessionExists
 
   // Late submit and session results from a replaced screen are dropped.
   useEffect(() => {
@@ -74,9 +77,27 @@ function OryFlowScreen({ mode }: OryFlowPageProps): React.ReactElement {
     }
   }, [])
 
+  const verifySession = useCallback(async () => {
+    setVerifying(true)
+    const session = await recheckOrySession()
+    setVerifying(false)
+    return session
+  }, [])
+
+  const settleExistingSession = useCallback((session: OrySessionCheckOutcome): void => {
+    // Authenticated redirects on render; a superseded check belongs to whoever replaced it.
+    if (session.status === 'authenticated' || session.status === 'superseded') return
+    setVerificationFailed(session.status === 'failed')
+    setSessionLost(session.status === 'signed-out')
+    setCompleteMessage(session.status === 'failed' ? session.message : null)
+  }, [])
+
   useEffect(() => {
-    if (flow.sessionExists) void recheckOrySession()
-  }, [flow.sessionExists])
+    if (!sessionExists) return
+    void verifySession().then((session) => {
+      if (mounted.current) settleExistingSession(session)
+    })
+  }, [sessionExists, verifySession, settleExistingSession])
 
   /** One write or session check at a time: the ref blocks re-entry, the state shows it. */
   async function exclusively(task: () => Promise<void>): Promise<void> {
@@ -86,13 +107,6 @@ function OryFlowScreen({ mode }: OryFlowPageProps): React.ReactElement {
     await task()
     inFlight.current = false
     setBusy(false)
-  }
-
-  async function verifySession(): Promise<Awaited<ReturnType<typeof recheckOrySession>>> {
-    setVerifying(true)
-    const session = await recheckOrySession()
-    setVerifying(false)
-    return session
   }
 
   async function finishSubmission(): Promise<void> {
@@ -124,6 +138,7 @@ function OryFlowScreen({ mode }: OryFlowPageProps): React.ReactElement {
   async function retryVerification(): Promise<void> {
     const session = await verifySession()
     if (!mounted.current) return
+    if (sessionExists) return settleExistingSession(session)
     if (session.status === 'authenticated' || session.status === 'superseded') return
     if (session.status === 'failed') {
       setCompleteMessage(session.message)
@@ -133,7 +148,13 @@ function OryFlowScreen({ mode }: OryFlowPageProps): React.ReactElement {
     }
   }
 
+  function startOver(): void {
+    setSessionLost(false)
+    flow.restart()
+  }
+
   const title = mode === 'login' ? 'Sign in' : 'Create account'
+  const startLabel = mode === 'login' ? 'sign in' : 'registration'
   const otherPath = mode === 'login' ? '/registration' : '/login'
   const otherLabel = mode === 'login' ? 'Create account' : 'Sign in'
   const otherText = mode === 'login' ? 'New to this app?' : 'Already have an account?'
@@ -149,7 +170,11 @@ function OryFlowScreen({ mode }: OryFlowPageProps): React.ReactElement {
           ? 'fatal'
           : verificationFailed
             ? 'unverified'
-            : 'form'
+            : sessionLost
+              ? 'session-lost'
+              : sessionExists
+                ? 'checking'
+                : 'form'
   const headingRef = useRef<HTMLHeadingElement>(null)
 
   // A swapped view unmounts the focused control; keep focus off the body.
@@ -195,7 +220,7 @@ function OryFlowScreen({ mode }: OryFlowPageProps): React.ReactElement {
           {statusText}
         </p>
         <CardContent className="space-y-5">
-          {isLoading ? (
+          {view === 'loading' || view === 'checking' ? (
             <div className="flex justify-center">
               <LoadingSpinner />
             </div>
@@ -224,7 +249,16 @@ function OryFlowScreen({ mode }: OryFlowPageProps): React.ReactElement {
                 {flow.fatalError}
               </p>
               <Button className="min-h-11 w-full" onClick={flow.restart}>
-                Start a new {mode === 'login' ? 'sign in' : 'registration'}
+                Start a new {startLabel}
+              </Button>
+            </div>
+          ) : view === 'session-lost' ? (
+            <div className="space-y-4">
+              <p className="text-sm text-destructive-text" role="alert">
+                Your session could not be confirmed. Start again to continue.
+              </p>
+              <Button className="min-h-11 w-full" onClick={startOver}>
+                Start a new {startLabel}
               </Button>
             </div>
           ) : verificationFailed ? (
