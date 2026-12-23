@@ -42,7 +42,13 @@ function safeReturnTo(state: unknown): string {
   )
 }
 
+/** A new mode, history entry or `?flow=` starts a fresh screen, so no state carries over. */
 export function OryFlowPage({ mode }: OryFlowPageProps): React.ReactElement {
+  const location = useLocation()
+  return <OryFlowScreen key={`${mode}:${location.key}:${location.search}`} mode={mode} />
+}
+
+function OryFlowScreen({ mode }: OryFlowPageProps): React.ReactElement {
   const location = useLocation()
   const formRef = useRef<HTMLFormElement | null>(null) as OryFlowFormHandle
   const flowId = new URLSearchParams(location.search).get('flow')
@@ -51,7 +57,7 @@ export function OryFlowPage({ mode }: OryFlowPageProps): React.ReactElement {
   const [sessionChecked, setSessionChecked] = useState(false)
   if (!isCheckingSession && !sessionChecked) setSessionChecked(true)
   const flow = useOryFlow(mode, flowId, formRef, sessionChecked && !isAuthenticated)
-  const attemptId = useRef(0)
+  const mounted = useRef(false)
   const [complete, setComplete] = useState(false)
   const [completeMessage, setCompleteMessage] = useState<string | null>(null)
   const [verificationFailed, setVerificationFailed] = useState(false)
@@ -59,12 +65,13 @@ export function OryFlowPage({ mode }: OryFlowPageProps): React.ReactElement {
   const [busy, setBusy] = useState(false)
   const [verifying, setVerifying] = useState(false)
 
+  // Late submit and session results from a replaced screen are dropped.
   useEffect(() => {
-    attemptId.current += 1
-    setComplete(false)
-    setCompleteMessage(null)
-    setVerificationFailed(false)
-  }, [mode, location.key, location.search])
+    mounted.current = true
+    return () => {
+      mounted.current = false
+    }
+  }, [])
 
   useEffect(() => {
     if (flow.sessionExists) void recheckOrySession()
@@ -88,10 +95,9 @@ export function OryFlowPage({ mode }: OryFlowPageProps): React.ReactElement {
   }
 
   async function finishSubmission(): Promise<void> {
-    const currentAttempt = ++attemptId.current
     setCompleteMessage(null)
     const result = await flow.submit()
-    if (attemptId.current !== currentAttempt) return
+    if (!mounted.current) return
     if (result.status === 'unknown') {
       // An authenticated answer redirects on render.
       await verifySession()
@@ -100,7 +106,7 @@ export function OryFlowPage({ mode }: OryFlowPageProps): React.ReactElement {
     if (result.status !== 'submitted') return
 
     const session = await verifySession()
-    if (attemptId.current !== currentAttempt) return
+    if (!mounted.current) return
     // Authenticated redirects on render; a superseded check belongs to whoever replaced it.
     if (session.status === 'authenticated' || session.status === 'superseded') return
     if (mode === 'registration' && session.status === 'signed-out') {
@@ -115,9 +121,8 @@ export function OryFlowPage({ mode }: OryFlowPageProps): React.ReactElement {
   }
 
   async function retryVerification(): Promise<void> {
-    const currentAttempt = ++attemptId.current
     const session = await verifySession()
-    if (attemptId.current !== currentAttempt) return
+    if (!mounted.current) return
     if (session.status === 'authenticated' || session.status === 'superseded') return
     if (session.status === 'failed') {
       setCompleteMessage(session.message)

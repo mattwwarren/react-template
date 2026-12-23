@@ -18,6 +18,8 @@ export interface OryFormFieldValue {
 
 export interface OryFlowNode {
   type: 'input' | 'text'
+  /** Stable across validation responses, so typed values survive a re-render. */
+  key: string
   group: string
   name?: string
   inputType?: string
@@ -155,6 +157,12 @@ export function projectOryFlow(mode: OryFlowMode, flow: BrowserFlow, sdkBase: st
   let submitLabel = mode === 'login' ? 'Sign in' : 'Create account'
   let hasUnsupportedMethods = false
   const nodes: OryFlowNode[] = []
+  const usedKeys = new Map<string, number>()
+  const nodeKey = (base: string): string => {
+    const seen = usedKeys.get(base) ?? 0
+    usedKeys.set(base, seen + 1)
+    return seen === 0 ? base : `${base}:${seen}`
+  }
 
   for (const node of flow.ui.nodes) {
     const messages = redactedTexts(node.messages, sensitiveValues)
@@ -166,6 +174,7 @@ export function projectOryFlow(mode: OryFlowMode, flow: BrowserFlow, sdkBase: st
     ) {
       nodes.push({
         type: 'text',
+        key: nodeKey(`${node.group}:text`),
         group: node.group,
         text: redactMessage(uiText(node.attributes.text) ?? '', sensitiveValues),
         messages,
@@ -192,6 +201,7 @@ export function projectOryFlow(mode: OryFlowMode, flow: BrowserFlow, sdkBase: st
 
     nodes.push({
       type: 'input',
+      key: nodeKey(`${node.group}:${attributes.name}`),
       group: node.group,
       name: attributes.name,
       inputType: attributes.type,

@@ -45,13 +45,13 @@ export function OryForm({
           ))}
         </div>
       ) : null}
-      {flow.nodes.map((node, index) => {
+      {flow.nodes.map((node) => {
         if (node.type === 'text') {
           return (
-            <div key={`text-${index}`}>
+            <div key={node.key}>
               {node.text ? <p className="text-sm text-muted-foreground">{node.text}</p> : null}
-              {node.messages.map((message, messageIndex) => (
-                <p key={messageIndex} className="mt-2 text-sm text-destructive" role="alert">
+              {node.messages.map((message) => (
+                <p key={message} className="mt-2 text-sm text-destructive" role="alert">
                   {message}
                 </p>
               ))}
@@ -60,7 +60,7 @@ export function OryForm({
         }
         if (!node.name) return null
 
-        const inputId = `${idPrefix}-${index}`
+        const inputId = `${idPrefix}-${node.key}`
         const messagesId = `${inputId}-messages`
         const hasError = node.messages.length > 0
         const inputType = ['email', 'password', 'text', 'tel', 'url', 'number'].includes(
@@ -70,7 +70,7 @@ export function OryForm({
           : 'text'
 
         return (
-          <div key={`${node.group}-${node.name}-${index}`} className="space-y-2">
+          <div key={node.key} className="space-y-2">
             <Label htmlFor={inputId}>{node.label || fallbackLabel(node.name)}</Label>
             <Input
               id={inputId}
@@ -87,8 +87,8 @@ export function OryForm({
             />
             {hasError ? (
               <div id={messagesId} className="space-y-1" role="alert">
-                {node.messages.map((message, messageIndex) => (
-                  <p key={messageIndex} className="text-sm text-destructive">
+                {node.messages.map((message) => (
+                  <p key={message} className="text-sm text-destructive">
                     {message}
                   </p>
                 ))}
