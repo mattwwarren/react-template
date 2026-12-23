@@ -1,11 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { ApiError, fetchApi } from '../client'
+import { mockDocuments } from '@/mocks/factories'
+import { ApiError, fetchApi, fetchApiFormData } from '../client'
+import { documentsApi } from '../documents'
 
 describe('API client', () => {
-  // Save original fetch
-  const originalFetch = global.fetch
+  let originalFetch: typeof global.fetch
 
   beforeEach(() => {
+    // Preserve the active MSW fetch interceptor while restoring per-test mocks.
+    originalFetch = global.fetch
     // Reset fetch mock before each test
     vi.clearAllMocks()
   })
@@ -162,18 +165,41 @@ describe('API client', () => {
         })
       )
     })
+  })
 
-    it('uses API_BASE_URL from environment', async () => {
-      global.fetch = vi.fn().mockResolvedValue({
-        ok: true,
-        status: 200,
-        json: async () => ({}),
-      })
+  describe('API_BASE_URL', () => {
+    // These env and module resets complement the fetch restoration above and
+    // src/test/setup.ts's afterEach MSW handler and mock-data reset.
+    afterEach(() => {
+      vi.unstubAllEnvs()
+      vi.resetModules()
+    })
 
-      await fetchApi('/users')
+    const loadApiBase = async (dev: boolean, apiUrl: string) => {
+      vi.stubEnv('DEV', dev)
+      vi.stubEnv('VITE_API_URL', apiUrl)
+      vi.resetModules()
+      const client = await import('../client')
+      return client.API_BASE_URL
+    }
 
-      // Should call with base URL + endpoint
-      expect(global.fetch).toHaveBeenCalledWith('http://localhost:4455/users', expect.any(Object))
+    it('uses the same-origin proxy path in development with any upstream setting', async () => {
+      expect(await loadApiBase(true, '')).toBe('/api')
+      expect(await loadApiBase(true, 'https://api.example.test/v1')).toBe('/api')
+    })
+
+    it('resolves an explicit production API base and trims trailing slashes', async () => {
+      expect(await loadApiBase(false, 'https://api.example.test/v1/')).toBe(
+        'https://api.example.test/v1'
+      )
+    })
+
+    it('resolves the production /api base against the current origin', async () => {
+      expect(await loadApiBase(false, '/api')).toBe(`${window.location.origin}/api`)
+    })
+
+    it('uses the production same-origin API route when the API URL is unset', async () => {
+      expect(await loadApiBase(false, '')).toBe(`${window.location.origin}/api`)
     })
   })
 
@@ -280,7 +306,7 @@ describe('API client', () => {
         ok: false,
         status: 403,
         statusText: 'Forbidden',
-        json: async () => ({ detail: 'User is not a member of the selected organization' }),
+        json: async () => ({ detail: ['User is not a member of the selected organization'] }),
       })
 
       try {
@@ -313,6 +339,60 @@ describe('API client', () => {
 
       expect(eventSpy).toHaveBeenCalled()
       window.removeEventListener('org:cleared', eventSpy)
+    })
+
+    it('injects valid and clears invalid organization IDs for multipart requests', async () => {
+      localStorage.setItem('selectedOrganizationId', VALID_UUID)
+      const formData = new FormData()
+      const consoleWarnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      global.fetch = vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => ({}),
+      })
+
+      await fetchApiFormData('/documents', formData)
+
+      expect(global.fetch).toHaveBeenCalledWith(
+        expect.any(String),
+        expect.objectContaining({
+          method: 'POST',
+          body: formData,
+          credentials: 'include',
+          headers: { 'X-Selected-Org': VALID_UUID },
+        })
+      )
+      localStorage.setItem('selectedOrganizationId', INVALID_UUID)
+      await fetchApiFormData('/documents', new FormData())
+
+      expect(localStorage.getItem('selectedOrganizationId')).toBeNull()
+      expect(consoleWarnSpy).toHaveBeenCalledWith(
+        'Invalid organization ID in localStorage, clearing:',
+        INVALID_UUID
+      )
+      consoleWarnSpy.mockRestore()
+    })
+  })
+
+  describe('documents API and shared MSW collection', () => {
+    it('paginates the shared collection and returns later uploads', async () => {
+      const initial = await documentsApi.list()
+      expect(initial).toMatchObject({ page: 1, size: 10, total: mockDocuments.length })
+
+      const page = await documentsApi.list({ page: 1, size: 2 })
+      expect(page.items).toHaveLength(2)
+      expect(page.pages).toBe(Math.ceil(mockDocuments.length / 2))
+
+      const file = new File(['document contents'], 'upload.txt', { type: 'text/plain' })
+      const uploaded = await documentsApi.upload(file, 'test-organization')
+      const result = await documentsApi.list({ page: 1, size: 100 })
+
+      expect(uploaded.filename).toBe('upload.txt')
+      expect(result.items).toContainEqual(uploaded)
+      expect(result.total).toBe(mockDocuments.length + 1)
+      await expect(fetchApiFormData('/documents', new FormData())).rejects.toMatchObject({
+        status: 422,
+      })
     })
   })
 })

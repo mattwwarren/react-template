@@ -1,5 +1,5 @@
-import { expect, test } from '@playwright/test'
 import { DIALOG_TIMEOUT } from './utils/constants'
+import { expect, test } from './utils/fixtures'
 
 test.describe('Users', () => {
   test('displays users list', async ({ page }) => {
@@ -28,16 +28,66 @@ test.describe('Users', () => {
   })
 
   test('can navigate to next page', async ({ page }) => {
+    // Acceptance: the browser always requests same-origin /api/users, while
+    // Vite strips /api before forwarding and MSW can intercept that same URL.
+    const matchesUsersUrl = (urlText: string, pageNumber: number) => {
+      const url = new URL(urlText)
+      return (
+        (url.pathname === '/users' || url.pathname === '/api/users') &&
+        url.searchParams.get('page') === String(pageNumber) &&
+        url.searchParams.get('size') === '10'
+      )
+    }
+    const armUsersPage = (pageNumber: number) =>
+      page
+        .waitForResponse(
+          (response) =>
+            response.request().method() === 'GET' &&
+            response.request().resourceType() === 'fetch' &&
+            matchesUsersUrl(response.url(), pageNumber)
+        )
+        .catch((error: Error) => error)
+    const expectRoute = (urlText: string, pageNumber: number) => {
+      const url = new URL(urlText)
+      expect(url.origin).toBe(new URL(page.url()).origin)
+      expect(url.pathname).toBe('/api/users')
+      expect(url.searchParams.get('page')).toBe(String(pageNumber))
+      expect(url.searchParams.get('size')).toBe('10')
+    }
+    const expectSuccessfulResponse = async (
+      responsePromise: ReturnType<typeof armUsersPage>,
+      pageNumber: number
+    ) => {
+      const response = await responsePromise
+      expect(response).not.toBeInstanceOf(Error)
+      if (response instanceof Error) throw response
+      expect(response.ok()).toBeTruthy()
+      expectRoute(response.url(), pageNumber)
+    }
+
+    const firstPage = armUsersPage(1)
     await page.goto('/users')
+    await expectSuccessfulResponse(firstPage, 1)
 
     // Wait for initial load
     await expect(page.getByText(/page 1 of/i)).toBeVisible()
+    await expect(page.locator('table tbody tr')).toHaveCount(10)
+    const nextButton = page.getByRole('button', { name: /next/i })
+    await nextButton.scrollIntoViewIfNeeded()
+    await nextButton.focus()
+    await expect(nextButton).toBeFocused()
+    await page.screenshot({ path: 'test-results/users/pagination-page-1.png', fullPage: true })
 
-    // Click next button
-    await page.getByRole('button', { name: /next/i }).click()
+    // Advance from the focused Next button with the keyboard.
+    const secondPage = armUsersPage(2)
+    await nextButton.press('Enter')
+    await expectSuccessfulResponse(secondPage, 2)
 
     // Should show page 2
     await expect(page.getByText(/page 2 of/i)).toBeVisible()
+    await expect(page.locator('table tbody tr')).toHaveCount(10)
+    await nextButton.scrollIntoViewIfNeeded()
+    await page.screenshot({ path: 'test-results/users/pagination-page-2.png', fullPage: true })
 
     // URL should update with page parameter
     await expect(page).toHaveURL(/page=2/)
@@ -166,9 +216,6 @@ test.describe('Users', () => {
     await expect(page.getByRole('table')).toBeVisible()
     await page.waitForSelector('table tbody tr')
 
-    // Count initial rows
-    const initialRowCount = await page.locator('table tbody tr').count()
-
     // Get the first user's name before deleting
     const firstRow = page.locator('table tbody tr').first()
     const userToDelete = await firstRow.locator('a').first().textContent()
@@ -190,16 +237,19 @@ test.describe('Users', () => {
     // Dialog should close
     await expect(page.getByRole('alertdialog')).not.toBeVisible({ timeout: DIALOG_TIMEOUT })
 
-    // User should be removed from the list
-    const newRowCount = await page.locator('table tbody tr').count()
-    expect(newRowCount).toBe(initialRowCount - 1)
+    // The deleted user's name should no longer appear (retrying assertion, not a one-shot count)
+    await expect(page.getByRole('link', { name: userToDelete as string })).toHaveCount(0)
 
-    // The deleted user's name should no longer appear
-    await expect(page.getByRole('link', { name: userToDelete as string })).not.toBeVisible()
+    // Total drops by one: the mock dataset has 25 users, so 24 remain after the delete
+    await expect(page.getByText(/of 24 results/i)).toBeVisible()
   })
 
   test('can cancel delete operation', async ({ page }) => {
-    await page.goto('/users')
+    // Pair the navigation with the users list request, so the table wait starts from the data load
+    const usersLoaded = page.waitForResponse(
+      (response) => response.request().method() === 'GET' && /\/users(\?|$)/.test(response.url())
+    )
+    await Promise.all([usersLoaded, page.goto('/users')])
 
     // Wait for data to load
     await expect(page.getByRole('table')).toBeVisible()

@@ -1,12 +1,21 @@
 import { HttpResponse, http } from 'msw'
 import { createDocument, mockDocuments, mockOrganizations } from '../factories'
+import { apiUrl, extractPaginationFromUrl, paginateArray } from './utils'
 
 // Mutable copy for CRUD operations
 let documents = [...mockDocuments]
 
 export const documentHandlers = [
+  // List the same mutable collection used by upload and delete.
+  http.get(apiUrl('/documents'), ({ request }) => {
+    const url = new URL(request.url)
+    const { page, size } = extractPaginationFromUrl(url)
+
+    return HttpResponse.json(paginateArray(documents, page, size))
+  }),
+
   // Upload (multipart/form-data)
-  http.post('*/documents', async ({ request }) => {
+  http.post(apiUrl('/documents'), async ({ request }) => {
     const formData = await request.formData()
     const file = formData.get('file') as File | null
 
@@ -31,7 +40,7 @@ export const documentHandlers = [
   }),
 
   // Get metadata
-  http.get('*/documents/:id', ({ params }) => {
+  http.get(apiUrl('/documents/:id'), ({ params }) => {
     const doc = documents.find((d) => d.id === params.id)
     if (!doc) {
       return new HttpResponse(null, { status: 404 })
@@ -40,7 +49,7 @@ export const documentHandlers = [
   }),
 
   // Download (returns mock file content)
-  http.get('*/documents/:id/download', ({ params }) => {
+  http.get(apiUrl('/documents/:id/download'), ({ params }) => {
     const doc = documents.find((d) => d.id === params.id)
     if (!doc) {
       return new HttpResponse(null, { status: 404 })
@@ -57,7 +66,7 @@ export const documentHandlers = [
   }),
 
   // Delete
-  http.delete('*/documents/:id', ({ params }) => {
+  http.delete(apiUrl('/documents/:id'), ({ params }) => {
     const idx = documents.findIndex((d) => d.id === params.id)
     if (idx === -1) {
       return new HttpResponse(null, { status: 404 })

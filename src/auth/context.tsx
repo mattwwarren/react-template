@@ -3,16 +3,19 @@ import { AuthContext } from './AuthContext'
 import { createAuthProvider, createMockProviderSync } from './providers'
 import type { AuthContextValue, AuthProviderImplementation, AuthProviderType } from './types'
 
-function getAuthProviderType(): AuthProviderType {
-  const envValue = import.meta.env.VITE_AUTH_PROVIDER as string | undefined
+const AUTH_PROVIDER_TYPES: AuthProviderType[] = ['mock', 'ory', 'auth0', 'keycloak', 'cognito']
+
+function isAuthProviderType(value: string): value is AuthProviderType {
+  return AUTH_PROVIDER_TYPES.includes(value as AuthProviderType)
+}
+
+function getAuthProviderType(envValue: string | undefined): AuthProviderType {
   if (!envValue || envValue === 'mock') {
     return 'mock'
   }
-  const validProviders: AuthProviderType[] = ['mock', 'ory', 'auth0', 'keycloak', 'cognito']
-  if (validProviders.includes(envValue as AuthProviderType)) {
-    return envValue as AuthProviderType
+  if (isAuthProviderType(envValue)) {
+    return envValue
   }
-  console.warn(`Invalid VITE_AUTH_PROVIDER: ${envValue}, falling back to mock`)
   return 'mock'
 }
 
@@ -59,12 +62,20 @@ function AuthProviderContent({
  * Mock provider loads synchronously; other providers load asynchronously.
  */
 export function AuthProvider({ children }: AuthProviderProps): React.ReactElement {
-  const providerType = getAuthProviderType()
+  const envProviderType = import.meta.env.VITE_AUTH_PROVIDER as string | undefined
+  const providerType = getAuthProviderType(envProviderType)
+
+  useEffect(() => {
+    if (envProviderType && !isAuthProviderType(envProviderType)) {
+      console.warn(`Invalid VITE_AUTH_PROVIDER: ${envProviderType}, falling back to mock`)
+    }
+  }, [])
 
   // Mock provider is always bundled and can be loaded synchronously
   // This avoids a loading flash for the most common case (development)
-  const initialProvider = providerType === 'mock' ? createMockProviderSync() : null
-  const [provider, setProvider] = useState<AuthProviderImplementation | null>(initialProvider)
+  const [provider, setProvider] = useState<AuthProviderImplementation | null>(() =>
+    providerType === 'mock' ? createMockProviderSync() : null
+  )
 
   useEffect(() => {
     // Skip async loading if we already have the mock provider

@@ -24,6 +24,7 @@ Thumbs.db
 coverage/
 playwright-report/
 test-results/
+__pycache__/
 
 # Debug
 npm-debug.log*
@@ -40,7 +41,13 @@ yarn-error.log*
 .devspace/
 
 # Generated (can be regenerated)
-src/api/generated/
+src/api/generated/*
+!src/api/generated/types.ts
 
 # Copier
 .templatized/
+
+# cw dispatch/review scratch artifacts
+.claude/cw-context.json*
+.claude/review-verdict.*
+.claude/prep-pr-state.json*
