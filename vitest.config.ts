@@ -25,8 +25,19 @@ const optionalAuthSdkResolver = {
   },
 }
 
-export default defineConfig({
-  plugins: [react(), optionalAuthSdkResolver],
+export default defineConfig(({ mode }) => ({
+  plugins: [
+    react(
+      mode === 'react-compiler'
+        ? {
+            babel: {
+              plugins: [['babel-plugin-react-compiler', {}]],
+            },
+          }
+        : {}
+    ),
+    optionalAuthSdkResolver,
+  ],
   resolve: {
     alias: {
       '@': path.resolve(__dirname, './src'),
@@ -64,4 +75,4 @@ export default defineConfig({
       ],
     },
   },
-})
+}))

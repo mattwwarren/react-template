@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from 'react'
+import { useEffect, useSyncExternalStore } from 'react'
 import { clearSelectedOrganization } from '@/lib/organization'
 import type { AuthProviderImplementation, AuthState, AuthUser } from '../types'
 
@@ -77,8 +77,6 @@ function logout(): void {
  * User state is persisted in localStorage.
  */
 export function createMockProvider(): AuthProviderImplementation {
-  ensureInitialized()
-
   const useAuthState = (): AuthState => {
     const user = useSyncExternalStore(subscribe, getSnapshot, getSnapshot)
     const loading = useSyncExternalStore(
@@ -86,6 +84,10 @@ export function createMockProvider(): AuthProviderImplementation {
       getLoadingSnapshot,
       () => false // Server snapshot - not loading on server
     )
+
+    useEffect(() => {
+      ensureInitialized()
+    }, [])
 
     return {
       user,
