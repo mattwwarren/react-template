@@ -5,7 +5,10 @@ export interface OryConfig {
 const SDK_URL_REQUIRED =
   'VITE_ORY_SDK_URL is required when Ory authentication is enabled. Set it to the public Kratos URL.'
 const SDK_URL_INVALID =
-  'VITE_ORY_SDK_URL must be an absolute HTTP(S) URL without credentials, query, or fragment.'
+  'VITE_ORY_SDK_URL must be an HTTP(S) URL or a path, without credentials, query, or fragment.'
+
+/** Carries a message that is safe and useful to show on screen. */
+export class OryConfigError extends Error {}
 
 export function isLocalOryMode(): boolean {
   return (
@@ -15,13 +18,14 @@ export function isLocalOryMode(): boolean {
 
 export function getOryConfig(): OryConfig {
   const configuredUrl = import.meta.env.VITE_ORY_SDK_URL?.trim()
-  if (!configuredUrl) throw new Error(SDK_URL_REQUIRED)
+  if (!configuredUrl) throw new OryConfigError(SDK_URL_REQUIRED)
 
   let sdkUrl: URL
   try {
-    sdkUrl = new URL(configuredUrl)
+    // A relative value such as `/.ory` addresses a same-origin proxy.
+    sdkUrl = new URL(configuredUrl, window.location.origin)
   } catch {
-    throw new Error(SDK_URL_INVALID)
+    throw new OryConfigError(SDK_URL_INVALID)
   }
 
   if (
@@ -31,7 +35,7 @@ export function getOryConfig(): OryConfig {
     sdkUrl.search ||
     sdkUrl.hash
   ) {
-    throw new Error(SDK_URL_INVALID)
+    throw new OryConfigError(SDK_URL_INVALID)
   }
 
   return { sdkUrl: sdkUrl.toString().replace(/\/+$/, '') }

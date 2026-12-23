@@ -1,5 +1,5 @@
 import { act, waitFor } from '@testing-library/react'
-import { delay, HttpResponse, http } from 'msw'
+import { HttpResponse, http } from 'msw'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { recheckOrySession } from '@/auth/providers/ory'
 import {
@@ -76,12 +76,16 @@ describe('OryFlowPage session verification', () => {
 
   it('keeps "Retry verification" single-flight and announces it', async () => {
     let checks = 0
+    let release: () => void = () => {}
+    const held = new Promise<void>((resolve) => {
+      release = resolve
+    })
     const failing = () => new HttpResponse(null, { status: 500 })
     const { view } = await submitThenVerify('login', [
       failing,
       async () => {
         checks += 1
-        await delay(50)
+        await held
         return sessionResponse()
       },
     ])
@@ -92,6 +96,7 @@ describe('OryFlowPage session verification', () => {
 
     expect(view.getByText('Checking your session…')).toBeInTheDocument()
     await waitFor(() => expect(checks).toBe(1))
+    release()
     expect(await view.findByRole('heading', { name: 'Users' })).toBeInTheDocument()
     expect(checks).toBe(1)
   })

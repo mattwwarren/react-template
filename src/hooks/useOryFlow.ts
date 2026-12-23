@@ -1,7 +1,7 @@
 import type { LoginFlow, RegistrationFlow } from '@ory/client-fetch'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useRef, useState } from 'react'
-import { getOryConfig } from '@/auth/oryConfig'
+import { getOryConfig, OryConfigError } from '@/auth/oryConfig'
 import {
   buildOryUpdateBody,
   extractOryCsrfToken,
@@ -238,9 +238,11 @@ export function useOryFlow(
     /** Replaces the form: the flow is gone or never arrived. */
     fatalError: expired
       ? 'This flow has expired. Start a new flow to continue.'
-      : failedToLoad
-        ? 'The Ory flow could not be loaded. Check the connection and try again.'
-        : null,
+      : query.error instanceof OryConfigError
+        ? query.error.message
+        : failedToLoad
+          ? 'The Ory flow could not be loaded. Check the connection and try again.'
+          : null,
     /** Shown beside the form, which stays usable. */
     submitError: submissionMessage,
     unknownOutcome,

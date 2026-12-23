@@ -1,6 +1,6 @@
 import type { FrontendApi, Session } from '@ory/client-fetch'
 import { clearSelectedOrganization } from '@/lib/organization'
-import { getOryConfig, isLocalOryMode } from '../oryConfig'
+import { getOryConfig, isLocalOryMode, OryConfigError } from '../oryConfig'
 import type { AuthProviderImplementation, AuthState } from '../types'
 import { createExternalAuthStore } from './createExternalStore'
 
@@ -41,7 +41,7 @@ function responseStatus(error: unknown): number | undefined {
 }
 
 function sessionError(error: unknown): string {
-  if (error instanceof Error && error.message.includes('VITE_ORY_SDK_URL')) return error.message
+  if (error instanceof OryConfigError) return error.message
   if (responseStatus(error) === 403) {
     return 'Ory requires another verification step before this session can be used.'
   }

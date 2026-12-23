@@ -1,5 +1,5 @@
 import { HttpResponse, http } from 'msw'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   browserFlow,
   cleanupOry,
@@ -121,5 +121,19 @@ describe('OryFlowPage unsupported methods', () => {
     expect(button).toHaveAttribute('aria-disabled', 'true')
     await view.user.click(button)
     expect(writes).toBe(0)
+  })
+})
+
+describe('OryFlowPage configuration', () => {
+  it.each([
+    ['', /VITE_ORY_SDK_URL is required/],
+    ['ftp://kratos.example.test', /VITE_ORY_SDK_URL must be/],
+  ])('names the configuration problem for SDK URL "%s"', async (url, message) => {
+    vi.stubEnv('VITE_ORY_SDK_URL', url)
+
+    const view = renderOry('/login')
+
+    expect(await view.findByRole('alert')).toHaveTextContent(message)
+    expect(view.queryByText(/check the connection/i)).not.toBeInTheDocument()
   })
 })
