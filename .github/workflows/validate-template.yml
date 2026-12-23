@@ -247,6 +247,19 @@ jobs:
               errors.append("generated environment files are missing")
           elif env.read_bytes() != local.read_bytes():
               errors.append(".env.development.local differs from .env.example")
+          ignores = {
+              ".gitignore": ("__pycache__/", ".claude/cw-context.json*", ".claude/review-verdict.*", ".claude/prep-pr-state.json*"),
+              "biome.json": ('"!**/.claude/cw-context.json*"', '"!**/.claude/review-verdict.*"', '"!**/.claude/prep-pr-state.json*"', '"!.cw"'),
+          }
+          for rel, kept in ignores.items():
+              p = root / rel
+              if not p.is_file():
+                  errors.append(f"required project file is missing: {rel}")
+                  continue
+              content = p.read_text(encoding="utf-8")
+              errors.extend(f"project exclusion is missing from {rel}: {e}" for e in kept if e not in content)
+              if ".templatized" in content:
+                  errors.append(f"template staging exclusion remains in {rel}")
           quickstart = root / "QUICKSTART.md"
           if (
               env.is_file()

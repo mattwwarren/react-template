@@ -102,10 +102,10 @@ rsync -a "${RSYNC_EXCLUDES[@]}" "${PROJECT_ROOT}/" "${OUTPUT_DIR}/"
 
 echo "  Copied $(find "${OUTPUT_DIR}" -type f | wc -l) files"
 
-# Drop staging/worker ignores only; preserve project exclusions.
-[[ -f "${OUTPUT_DIR}/.gitignore" ]] && sed -i -E '/^(# Copier|\.templatized\/|# cw dispatch\/review scratch artifacts|\.claude\/cw-context\.json.*|\.claude\/review-verdict\.(json|md)|\.claude\/prep-pr-state\.json\*)$/d' "${OUTPUT_DIR}/.gitignore"
+# Drop Copier staging ignores only; preserve project and worker-scratch exclusions.
+[[ -f "${OUTPUT_DIR}/.gitignore" ]] && sed -i -E '/^(# Copier|\.templatized\/)$/d' "${OUTPUT_DIR}/.gitignore"
 if [[ -f "${OUTPUT_DIR}/biome.json" ]]; then
-    sed -i -E '/^[[:space:]]*"(!\*\*\/\.templatized|!\*\*\/\.claude\/cw-context\.json\*|!\*\*\/\.claude\/review-verdict\.(json|md)|!\*\*\/\.claude\/prep-pr-state\.json\*|!\.cw)",[[:space:]]*$/d' "${OUTPUT_DIR}/biome.json"
+    sed -i -E '/^[[:space:]]*"!\*\*\/\.templatized",[[:space:]]*$/d' "${OUTPUT_DIR}/biome.json"
     python3 -c 'import json, sys; json.load(open(sys.argv[1], encoding="utf-8"))' "${OUTPUT_DIR}/biome.json"
 fi
 
