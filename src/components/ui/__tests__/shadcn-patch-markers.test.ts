@@ -177,4 +177,46 @@ describe('shadcn registry parity', () => {
       'dropdown-menu.tsx: expected one exact type-only patch line, found 0'
     )
   })
+
+  it.each<[string, string, (source: string) => string, string]>([
+    [
+      'a marker separated from its patch line',
+      'dropdown-menu.tsx',
+      (source) => {
+        const { marker } = TYPE_PATCHES['dropdown-menu.tsx']
+        return source.replace(`${marker}\n`, `${marker}\n\n`)
+      },
+      'dropdown-menu.tsx: patch marker must be immediately above its changed line',
+    ],
+    [
+      'a type patch in an unlisted file',
+      'button.tsx',
+      (source) => `${source}const patched = value as NonNullable<typeof value>\n`,
+      'button.tsx: unexpected exactOptionalPropertyTypes patch',
+    ],
+    [
+      'a reverted FormMessage colour role',
+      'form.tsx',
+      (source) => source.replace(FORM_ROLES[1][1], FORM_ROLES[1][2]),
+      'form.tsx: expected one FormMessage colour-role substitution, found 0',
+    ],
+    [
+      'a misplaced colour substitution',
+      'form.tsx',
+      (source) => `${source.replace(FORM_ROLES[0][1], FORM_ROLES[0][2])}${FORM_ROLES[0][1]}\n`,
+      'form.tsx: registry digest mismatch',
+    ],
+    [
+      'a missing sonner marker',
+      'sonner.tsx',
+      (source) => source.replace(`${TYPE_PATCHES['sonner.tsx'].marker}\n`, ''),
+      'sonner.tsx: expected one exact patch marker, found 0',
+    ],
+  ])('rejects %s', (_name, file, mutate, problem) => {
+    const original = readSources()
+    const source = original[file] ?? ''
+    const mutated = mutate(source)
+    expect(mutated).not.toBe(source)
+    expect(verifySources({ ...original, [file]: mutated })).toContain(problem)
+  })
 })
