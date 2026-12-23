@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
-import { Link, useLocation, useNavigate } from 'react-router-dom'
+import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom'
 import type { OryFlowMode } from '@/auth/oryForm'
 import { recheckOrySession } from '@/auth/providers/ory'
+import { useAuth } from '@/auth/useAuth'
 import { LoadingSpinner } from '@/components/shared'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -46,7 +47,11 @@ export function OryFlowPage({ mode }: OryFlowPageProps): React.ReactElement {
   const navigate = useNavigate()
   const formRef = useRef<HTMLFormElement | null>(null) as OryFlowFormHandle
   const flowId = new URLSearchParams(location.search).get('flow')
-  const flow = useOryFlow(mode, flowId, formRef)
+  const { isAuthenticated, isLoading: isCheckingSession } = useAuth()
+  // Latches: later rechecks set the store loading again and must not unmount the form.
+  const [sessionChecked, setSessionChecked] = useState(false)
+  if (!isCheckingSession && !sessionChecked) setSessionChecked(true)
+  const flow = useOryFlow(mode, flowId, formRef, sessionChecked && !isAuthenticated)
   const attemptId = useRef(0)
   const [complete, setComplete] = useState(false)
   const [completeMessage, setCompleteMessage] = useState<string | null>(null)
@@ -58,6 +63,10 @@ export function OryFlowPage({ mode }: OryFlowPageProps): React.ReactElement {
     setCompleteMessage(null)
     setVerificationFailed(false)
   }, [mode, location.key, location.search])
+
+  useEffect(() => {
+    if (flow.sessionExists) void recheckOrySession()
+  }, [flow.sessionExists])
 
   async function finishSubmission(): Promise<void> {
     const currentAttempt = ++attemptId.current
@@ -112,7 +121,9 @@ export function OryFlowPage({ mode }: OryFlowPageProps): React.ReactElement {
   const otherLabel = mode === 'login' ? 'Create account' : 'Sign in'
   const otherText = mode === 'login' ? 'New to this app?' : 'Already have an account?'
 
-  if (flow.isLoading) {
+  if (isAuthenticated) return <Navigate to={safeReturnTo(location.state)} replace />
+
+  if (!sessionChecked || flow.isLoading) {
     return (
       <main className="flex min-h-screen items-center justify-center bg-muted/40 p-4">
         <div className="flex items-center gap-3" role="status" aria-live="polite">

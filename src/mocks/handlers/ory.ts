@@ -85,16 +85,23 @@ function bodyError(): Response {
   )
 }
 
+/** Kratos refuses a new browser flow while a session cookie is valid. */
+function createFlow(mode: OryMode, csrf: string): Response {
+  return currentUser
+    ? HttpResponse.json(fixture.sessionAlreadyAvailable, { status: 400 })
+    : HttpResponse.json(browserFlow(mode, csrf))
+}
+
 export const oryHandlers = [
   http.get(apiUrl('/__ory/sessions/whoami'), () => {
     return currentUser ? HttpResponse.json(currentUser) : new HttpResponse(null, { status: 401 })
   }),
 
   http.get(apiUrl('/__ory/self-service/login/browser'), () => {
-    return HttpResponse.json(browserFlow('login', LOGIN_CSRF))
+    return createFlow('login', LOGIN_CSRF)
   }),
   http.get(apiUrl('/__ory/self-service/registration/browser'), () => {
-    return HttpResponse.json(browserFlow('registration', REGISTRATION_CSRF))
+    return createFlow('registration', REGISTRATION_CSRF)
   }),
   http.get(apiUrl('/__ory/self-service/login/flows'), ({ request }) => {
     const id = new URL(request.url).searchParams.get('id')

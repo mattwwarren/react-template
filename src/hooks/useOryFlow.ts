@@ -29,18 +29,33 @@ function statusOf(error: unknown): number | undefined {
   return typeof response.status === 'number' ? response.status : undefined
 }
 
-async function validationFlow(
-  error: unknown,
-  mode: OryFlowMode
-): Promise<LoginFlow | RegistrationFlow | null> {
+class OrySessionExistsError extends Error {}
+
+async function errorBody(error: unknown): Promise<unknown> {
   if (typeof error !== 'object' || error === null || !('response' in error)) return null
   const response = error.response
   if (typeof response !== 'object' || response === null || !('clone' in response)) return null
   const clone = response.clone
   if (typeof clone !== 'function') return null
   try {
-    const body: unknown = await clone.call(response).json()
-    return parseOryFlow(mode, body)
+    return await clone.call(response).json()
+  } catch {
+    return null
+  }
+}
+
+async function isSessionAlreadyAvailable(error: unknown): Promise<boolean> {
+  if (statusOf(error) !== 400) return false
+  const body = (await errorBody(error)) as { error?: { id?: unknown } } | null
+  return body?.error?.id === 'session_already_available'
+}
+
+async function validationFlow(
+  error: unknown,
+  mode: OryFlowMode
+): Promise<LoginFlow | RegistrationFlow | null> {
+  try {
+    return parseOryFlow(mode, await errorBody(error))
   } catch {
     return null
   }
@@ -70,7 +85,29 @@ function formFields(form: HTMLFormElement) {
   })
 }
 
-export function useOryFlow(mode: OryFlowMode, flowId: string | null, form: OryFlowFormHandle) {
+async function fetchFlow(mode: OryFlowMode, flowId: string | null) {
+  const client = await createOryFrontendApi()
+  try {
+    if (mode === 'login') {
+      return flowId
+        ? await client.getLoginFlowRaw({ id: flowId })
+        : await client.createBrowserLoginFlowRaw({})
+    }
+    return flowId
+      ? await client.getRegistrationFlowRaw({ id: flowId })
+      : await client.createBrowserRegistrationFlowRaw({})
+  } catch (error) {
+    if (await isSessionAlreadyAvailable(error)) throw new OrySessionExistsError()
+    throw error
+  }
+}
+
+export function useOryFlow(
+  mode: OryFlowMode,
+  flowId: string | null,
+  form: OryFlowFormHandle,
+  enabled: boolean
+) {
   const queryClient = useQueryClient()
   const csrfToken = useRef('')
   const [restartNonce, setRestartNonce] = useState(0)
@@ -82,20 +119,12 @@ export function useOryFlow(mode: OryFlowMode, flowId: string | null, form: OryFl
   const query = useQuery({
     queryKey,
     queryFn: async () => {
-      const client = await createOryFrontendApi()
-      const response =
-        mode === 'login'
-          ? flowToResume
-            ? await client.getLoginFlowRaw({ id: flowToResume })
-            : await client.createBrowserLoginFlowRaw({})
-          : flowToResume
-            ? await client.getRegistrationFlowRaw({ id: flowToResume })
-            : await client.createBrowserRegistrationFlowRaw({})
+      const response = await fetchFlow(mode, flowToResume)
       const rawFlow = parseOryFlow(mode, await response.raw.json())
       csrfToken.current = extractOryCsrfToken(rawFlow)
       return projectOryFlow(mode, rawFlow, getOryConfig().sdkUrl)
     },
-    enabled: !unknownOutcome,
+    enabled: enabled && !unknownOutcome,
     retry: false,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
@@ -124,6 +153,7 @@ export function useOryFlow(mode: OryFlowMode, flowId: string | null, form: OryFl
         return { status: 'submitted' }
       } catch (error) {
         const status = statusOf(error)
+        if (await isSessionAlreadyAvailable(error)) return { status: 'submitted' }
         if (status === 400) {
           const updatedFlow = await validationFlow(error, mode)
           if (!updatedFlow) return { status: 'failed' }
@@ -200,13 +230,14 @@ export function useOryFlow(mode: OryFlowMode, flowId: string | null, form: OryFl
   const expired = errorStatus === 403 || errorStatus === 404 || errorStatus === 410
   const errorMessage = expired
     ? 'This flow has expired. Start a new flow to continue.'
-    : query.error
+    : query.error && !(query.error instanceof OrySessionExistsError)
       ? 'The Ory flow could not be loaded. Check the connection and try again.'
       : submissionMessage
 
   return {
     flow: query.data,
-    isLoading: query.isLoading,
+    isLoading: query.isPending,
+    sessionExists: query.error instanceof OrySessionExistsError,
     isSubmitting: mutation.isPending,
     error: errorMessage,
     expired,

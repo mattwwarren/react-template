@@ -2,49 +2,26 @@ import { waitFor } from '@testing-library/react'
 import { HttpResponse, http } from 'msw'
 import { StrictMode } from 'react'
 import { Route, Routes } from 'react-router-dom'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import observedFlows from '@/mocks/fixtures/ory.json'
-import { apiUrl } from '@/mocks/handlers/utils'
+import {
+  browserFlow,
+  cleanupOry,
+  LOGIN_BROWSER,
+  LOGIN_FLOWS,
+  LOGIN_UPDATE,
+  REGISTRATION_BROWSER,
+  REGISTRATION_UPDATE,
+  sessionResponse,
+  stubOryEnv,
+  WHOAMI,
+} from '@/test/ory'
 import { server } from '@/test/setup'
 import { renderWithProviders } from '@/test/utils'
 import { OryFlowPage } from '../OryFlowPage'
 
-const LOGIN_BROWSER = apiUrl('/__ory/self-service/login/browser')
-const LOGIN_FLOWS = apiUrl('/__ory/self-service/login/flows')
-const LOGIN_UPDATE = apiUrl('/__ory/self-service/login')
-const REGISTRATION_BROWSER = apiUrl('/__ory/self-service/registration/browser')
-const REGISTRATION_UPDATE = apiUrl('/__ory/self-service/registration')
-const WHOAMI = apiUrl('/__ory/sessions/whoami')
-
-function browserFlow(mode: 'login' | 'registration', csrfToken: string) {
-  const flow = structuredClone(observedFlows[mode])
-  const methodNode = flow.ui.nodes.find(
-    (node) => node.type === 'input' && node.attributes.name === 'csrf_token'
-  )
-  if (methodNode?.type === 'input') methodNode.attributes.value = csrfToken
-  flow.ui.action = `${import.meta.env.VITE_ORY_SDK_URL}/self-service/${mode}?flow=${flow.id}`
-  return flow
-}
-
-function sessionResponse() {
-  return HttpResponse.json({
-    identity: {
-      id: 'ory-user',
-      traits: { email: 'person@example.test', name: { first: 'Pat', last: 'Lee' } },
-    },
-  })
-}
-
-beforeEach(() => {
-  vi.stubEnv('VITE_AUTH_PROVIDER', 'ory')
-  vi.stubEnv('VITE_ORY_HOSTED_UI', 'false')
-  vi.stubEnv('VITE_ORY_SDK_URL', 'http://localhost:3000/api/__ory')
-})
-
-afterEach(() => {
-  server.resetHandlers()
-  vi.unstubAllEnvs()
-})
+beforeEach(stubOryEnv)
+afterEach(cleanupOry)
 
 describe('OryFlowPage', () => {
   it('renders flow nodes and keeps non-secret controls after a 400 before verifying login', async () => {
@@ -81,7 +58,6 @@ describe('OryFlowPage', () => {
         </Routes>
       </StrictMode>,
       {
-        withAuth: false,
         routerProps: {
           initialEntries: [{ pathname: '/login', state: { from: { pathname: '/users' } } }],
         },
@@ -107,6 +83,7 @@ describe('OryFlowPage', () => {
   it('resumes a flow from its URL and offers a restart after expiry', async () => {
     let createCount = 0
     server.use(
+      http.get(WHOAMI, () => HttpResponse.json({}, { status: 401 })),
       http.get(LOGIN_FLOWS, ({ request }) => {
         const flow = new URL(request.url).searchParams.get('id')
         expect(flow).toBe('ory-expired-flow')
@@ -125,7 +102,7 @@ describe('OryFlowPage', () => {
       <Routes>
         <Route path="/login" element={<OryFlowPage mode="login" />} />
       </Routes>,
-      { withAuth: false, routerProps: { initialEntries: ['/login?flow=ory-expired-flow'] } }
+      { routerProps: { initialEntries: ['/login?flow=ory-expired-flow'] } }
     )
 
     expect(await view.findByRole('alert')).toHaveTextContent(/expired/i)
@@ -151,7 +128,7 @@ describe('OryFlowPage', () => {
       <Routes>
         <Route path="/registration" element={<OryFlowPage mode="registration" />} />
       </Routes>,
-      { withAuth: false, routerProps: { initialEntries: ['/registration'] } }
+      { routerProps: { initialEntries: ['/registration'] } }
     )
 
     await user.type(await view.findByLabelText(/e-mail/i), 'person@example.test')
