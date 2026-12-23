@@ -155,10 +155,8 @@ Cookie/session-based, provider-pluggable:
   SDK isn't installed. Mock loads synchronously to avoid a loading flash;
   real providers load async.
 - The Ory provider is redirect-based (Kratos self-service flows) and
-  requires `VITE_ORY_SDK_URL`. Ory, Keycloak, and Cognito share a
-  `useSyncExternalStore` external-store factory (`createExternalStore.ts`);
-  Auth0 currently hand-rolls an equivalent store — a candidate for
-  migrating onto the shared factory.
+  requires `VITE_ORY_SDK_URL`. Ory, Auth0, Keycloak, and Cognito share a
+  `useSyncExternalStore` external-store factory (`createExternalStore.ts`).
 - There is deliberately no client-side token refresh — session lifetime is
   the IdP/backend's problem, carried by the httpOnly cookie.
 - Multi-tenancy: the selected organization lives in localStorage
