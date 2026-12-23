@@ -53,6 +53,7 @@ echo -e "${GREEN}[1/7] Copying project (excluding dev artifacts)...${NC}"
 
 EXCLUDE_PATTERNS=(
     ".git"
+    ".cw"
     "node_modules"
     "dist"
     ".templatized"
@@ -70,13 +71,19 @@ EXCLUDE_PATTERNS=(
     ".*_cache"
     ".claude/cw-context.json*"
     ".claude/review-verdict.*"
+    ".claude/prep-pr-state.json*"
     ".claude/commands/ship-it.md"
     "*.log"
     # Template infrastructure files (not for generated projects)
     ".github/workflows/publish-template.yml"
     ".github/workflows/validate-template.yml"
     "scripts/templatize.sh"
+    "scripts/templatize-deployment.sh"
     "tests/test_tasks.py"
+    "scripts/test/copier-update.sh"
+    "scripts/test/ci-local.test.mjs"
+    "scripts/test/ci-local-fixture.mjs"
+    ".cw"
     # cw dispatch/review scratch artifacts (headless workers must not templatize these)
     ".claude/cw-context.json*"
     ".claude/review-verdict.*"
@@ -95,10 +102,20 @@ rsync -a "${RSYNC_EXCLUDES[@]}" "${PROJECT_ROOT}/" "${OUTPUT_DIR}/"
 echo "  Copied $(find "${OUTPUT_DIR}" -type f | wc -l) files"
 
 # Drop staging/worker ignores only; preserve project exclusions.
-[[ -f "${OUTPUT_DIR}/.gitignore" ]] && sed -i -E '/^(# Copier|\.templatized\/|# cw dispatch\/review scratch artifacts|\.claude\/cw-context\.json.*|\.claude\/review-verdict\.(json|md))$/d' "${OUTPUT_DIR}/.gitignore"
+[[ -f "${OUTPUT_DIR}/.gitignore" ]] && sed -i -E '/^(# Copier|\.templatized\/|# cw dispatch\/review scratch artifacts|\.claude\/cw-context\.json.*|\.claude\/review-verdict\.(json|md)|\.claude\/prep-pr-state\.json\*)$/d' "${OUTPUT_DIR}/.gitignore"
 if [[ -f "${OUTPUT_DIR}/biome.json" ]]; then
-    sed -i -E '/^[[:space:]]*"(!\*\*\/\.templatized|!\*\*\/\.claude\/cw-context\.json\*|!\*\*\/\.claude\/review-verdict\.(json|md)|!\.cw)",[[:space:]]*$/d' "${OUTPUT_DIR}/biome.json"
+    sed -i -E '/^[[:space:]]*"(!\*\*\/\.templatized|!\*\*\/\.claude\/cw-context\.json\*|!\*\*\/\.claude\/review-verdict\.(json|md)|!\*\*\/\.claude\/prep-pr-state\.json\*|!\.cw)",[[:space:]]*$/d' "${OUTPUT_DIR}/biome.json"
     python3 -c 'import json, sys; json.load(open(sys.argv[1], encoding="utf-8"))' "${OUTPUT_DIR}/biome.json"
+fi
+
+# Keep local part-selection coverage out of generated projects, including its CI step.
+CI_WORKFLOW="${OUTPUT_DIR}/.github/workflows/ci.yml"
+if [[ -f "${CI_WORKFLOW}" ]] && grep -qF 'scripts/test/ci-local.test.mjs' "${CI_WORKFLOW}"; then
+    sed -i '/^      - name: Test local CI part selection$/,+1d' "${CI_WORKFLOW}"
+    if grep -qF 'scripts/test/ci-local.test.mjs' "${CI_WORKFLOW}"; then
+        echo -e "${RED}ERROR: failed to remove ci-local part-selection test step${NC}"
+        exit 1
+    fi
 fi
 
 # Placeholder syntax for TSX files (avoids Jinja2 conflict with JSX)
@@ -124,6 +141,9 @@ assert_templated() {
     fi
 }
 
+# shellcheck source=scripts/templatize-deployment.sh
+source "${SCRIPT_DIR}/templatize-deployment.sh"
+
 # Step 2: Replace references in config files that become .jinja templates
 echo -e "${GREEN}[2/7] Templating config files (.jinja)...${NC}"
 
@@ -131,6 +151,8 @@ echo -e "${GREEN}[2/7] Templating config files (.jinja)...${NC}"
 JINJA_TEMPLATE_FILES=(
     "package.json"
     "devspace.yaml"
+    "scripts/k3d-up.sh"
+    "scripts/k3d-down.sh"
     "docker/Dockerfile"
     "index.html"
     "playwright.config.ts"
@@ -139,6 +161,8 @@ JINJA_TEMPLATE_FILES=(
 
 for file in "${JINJA_TEMPLATE_FILES[@]}"; do
     if [[ -f "${OUTPUT_DIR}/${file}" ]]; then
+        template_deployment_defaults "${file}" "${OUTPUT_DIR}/${file}"
+
         # Replace hardcoded values with Jinja2 variables
         if grep -q "react-template" "${OUTPUT_DIR}/${file}" 2>/dev/null; then
             sed -i "s/react-template/${SED_SLUG}/g" "${OUTPUT_DIR}/${file}"
@@ -154,14 +178,13 @@ for file in "${JINJA_TEMPLATE_FILES[@]}"; do
         fi
         if [[ "${file}" == "devspace.yaml" ]]; then
             # Wire k8s dev-container env defaults to the same copier answers as
-            # .env.development (ticket #14). Only the VITE_USE_MOCKS literal and
-            # the API_URL var default are templated; `value: ${API_URL}` is
+            # .env.development (ticket #14). Only the VITE_USE_MOCKS literal is
+            # handled here; the API_URL var default is targeted above. Its
+            # `value: ${API_URL}` is
             # DevSpace runtime interpolation and API_URL keeps `source: env`,
             # so an invocation-time env var still overrides the rendered default.
             sed -i "s|value: \"false\"|value: \"{{ 'true' if use_mocks else 'false' }}\"|" "${OUTPUT_DIR}/${file}"
-            sed -i "s|default: \"http://fastapi-template.warren-enterprises-ltd.svc.cluster.local\"|default: \"{{ api_url }}\"|" "${OUTPUT_DIR}/${file}"
             assert_templated "${OUTPUT_DIR}/${file}" "value: \"{{ 'true' if use_mocks else 'false' }}\""
-            assert_templated "${OUTPUT_DIR}/${file}" "default: \"{{ api_url }}\""
         fi
         if [[ "${file}" == "package.json" ]]; then
             assert_templated "${OUTPUT_DIR}/${file}" "\"description\": {{ description | tojson }}"
@@ -171,6 +194,14 @@ for file in "${JINJA_TEMPLATE_FILES[@]}"; do
         echo "  Templated: ${file} -> ${file}.jinja"
     fi
 done
+
+# The answers-file name is templated too, so Copier can honor
+# _copier_conf.answers_file when rendering this file.
+cat > "${OUTPUT_DIR}/{{ _copier_conf.answers_file }}.jinja" <<'ANSWERS_TEMPLATE'
+# Generated by Copier. Do not edit by hand.
+{{ _copier_answers | to_nice_yaml -}}
+ANSWERS_TEMPLATE
+assert_templated "${OUTPUT_DIR}/{{ _copier_conf.answers_file }}.jinja" "{{ _copier_answers | to_nice_yaml -}}"
 
 # Step 3: Wire non-identity copier answers into env files and vite config
 echo -e "${GREEN}[3/7] Wiring copier answers into env and vite config (.jinja)...${NC}"
@@ -257,10 +288,14 @@ done < <(find "${OUTPUT_DIR}" -type f -name '*.md' -print0)
 MD_COUNT=0
 for mdfile in "${OUTPUT_DIR}"/*.md; do
     if [[ -f "$mdfile" ]]; then
+        template_deployment_defaults "$(basename "$mdfile")" "$mdfile"
         # Check for any Jinja2 or project references
         if grep -qE "react-template|React Template|\{\{|\{%" "$mdfile" 2>/dev/null; then
+            # Keep the public template locator on Copier command lines literal.
+            sed -i 's|gh:mattwwarren/react-template|__UPSTREAM_COPIER_LOCATOR__|g' "$mdfile"
             sed -i "s/react-template/${SED_SLUG}/g" "$mdfile"
             sed -i "s/React Template/${SED_NAME}/g" "$mdfile"
+            sed -i 's|__UPSTREAM_COPIER_LOCATOR__|gh:mattwwarren/react-template|g' "$mdfile"
             mv "$mdfile" "${mdfile}.jinja"
             ((MD_COUNT++)) || true
             echo "  Templated: $(basename "$mdfile") -> $(basename "$mdfile").jinja"
@@ -283,21 +318,8 @@ if [[ -d "${OUTPUT_DIR}/.claude" ]]; then
     echo "  Updated ${CLAUDE_COUNT} files in .claude/"
 fi
 
-# deployment/ directory - Kubernetes manifests
-if [[ -d "${OUTPUT_DIR}/deployment" ]]; then
-    DEPLOY_COUNT=0
-    while IFS= read -r -d '' file; do
-        if grep -qE "react-template|react_template" "$file" 2>/dev/null; then
-            sed -i "s/react-template/${SED_SLUG}/g" "$file"
-            sed -i "s/react_template/${SED_SLUG_UNDERSCORE}/g" "$file"
-            # Rename so copier renders it (_templates_suffix: ".jinja");
-            # otherwise the Jinja above ships verbatim.
-            mv "$file" "${file}.jinja"
-            ((DEPLOY_COUNT++)) || true
-        fi
-    done < <(find "${OUTPUT_DIR}/deployment" -type f \( -name "*.yaml" -o -name "*.yml" \) -print0 2>/dev/null)
-    echo "  Templated ${DEPLOY_COUNT} files in deployment/ (.jinja)"
-fi
+# Kubernetes manifest rendering is part of the deployment templating helper.
+template_deployment_manifests "${OUTPUT_DIR}" "${SED_SLUG}" "${SED_SLUG_UNDERSCORE}"
 
 # tests/ directory - test files that reference project name.
 # Only .ts/.js: these get real Jinja + a .jinja rename. .tsx is excluded because
@@ -337,6 +359,9 @@ fi
 # Verify _tasks.py preserved
 [[ -f "${OUTPUT_DIR}/_tasks.py" ]] || { echo -e "${RED}  ERROR: _tasks.py not found${NC}"; exit 1; }
 echo "  Preserved: _tasks.py"
+
+# Verify Copier's remembered answers are serialized into generated projects.
+assert_templated "${OUTPUT_DIR}/{{ _copier_conf.answers_file }}.jinja" "{{ _copier_answers | to_nice_yaml -}}"
 
 # Verify the harness UI files survive templatizing byte-for-byte (not renamed to .jinja, not rewritten)
 HARNESS_PATHS=(.claude/skills/ui-change/SKILL.md .claude/agents/ux-reviewer.md UX-CONVENTIONS.md docs/ux-baseline.md harness.lock harness.config.json)

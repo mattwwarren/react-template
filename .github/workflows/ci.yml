@@ -17,6 +17,7 @@ permissions:
 
 jobs:
   gate:
+    timeout-minutes: 45
     # Ubuntu 24.04 hosts the job; the pinned container supplies browsers and system libraries.
     runs-on: ubuntu-24.04
     container: &playwright_image mcr.microsoft.com/playwright:v1.57.0-noble
@@ -33,6 +34,9 @@ jobs:
         with:
           node-version: '26'
           cache: npm
+
+      - name: Test local CI part selection
+        run: node --test scripts/test/ci-local.test.mjs
 
       - name: Playwright image and lockfile regression check
         env:
@@ -58,11 +62,22 @@ jobs:
           }
           NODE
 
-      - name: Install dependencies
-        run: npm ci
-
       - name: Merge gate
         run: scripts/ci-local.sh
+
+      - name: Coverage policy
+        if: always()
+        run: |
+          cat <<'EOF' >> "$GITHUB_STEP_SUMMARY"
+          ## Coverage policy
+
+          Vitest is configured to require at least 80% global coverage for each of lines, functions, branches and statements. This policy does not indicate whether coverage ran or passed. See the Merge gate log for results when available.
+          EOF
+
+  image-smoke:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
 
       - name: Smoke test production image
         shell: bash

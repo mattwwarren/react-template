@@ -1,11 +1,19 @@
 import { HttpResponse, http } from 'msw'
 import { createDocument, mockDocuments, mockOrganizations } from '../factories'
-import { apiUrl } from './utils'
+import { apiUrl, extractPaginationFromUrl, paginateArray } from './utils'
 
 // Mutable copy for CRUD operations
 let documents = [...mockDocuments]
 
 export const documentHandlers = [
+  // List the same mutable collection used by upload and delete.
+  http.get(apiUrl('/documents'), ({ request }) => {
+    const url = new URL(request.url)
+    const { page, size } = extractPaginationFromUrl(url)
+
+    return HttpResponse.json(paginateArray(documents, page, size))
+  }),
+
   // Upload (multipart/form-data)
   http.post(apiUrl('/documents'), async ({ request }) => {
     const formData = await request.formData()

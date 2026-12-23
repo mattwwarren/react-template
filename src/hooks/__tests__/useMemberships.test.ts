@@ -1,3 +1,4 @@
+import { QueryClient } from '@tanstack/react-query'
 import { waitFor } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { mockMemberships } from '@/mocks/factories'
@@ -7,7 +8,17 @@ import {
   useCreateMembership,
   useDeleteMembership,
   useMemberships,
+  useUpdateMembership,
 } from '../useMemberships'
+
+function createRetainedQueryClient(): QueryClient {
+  return new QueryClient({
+    defaultOptions: {
+      queries: { gcTime: Infinity, retry: false },
+      mutations: { retry: false },
+    },
+  })
+}
 
 describe('useMemberships', () => {
   // Use a real membership ID from mock data
@@ -162,6 +173,85 @@ describe('useMemberships', () => {
 
       expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: membershipKeys.lists() })
     })
+  })
+
+  describe('useUpdateMembership hook', () => {
+    it('updates the role and cached membership after a successful request', async () => {
+      const membership = mockMemberships[0]
+      if (!membership) throw new Error('Seeded memberships are required')
+
+      const queryClient = createRetainedQueryClient()
+      const { result } = renderHookWithProviders(() => useUpdateMembership(), { queryClient })
+      queryClient.setQueryData(membershipKeys.detail(membership.id), membership)
+
+      result.current.mutate({ id: membership.id, data: { role: 'admin' } })
+
+      await waitFor(() => expect(result.current.isSuccess).toBe(true))
+
+      expect(result.current.data?.role).toBe('admin')
+      expect(queryClient.getQueryData(membershipKeys.detail(membership.id))).toMatchObject({
+        role: 'admin',
+      })
+    })
+
+    it('keeps the cached role when an update omits it', async () => {
+      const membership = mockMemberships[0]
+      if (!membership) throw new Error('Seeded memberships are required')
+
+      const queryClient = createRetainedQueryClient()
+      const { result } = renderHookWithProviders(() => useUpdateMembership(), { queryClient })
+      queryClient.setQueryData(membershipKeys.detail(membership.id), membership)
+
+      result.current.mutate({ id: membership.id, data: {} })
+
+      await waitFor(() => expect(result.current.isSuccess).toBe(true))
+      expect(result.current.data?.role).toBe(membership.role)
+      expect(queryClient.getQueryData(membershipKeys.detail(membership.id))).toMatchObject({
+        role: membership.role,
+      })
+    })
+
+    it('restores cached membership after a missing update response', async () => {
+      const source = mockMemberships[0]
+      if (!source) throw new Error('Seeded memberships are required')
+      const original = { ...source, id: 'missing-membership' }
+
+      const queryClient = createRetainedQueryClient()
+      const { result } = renderHookWithProviders(() => useUpdateMembership(), { queryClient })
+      queryClient.setQueryData(membershipKeys.detail(original.id), original)
+
+      result.current.mutate({ id: original.id, data: { role: 'admin' } })
+
+      await waitFor(() => expect(result.current.isError).toBe(true))
+
+      expect(queryClient.getQueryData(membershipKeys.detail(original.id))).toEqual(original)
+    })
+
+    it('reports a missing update without cached membership detail', async () => {
+      const queryClient = createRetainedQueryClient()
+      const { result } = renderHookWithProviders(() => useUpdateMembership(), { queryClient })
+
+      result.current.mutate({ id: 'missing-membership', data: { role: 'admin' } })
+
+      await waitFor(() => expect(result.current.isError).toBe(true))
+      expect(queryClient.getQueryData(membershipKeys.detail('missing-membership'))).toBeUndefined()
+    })
+  })
+
+  it('restores cached membership after a missing delete response', async () => {
+    const source = mockMemberships[0]
+    if (!source) throw new Error('Seeded memberships are required')
+    const original = { ...source, id: 'missing-membership' }
+
+    const queryClient = createRetainedQueryClient()
+    const { result } = renderHookWithProviders(() => useDeleteMembership(), { queryClient })
+    queryClient.setQueryData(membershipKeys.detail(original.id), original)
+
+    result.current.mutate(original.id)
+
+    await waitFor(() => expect(result.current.isError).toBe(true))
+
+    expect(queryClient.getQueryData(membershipKeys.detail(original.id))).toEqual(original)
   })
 
   describe('membershipKeys', () => {

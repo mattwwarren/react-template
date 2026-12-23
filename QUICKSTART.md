@@ -174,7 +174,31 @@ npm run test:coverage
 npm run test:e2e
 ```
 
-`scripts/ci-local.sh` is the merge gate that CI also runs: lint, structure gates (no suppressions, file size, layering, import cycles), build, unit and e2e tests. The size and import-cycle gates compare against the merge base, so they need an `origin` remote with `main` pushed.
+`scripts/ci-local.sh` is the merge gate that CI also runs. With no arguments, it keeps the full CI check order. Each invocation runs `npm ci` once, including a partial run.
+
+Parts run in the order you pass them:
+
+- `lint`: suppression, size, layering, import-cycle, design-token, ratchet and harness checks, then strict Biome.
+- `types`: API type generation tests, snapshot drift check and `tsc -b`.
+- `unit`: Vitest.
+- `build`: API type checks, cold-start smoke test, Playwright server checks and production build.
+- `e2e`: full Playwright suite. Add `shard N/M` immediately after `e2e` to select a shard.
+
+Unknown parts and invalid shard fractions (including zero or `N > M`) print usage and exit 2 before dependency installation.
+
+```bash
+# Full CI gate
+scripts/ci-local.sh
+
+# Selected checks, in this order
+scripts/ci-local.sh lint types unit build
+
+# Run both halves of the Playwright suite in separate invocations
+scripts/ci-local.sh e2e shard 1/2
+scripts/ci-local.sh e2e shard 2/2
+```
+
+The size and import-cycle gates compare against the merge base, so they need an `origin` remote with `main` pushed.
 
 ---
 

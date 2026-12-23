@@ -40,6 +40,8 @@ _exclude:
   - ".codex"
   - ".git"
   - ".git/**"
+  - ".cw"
+  - ".cw/**"
   - ".templatized"
   - ".templatized/**"
   - "node_modules"
@@ -67,11 +69,12 @@ project_slug:
   type: str
   help: "Package name (auto-generated, lowercase with hyphens)"
   default: "{{ project_name | lower | replace(' ', '-') | replace('_', '-') }}"
+  validator: "{% if not (project_slug | lower | list | select('in', 'abcdefghijklmnopqrstuvwxyz0123456789') | list) %}Slug must contain at least one ASCII letter or number{% endif %}"
 
-# Derived variable for DevSpace/Kubernetes (underscores instead of hyphens)
+# Derived variant for tools that require underscores in package identifiers.
 project_slug_underscore:
   type: str
-  help: "Package name with underscores (for DevSpace/K8s)"
+  help: "Package name with underscores for tools that require them"
   default: "{{ project_slug | replace('-', '_') }}"
   when: false
 

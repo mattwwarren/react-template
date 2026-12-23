@@ -1,7 +1,26 @@
+import { QueryClient } from '@tanstack/react-query'
 import { waitFor } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import { mockOrganizations } from '@/mocks/factories'
 import { renderHookWithProviders } from '@/test/utils'
-import { organizationKeys, useOrganization, useOrganizations } from '../useOrganizations'
+import {
+  organizationKeys,
+  useCreateOrganization,
+  useDeleteOrganization,
+  useOrganization,
+  useOrganizations,
+  usePrefetchOrganization,
+  useUpdateOrganization,
+} from '../useOrganizations'
+
+function createRetainedQueryClient(): QueryClient {
+  return new QueryClient({
+    defaultOptions: {
+      queries: { gcTime: Infinity, retry: false },
+      mutations: { retry: false },
+    },
+  })
+}
 
 describe('useOrganizations', () => {
   describe('useOrganizations hook', () => {
@@ -96,6 +115,132 @@ describe('useOrganizations', () => {
 
       // Query should not be enabled
       expect(result.current.fetchStatus).toBe('idle')
+    })
+  })
+
+  describe('useCreateOrganization hook', () => {
+    it('creates an organization and invalidates organization lists', async () => {
+      const { result, queryClient } = renderHookWithProviders(() => useCreateOrganization())
+      const invalidateSpy = vi.spyOn(queryClient, 'invalidateQueries')
+
+      result.current.mutate({ name: 'New organization' })
+
+      await waitFor(() => expect(result.current.isSuccess).toBe(true))
+
+      expect(result.current.data?.name).toBe('New organization')
+      expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: organizationKeys.lists() })
+    })
+  })
+
+  describe('useUpdateOrganization hook', () => {
+    it('keeps the current name when an update omits it', async () => {
+      const organization = mockOrganizations[0]
+      if (!organization) throw new Error('Seeded organizations are required')
+
+      const queryClient = createRetainedQueryClient()
+      const { result } = renderHookWithProviders(() => useUpdateOrganization(), { queryClient })
+      queryClient.setQueryData(organizationKeys.detail(organization.id), organization)
+
+      result.current.mutate({ id: organization.id, data: {} })
+
+      await waitFor(() => expect(result.current.isSuccess).toBe(true))
+
+      expect(result.current.data?.name).toBe(organization.name)
+      expect(queryClient.getQueryData(organizationKeys.detail(organization.id))).toMatchObject({
+        name: organization.name,
+      })
+    })
+
+    it('rolls back an optimistic update after a missing organization response', async () => {
+      const source = mockOrganizations[0]
+      if (!source) throw new Error('Seeded organizations are required')
+      const original = { ...source, id: 'missing-organization' }
+      const queryClient = createRetainedQueryClient()
+      const { result } = renderHookWithProviders(() => useUpdateOrganization(), { queryClient })
+      queryClient.setQueryData(organizationKeys.detail(original.id), original)
+
+      result.current.mutate({ id: original.id, data: { name: 'Temporary name' } })
+
+      await waitFor(() => expect(result.current.isError).toBe(true))
+
+      expect(queryClient.getQueryData(organizationKeys.detail(original.id))).toEqual(original)
+    })
+
+    it('reports a missing update without cached organization detail', async () => {
+      const queryClient = createRetainedQueryClient()
+      const { result } = renderHookWithProviders(() => useUpdateOrganization(), { queryClient })
+
+      result.current.mutate({ id: 'missing-organization', data: { name: 'Temporary name' } })
+
+      await waitFor(() => expect(result.current.isError).toBe(true))
+      expect(
+        queryClient.getQueryData(organizationKeys.detail('missing-organization'))
+      ).toBeUndefined()
+    })
+  })
+
+  describe('useDeleteOrganization hook', () => {
+    it('successfully deletes organization detail when no cache exists', async () => {
+      const organization = mockOrganizations[0]
+      if (!organization) throw new Error('Seeded organizations are required')
+
+      const queryClient = createRetainedQueryClient()
+      const { result } = renderHookWithProviders(() => useDeleteOrganization(), { queryClient })
+
+      result.current.mutate(organization.id)
+
+      await waitFor(() => expect(result.current.isSuccess).toBe(true))
+
+      expect(queryClient.getQueryData(organizationKeys.detail(organization.id))).toBeUndefined()
+    })
+
+    it('restores cached organization detail after a missing delete response', async () => {
+      const source = mockOrganizations[0]
+      if (!source) throw new Error('Seeded organizations are required')
+      const original = { ...source, id: 'missing-organization' }
+      const queryClient = createRetainedQueryClient()
+      const { result } = renderHookWithProviders(() => useDeleteOrganization(), { queryClient })
+      queryClient.setQueryData(organizationKeys.detail(original.id), original)
+
+      result.current.mutate(original.id)
+
+      await waitFor(() => expect(result.current.isError).toBe(true))
+
+      expect(queryClient.getQueryData(organizationKeys.detail(original.id))).toEqual(original)
+    })
+
+    it('reports a missing delete without cached organization detail', async () => {
+      const queryClient = createRetainedQueryClient()
+      const { result } = renderHookWithProviders(() => useDeleteOrganization(), { queryClient })
+
+      result.current.mutate('missing-organization')
+
+      await waitFor(() => expect(result.current.isError).toBe(true))
+      expect(
+        queryClient.getQueryData(organizationKeys.detail('missing-organization'))
+      ).toBeUndefined()
+    })
+  })
+
+  describe('usePrefetchOrganization hook', () => {
+    it('prefetches and caches organization details', async () => {
+      const organization = mockOrganizations[0]
+      if (!organization) throw new Error('Seeded organizations are required')
+
+      const queryClient = createRetainedQueryClient()
+      const { result } = renderHookWithProviders(() => usePrefetchOrganization(), { queryClient })
+
+      result.current(organization.id)
+
+      await waitFor(() =>
+        expect(queryClient.getQueryState(organizationKeys.detail(organization.id))?.status).toBe(
+          'success'
+        )
+      )
+      expect(queryClient.getQueryData(organizationKeys.detail(organization.id))).toMatchObject({
+        id: organization.id,
+        name: organization.name,
+      })
     })
   })
 

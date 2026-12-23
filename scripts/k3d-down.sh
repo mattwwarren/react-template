@@ -6,7 +6,7 @@ if [ -f .env ]; then
   set -a; source .env; set +a
 fi
 
-cluster_name="${CLUSTER_NAME:-react_template}"
+cluster_name="${CLUSTER_NAME:-react-template}"
 
 if ! command -v k3d >/dev/null 2>&1; then
   echo "k3d is required but not installed." >&2
