@@ -64,10 +64,12 @@ export function createPlaywrightConfig(
   const webServer = reuse
     ? undefined
     : {
+        // --bypass-lock: a SIGKILLed server's lock record outlives it where nothing reaps zombies (CI job
+        // containers). These servers take their own port and are identity-checked in globalSetup.
         command:
           kind === 'mock'
-            ? `npm run dev:mock -- --host 127.0.0.1 --port ${port}${overridePort === undefined ? '' : ' --strictPort'}`
-            : `npm run dev -- --host 127.0.0.1 --port ${port}${overridePort === undefined ? '' : ' --strictPort'}`,
+            ? `npm run dev:mock -- --host 127.0.0.1 --port ${port}${overridePort === undefined ? '' : ' --strictPort'} --bypass-lock`
+            : `npm run dev -- --host 127.0.0.1 --port ${port}${overridePort === undefined ? '' : ' --strictPort'} --bypass-lock`,
         cwd: root,
         env: serverEnv,
         reuseExistingServer: false,

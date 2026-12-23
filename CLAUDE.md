@@ -14,7 +14,7 @@ React frontend project for consuming FastAPI backends. Reference implementation 
 
 | Layer | Technology |
 |-------|------------|
-| Build | Vite 7 |
+| Build | Vite 8 |
 | Framework | React 19 |
 | Language | TypeScript (strict mode) |
 | Styling | Tailwind CSS 4 + shadcn/ui |

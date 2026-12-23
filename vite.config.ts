@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto'
 import { realpathSync } from 'node:fs'
 import path from 'node:path'
-import react from '@vitejs/plugin-react'
+import babel from '@rolldown/plugin-babel'
+import react, { reactCompilerPreset } from '@vitejs/plugin-react'
 import { defineConfig, loadEnv } from 'vite'
 
 const REUSABLE_ID = 'e2e-reusable-mock'
@@ -83,11 +84,8 @@ export default defineConfig(({ command, mode, isPreview }) => {
 
   return {
     plugins: [
-      react({
-        babel: {
-          plugins: [['babel-plugin-react-compiler', {}]],
-        },
-      }),
+      react(),
+      babel({ presets: [reactCompilerPreset()] }),
       ...(isDevServer && serverId ? [e2eIdentityPlugin(serverId, isMock)] : []),
     ],
     ...(process.env.E2E_VITE_CACHE_DIR ? { cacheDir: process.env.E2E_VITE_CACHE_DIR } : {}),
@@ -106,12 +104,20 @@ export default defineConfig(({ command, mode, isPreview }) => {
     },
     build: {
       sourcemap: false,
-      rollupOptions: {
+      rolldownOptions: {
         external: optionalAuthSdks,
         output: {
-          manualChunks: {
-            vendor: ['react', 'react-dom', 'react-router-dom'],
-            query: ['@tanstack/react-query'],
+          codeSplitting: {
+            groups: [
+              {
+                name: 'vendor',
+                test: /(?:^|[\\/])node_modules[\\/](?:react|react-dom|react-router-dom|react-router)(?:[\\/]|$)/,
+              },
+              {
+                name: 'query',
+                test: /(?:^|[\\/])node_modules[\\/]@tanstack[\\/](?:react-query|query-core)(?:[\\/]|$)/,
+              },
+            ],
           },
         },
       },
