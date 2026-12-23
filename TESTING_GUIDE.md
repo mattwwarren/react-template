@@ -298,6 +298,7 @@ npm run test:e2e -- users.spec.ts
 npm run test:e2e -- --debug
 ```
 
+<!-- template-only:start -->
 ### Fresh generated project checks
 
 `Validate (default)` and `Validate (no-mocks)` exercise the generated project
@@ -388,6 +389,7 @@ remain required status checks.
 This template has no migration command or database migration runner. Its
 deployment configuration does not require a read-only production root
 filesystem, so neither condition adds a generated-image step here.
+<!-- template-only:end -->
 
 ---
 
