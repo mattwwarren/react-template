@@ -1,7 +1,8 @@
-# React Template Deployment Guide
+# React Project Deployment Guide
 
-Documentation for deploying projects from the react-template using the runnable-first workflow.
+Documentation for deploying this React application.
 
+<!-- template-only:start -->
 ## Overview: Runnable-First Template
 
 This template uses a **runnable-first** architecture:
@@ -82,6 +83,7 @@ When generating a new project, you'll be prompted for:
 | `api_url` | Backend API URL | "http://localhost:8000" |
 | `auth_enabled` | Enable authentication UI | true |
 | `auth_provider` | Auth provider type | "ory" |
+<!-- template-only:end -->
 
 ---
 
@@ -107,7 +109,7 @@ Frontend available at: `http://localhost:5173`
 Deploy frontend + backend together:
 
 ```bash
-# Clone both templates into workspace
+# Clone both projects into workspace
 cd workspace/
 git clone ... my-frontend
 git clone ... my-backend
@@ -152,6 +154,7 @@ Produces a minimal nginx image serving static files. Environment variables must 
 
 ---
 
+<!-- template-only:start -->
 ## Updating Existing Instances
 
 To update a generated project with template changes:
@@ -167,12 +170,13 @@ Copier will:
 3. Preserve your local modifications (if possible)
 
 **Note**: Review all changes before committing. Template updates may conflict with local customizations.
+<!-- template-only:end -->
 
 ---
 
 ## Verification Steps
 
-After generating or updating, verify the project works:
+Verify the project works:
 
 ```bash
 # 1. Type checking

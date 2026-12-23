@@ -1,16 +1,18 @@
-# Getting Started with React Template
+# Getting Started with React Project
 
-Create a new React frontend application from this template using Copier.
+Set up and develop the React frontend application.
 
 ## Prerequisites
 
 Install these tools before starting:
 
 ```bash
+<!-- template-only:start -->
 # Copier - template engine
 pip install copier
 # or
 uv tool install copier
+<!-- template-only:end -->
 
 # Node.js 26 and npm
 # Via nvm (recommended):
@@ -27,6 +29,7 @@ curl -s https://raw.githubusercontent.com/loft-sh/devspace/main/install.sh | bas
 
 ## Quick Start
 
+<!-- template-only:start -->
 ### Create a New Project
 
 ```bash
@@ -58,19 +61,18 @@ Use it only with a template revision you have reviewed and trust.
 | `auth_enabled` | bool | false | Enable authentication UI |
 | `auth_provider` | string | none | Auth provider: none, ory, auth0, keycloak, cognito |
 | `use_mocks` | bool | true | Include MSW mocks for standalone development |
+<!-- template-only:end -->
 
-### Post-Generation Steps
+### Install and Run
 
-After Copier generates your project:
+From the project directory:
 
 ```bash
-cd my-new-app
-
 # Install dependencies and Playwright browsers
 npm install
 npx playwright install --with-deps
 
-# Run the generated project's full merge gate
+# Run the project's full merge gate
 CI=1 scripts/ci-local.sh
 
 # Start development server
@@ -78,7 +80,7 @@ npm run dev        # Connect to real API
 # or
 npm run dev:mock   # Use MSW mocks (no backend needed)
 
-# 3. Open http://localhost:5173
+# Open http://localhost:5173
 ```
 
 ## Development Workflow
@@ -107,7 +109,7 @@ Connect to a running backend by setting `VITE_API_URL` in
 VITE_API_URL=http://localhost:8000
 ```
 
-Then disable the generated project's default MSW setting for this run and
+Then disable the default MSW setting for this run and
 start the frontend:
 
 ```bash
@@ -165,7 +167,7 @@ OPENAPI_FILE=../specs/openapi.json npm run check:types
 ```
 
 A full backend export may produce additional schemas and paths. If an integrated project adopts those
-types, configure the same export in development and CI. The template keeps using its bundled subset.
+types, configure the same export in development and CI. Otherwise the bundled subset stays in use.
 Updating the bundled specification is a separate maintenance operation: compare the newer export's
 wire shapes with the intended subset, review changes, update the fixture deliberately, regenerate the
 snapshot with the default command, and commit both changes together. Routine generation and CI do not
@@ -318,6 +320,7 @@ VITE_AUTH0_DOMAIN=your-tenant.auth0.com
 VITE_AUTH0_CLIENT_ID=your-client-id
 ```
 
+<!-- template-only:start -->
 ## Updating from Template
 
 When the template receives improvements:
@@ -335,10 +338,11 @@ copier update
 git diff
 git add -A && git commit -m "chore: update from template"
 ```
+<!-- template-only:end -->
 
 ## Adding shadcn/ui Components
 
-This template uses shadcn/ui for UI components:
+This project uses shadcn/ui for UI components:
 
 ```bash
 # Add a new component

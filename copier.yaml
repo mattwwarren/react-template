@@ -4,10 +4,40 @@ _templates_suffix: ".jinja"
 _envops:
   keep_trailing_newline: true
 _exclude:
-  # Template-maintainer tooling config (cw / auto-dev tracker pin), not for generated projects
+  # Template-maintainer tooling and worker artifacts, not for generated projects
+  - ".github/workflows/validate-template.yml"
+  - ".github/workflows/publish-template.yml"
+  - "copier.yaml"
+  - "_post_copy.py"
+  - ".claude/commands/ship-it.md"
+  - "TEMPLATE-TESTING.md"
+  - "**/TEMPLATE-TESTING.md"
+  - "template-testing.md"
+  - "**/template-testing.md"
+  - "BRANCH-PROTECTION.md"
+  - "branch-protection.md"
+  - "**/BRANCH-PROTECTION.md"
+  - "**/branch-protection.md"
+  - "branch_protection.md"
+  - "**/branch_protection.md"
+  - "branch-protection-notes.md"
+  - "**/branch-protection-notes.md"
+  - "BRANCH-PROTECTION-NOTES.md"
+  - "**/BRANCH-PROTECTION-NOTES.md"
+  - "branch_protection_notes.md"
+  - "**/branch_protection_notes.md"
   - ".claude/project-config.yaml"
   - "scripts/templatize.sh"
   - "tests/test_tasks.py"
+  - ".cw"
+  - ".cw/**"
+  - ".*_cache"
+  - "__pycache__"
+  - ".claude/cw-context.json*"
+  - ".claude/review-verdict.*"
+  - ".agents"
+  - ".aws"
+  - ".codex"
   - ".git"
   - ".git/**"
   - ".cw"
@@ -94,7 +124,7 @@ use_mocks:
   default: true
 
 _tasks:
-  - "python3 _tasks.py"
+  - ["python3", "{{ _copier_conf.src_path }}/_post_copy.py", "{{ project_name }}"]
 
 _message_after: |
 
