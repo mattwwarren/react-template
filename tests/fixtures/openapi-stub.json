@@ -1,0 +1,256 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Stub API",
+    "version": "0.0.0",
+    "description": "Standalone OpenAPI specification used by default by npm run generate:types and npm run check:types. Set OPENAPI_FILE to the path of a backend OpenAPI export to generate and verify types against that export instead."
+  },
+  "paths": {},
+  "components": {
+    "schemas": {
+      "MembershipRole": { "type": "string", "enum": ["owner", "admin", "member"] },
+      "TaskStatusEvent": {
+        "properties": {
+          "type": { "type": "string", "const": "task_status_changed", "title": "Type" },
+          "task_id": { "type": "string", "format": "uuid", "title": "Task Id" },
+          "task_name": { "type": "string", "title": "Task Name" },
+          "status": { "type": "string", "title": "Status" },
+          "total_steps": {
+            "anyOf": [{ "type": "integer" }, { "type": "null" }],
+            "title": "Total Steps"
+          },
+          "completed_steps": { "type": "integer", "title": "Completed Steps", "default": 0 },
+          "status_message": {
+            "anyOf": [{ "type": "string" }, { "type": "null" }],
+            "title": "Status Message"
+          },
+          "error_detail": {
+            "anyOf": [{ "type": "string" }, { "type": "null" }],
+            "title": "Error Detail"
+          },
+          "tenant_id": { "type": "string", "format": "uuid", "title": "Tenant Id" }
+        },
+        "type": "object",
+        "required": ["type", "task_id", "task_name", "status", "tenant_id"],
+        "title": "TaskStatusEvent",
+        "description": "Emitted when a task's status changes.\n\n`type` discriminates this event in a union of Task*Event payloads\n(e.g. for ``openapi-typescript`` consumers) and is always\n``\"task_status_changed\"``."
+      },
+      "TaskProgressEvent": {
+        "properties": {
+          "type": { "type": "string", "const": "task_progress", "title": "Type" },
+          "task_id": { "type": "string", "format": "uuid", "title": "Task Id" },
+          "completed_steps": { "type": "integer", "title": "Completed Steps" },
+          "total_steps": {
+            "anyOf": [{ "type": "integer" }, { "type": "null" }],
+            "title": "Total Steps"
+          },
+          "status_message": {
+            "anyOf": [{ "type": "string" }, { "type": "null" }],
+            "title": "Status Message"
+          }
+        },
+        "type": "object",
+        "required": ["type", "task_id", "completed_steps"],
+        "title": "TaskProgressEvent",
+        "description": "Emitted on step completion within a running task.\n\n`type` discriminates this event in a union of Task*Event payloads\nand is always ``\"task_progress\"``."
+      },
+      "TaskCompletedEvent": {
+        "properties": {
+          "type": { "type": "string", "const": "task_completed", "title": "Type" },
+          "task_id": { "type": "string", "format": "uuid", "title": "Task Id" },
+          "task_name": { "type": "string", "title": "Task Name" },
+          "result_url": {
+            "anyOf": [{ "type": "string" }, { "type": "null" }],
+            "title": "Result Url"
+          },
+          "tenant_id": { "type": "string", "format": "uuid", "title": "Tenant Id" }
+        },
+        "type": "object",
+        "required": ["type", "task_id", "task_name", "tenant_id"],
+        "title": "TaskCompletedEvent",
+        "description": "Emitted when a task finishes successfully.\n\n`type` discriminates this event in a union of Task*Event payloads\nand is always ``\"task_completed\"``."
+      },
+      "TaskFailedEvent": {
+        "properties": {
+          "type": { "type": "string", "const": "task_failed", "title": "Type" },
+          "task_id": { "type": "string", "format": "uuid", "title": "Task Id" },
+          "task_name": { "type": "string", "title": "Task Name" },
+          "error_detail": {
+            "anyOf": [{ "type": "string" }, { "type": "null" }],
+            "title": "Error Detail"
+          },
+          "tenant_id": { "type": "string", "format": "uuid", "title": "Tenant Id" }
+        },
+        "type": "object",
+        "required": ["type", "task_id", "task_name", "tenant_id"],
+        "title": "TaskFailedEvent",
+        "description": "Emitted when a task fails permanently.\n\n`type` discriminates this event in a union of Task*Event payloads\nand is always ``\"task_failed\"``."
+      },
+      "UserInfo": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "email": { "type": "string" },
+          "name": { "type": "string" },
+          "created_at": { "type": "string", "format": "date-time" },
+          "updated_at": { "type": "string", "format": "date-time" }
+        },
+        "required": ["id", "email", "name", "created_at", "updated_at"]
+      },
+      "OrganizationInfo": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "name": { "type": "string" },
+          "created_at": { "type": "string", "format": "date-time" },
+          "updated_at": { "type": "string", "format": "date-time" }
+        },
+        "required": ["id", "name", "created_at", "updated_at"]
+      },
+      "UserRead": {
+        "type": "object",
+        "properties": {
+          "email": { "type": "string", "format": "email" },
+          "name": { "type": "string", "minLength": 1 },
+          "kratos_identity_id": {
+            "anyOf": [{ "type": "string", "format": "uuid" }, { "type": "null" }]
+          },
+          "id": { "type": "string", "format": "uuid" },
+          "created_at": { "type": "string", "format": "date-time" },
+          "updated_at": { "type": "string", "format": "date-time" },
+          "organizations": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/OrganizationInfo" }
+          }
+        },
+        "required": ["email", "name", "id", "created_at", "updated_at"]
+      },
+      "UserCreate": {
+        "type": "object",
+        "properties": {
+          "email": { "type": "string", "format": "email" },
+          "name": { "type": "string", "minLength": 1 },
+          "kratos_identity_id": {
+            "anyOf": [{ "type": "string", "format": "uuid" }, { "type": "null" }]
+          }
+        },
+        "required": ["email", "name"]
+      },
+      "UserUpdate": {
+        "type": "object",
+        "properties": {
+          "email": { "anyOf": [{ "type": "string", "format": "email" }, { "type": "null" }] },
+          "name": { "anyOf": [{ "type": "string" }, { "type": "null" }] }
+        }
+      },
+      "OrganizationRead": {
+        "type": "object",
+        "properties": {
+          "name": { "type": "string" },
+          "id": { "type": "string", "format": "uuid" },
+          "created_at": { "type": "string", "format": "date-time" },
+          "updated_at": { "type": "string", "format": "date-time" },
+          "users": { "type": "array", "items": { "$ref": "#/components/schemas/UserInfo" } }
+        },
+        "required": ["name", "id", "created_at", "updated_at"]
+      },
+      "OrganizationCreate": {
+        "type": "object",
+        "properties": { "name": { "type": "string" } },
+        "required": ["name"]
+      },
+      "OrganizationUpdate": {
+        "type": "object",
+        "properties": { "name": { "anyOf": [{ "type": "string" }, { "type": "null" }] } }
+      },
+      "MembershipRead": {
+        "type": "object",
+        "properties": {
+          "user_id": { "type": "string", "format": "uuid" },
+          "organization_id": { "type": "string", "format": "uuid" },
+          "role": { "$ref": "#/components/schemas/MembershipRole", "default": "member" },
+          "id": { "type": "string", "format": "uuid" },
+          "created_at": { "type": "string", "format": "date-time" },
+          "updated_at": { "type": "string", "format": "date-time" }
+        },
+        "required": ["user_id", "organization_id", "id", "created_at", "updated_at"]
+      },
+      "MembershipCreate": {
+        "type": "object",
+        "properties": {
+          "user_id": { "type": "string", "format": "uuid" },
+          "organization_id": { "type": "string", "format": "uuid" },
+          "role": { "$ref": "#/components/schemas/MembershipRole", "default": "member" }
+        },
+        "required": ["user_id", "organization_id"]
+      },
+      "MembershipUpdate": {
+        "type": "object",
+        "properties": {
+          "role": {
+            "anyOf": [{ "$ref": "#/components/schemas/MembershipRole" }, { "type": "null" }]
+          }
+        }
+      },
+      "DocumentRead": {
+        "type": "object",
+        "properties": {
+          "filename": { "type": "string" },
+          "content_type": { "type": "string" },
+          "file_size": { "type": "integer" },
+          "organization_id": { "type": "string", "format": "uuid" },
+          "id": { "type": "string", "format": "uuid" },
+          "storage_url": { "type": "string" },
+          "created_at": { "type": "string", "format": "date-time" },
+          "updated_at": { "type": "string", "format": "date-time" }
+        },
+        "required": [
+          "filename",
+          "content_type",
+          "file_size",
+          "organization_id",
+          "id",
+          "storage_url",
+          "created_at",
+          "updated_at"
+        ]
+      },
+      "Page_UserRead_": {
+        "type": "object",
+        "properties": {
+          "items": { "type": "array", "items": { "$ref": "#/components/schemas/UserRead" } },
+          "total": { "type": "integer", "minimum": 0 },
+          "page": { "type": "integer", "minimum": 1 },
+          "size": { "type": "integer", "minimum": 1 },
+          "pages": { "type": "integer", "minimum": 0 }
+        },
+        "required": ["items", "total", "page", "size", "pages"]
+      },
+      "Page_OrganizationRead_": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/OrganizationRead" }
+          },
+          "total": { "type": "integer", "minimum": 0 },
+          "page": { "type": "integer", "minimum": 1 },
+          "size": { "type": "integer", "minimum": 1 },
+          "pages": { "type": "integer", "minimum": 0 }
+        },
+        "required": ["items", "total", "page", "size", "pages"]
+      },
+      "Page_MembershipRead_": {
+        "type": "object",
+        "properties": {
+          "items": { "type": "array", "items": { "$ref": "#/components/schemas/MembershipRead" } },
+          "total": { "type": "integer", "minimum": 0 },
+          "page": { "type": "integer", "minimum": 1 },
+          "size": { "type": "integer", "minimum": 1 },
+          "pages": { "type": "integer", "minimum": 0 }
+        },
+        "required": ["items", "total", "page", "size", "pages"]
+      }
+    }
+  }
+}

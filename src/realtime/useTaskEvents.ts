@@ -1,39 +1,12 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
+import type { components } from '@/api/generated/types'
 import { useSocket } from './useSocket'
 
-/** Event payload types - mirror the Pydantic models from the backend. */
-interface TaskStatusEvent {
-  task_id: string
-  task_name: string
-  status: string
-  total_steps: number | null
-  completed_steps: number
-  status_message: string | null
-  error_detail: string | null
-  tenant_id: string
-}
-
-interface TaskProgressEvent {
-  task_id: string
-  completed_steps: number
-  total_steps: number | null
-  status_message: string | null
-}
-
-interface TaskCompletedEvent {
-  task_id: string
-  task_name: string
-  result_url: string | null
-  tenant_id: string
-}
-
-interface TaskFailedEvent {
-  task_id: string
-  task_name: string
-  error_detail: string | null
-  tenant_id: string
-}
+type TaskStatusEvent = components['schemas']['TaskStatusEvent']
+type TaskProgressEvent = components['schemas']['TaskProgressEvent']
+type TaskCompletedEvent = components['schemas']['TaskCompletedEvent']
+type TaskFailedEvent = components['schemas']['TaskFailedEvent']
 
 type TaskEvent = TaskStatusEvent | TaskProgressEvent | TaskCompletedEvent | TaskFailedEvent
 
@@ -72,7 +45,7 @@ export function useTaskEvents(options: UseTaskEventsOptions = {}): UseTaskEvents
     const onConnect = () => setIsConnected(true)
     const onDisconnect = () => setIsConnected(false)
 
-    const matchesTask = (event: { task_id: string }) =>
+    const matchesTask = (event: TaskEvent) =>
       !optionsRef.current.taskId || event.task_id === optionsRef.current.taskId
 
     const onStatusChanged = (data: TaskStatusEvent) => {

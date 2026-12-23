@@ -227,17 +227,18 @@ await expect(page.getByRole('progressbar')).not.toBeVisible()
 
 ## Test Configuration
 
-```typescript
-// playwright.config.ts
-export default defineConfig({
-  testDir: './tests/e2e',
-  webServer: {
-    command: 'npm run dev:mock',
-    url: 'http://localhost:5173',
-    reuseExistingServer: !process.env.CI,
-  },
-})
-```
+The checked-in Playwright configs import `createPlaywrightConfig` from
+`tests/playwright-server.ts`. Keep generated specs focused on user behavior;
+do not add a fixed `baseURL`, `webServer.url` readiness check or automatic
+server reuse. The shared setup selects and verifies one origin before tests
+start. `E2E_PORT=<port>` requests an exact port and fails if it is busy.
+
+For intentional local mock reuse, start the server with
+`E2E_REUSE_SERVER=1 npm run dev:mock -- --host 127.0.0.1 --port 5173
+--strictPort`, then run `E2E_REUSE_SERVER=1 npm run test:e2e`. Smoke and CI
+always own fresh servers. CI uses all three browsers, two workers, two retries
+and a 30-minute Playwright limit; the full gate is bounded at 45 minutes.
+`scripts/ci-local.sh` reports E2E elapsed seconds separately from those limits.
 
 ## Checklist
 

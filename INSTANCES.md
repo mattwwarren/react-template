@@ -1,14 +1,15 @@
-# React Template Deployment Guide
+# React Project Deployment Guide
 
-Documentation for deploying projects from the react-template using the runnable-first workflow.
+Documentation for deploying this React application.
 
+<!-- template-only:start -->
 ## Overview: Runnable-First Template
 
 This template uses a **runnable-first** architecture:
 
 - **Main branch** contains runnable React code (`src/`)
-- **`copier` branch** contains the Copier template (auto-generated on release)
-- Template variables are generated at release time via GitHub Actions
+- **`copier` branch** contains the Copier template, refreshed after each push to `main` passes validation
+- Published releases also add a version tag to the template
 
 This approach provides several benefits:
 - Developers can work directly on main branch with full IDE support
@@ -22,11 +23,12 @@ This approach provides several benefits:
 
 ### For External Users (Recommended)
 
-Generate a new project directly from the latest release:
+Generate a new project from the latest validated `main` template:
 
 ```bash
 # Create a new frontend from the template
-copier copy gh:mattwwarren/react-template --vcs-ref copier my-frontend
+copier copy gh:mattwwarren/react-template --vcs-ref copier --trust my-frontend \
+  --data project_name="My Frontend"
 
 # Answer the prompts for project configuration
 # Project name, auth provider, API URL, etc.
@@ -37,13 +39,14 @@ cd my-frontend
 # Install dependencies
 npm install
 
-# Run initial verification
-npm run typecheck
-npm run lint
-npm test
+# Install Playwright browsers and run the generated project's full gate
+npx playwright install --with-deps
+CI=1 scripts/ci-local.sh
 ```
 
-**Note**: The `--vcs-ref copier` flag ensures you're using the templatized version, not the runnable main branch.
+`--vcs-ref copier` selects the published template. `--trust` permits the
+reviewed template's post-copy setup code to run; use it only with a revision
+you trust.
 
 ### For Local Testing (Contributors)
 
@@ -55,7 +58,8 @@ cd /path/to/react-template
 ./scripts/templatize.sh
 
 # Step 2: Generate a test project from the local template
-copier copy .templatized/ /path/to/test-frontend --trust
+copier copy .templatized/ /path/to/test-frontend --trust \
+  --data project_name="Test Frontend"
 
 # Step 3: Verify the generated project
 cd /path/to/test-frontend
@@ -79,6 +83,7 @@ When generating a new project, you'll be prompted for:
 | `api_url` | Backend API URL | "http://localhost:8000" |
 | `auth_enabled` | Enable authentication UI | true |
 | `auth_provider` | Auth provider type | "ory" |
+<!-- template-only:end -->
 
 ---
 
@@ -104,7 +109,7 @@ Frontend available at: `http://localhost:5173`
 Deploy frontend + backend together:
 
 ```bash
-# Clone both templates into workspace
+# Clone both projects into workspace
 cd workspace/
 git clone ... my-frontend
 git clone ... my-backend
@@ -149,6 +154,7 @@ Produces a minimal nginx image serving static files. Environment variables must 
 
 ---
 
+<!-- template-only:start -->
 ## Updating Existing Instances
 
 To update a generated project with template changes:
@@ -164,12 +170,13 @@ Copier will:
 3. Preserve your local modifications (if possible)
 
 **Note**: Review all changes before committing. Template updates may conflict with local customizations.
+<!-- template-only:end -->
 
 ---
 
 ## Verification Steps
 
-After generating or updating, verify the project works:
+Verify the project works:
 
 ```bash
 # 1. Type checking

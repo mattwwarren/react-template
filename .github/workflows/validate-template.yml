@@ -4,86 +4,904 @@
 # all supported configuration combinations (auth providers, features).
 #
 # Runs on:
-# - Push to main (when template-related files change)
-# - Pull requests to main
+# - Reusable validation before template publication
+# - Manual runs
+# - Pull requests (all bases)
 
 name: Validate Template
 
 on:
   workflow_call:  # Allow reuse from publish-template.yml
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - 'copier.yaml'
-      - '_tasks.py'
-      - 'scripts/templatize.sh'
-      - 'src/**'
-      - 'package.json'
-      - 'Dockerfile'
   pull_request:
-    branches: [main]
 
 jobs:
   validate:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
+        # expect_* fields assert that non-identity copier answers actually reach
+        # generated files (ticket #14). Multi-value fields are `|`-separated.
+        #   full_gate          true runs the generated project's full gate
+        #   expect_env         KEY=value lines expected in .env.development/.env.example
+        #   expect_vite_port   dev-server port literal expected in vite.config.ts
+        #   expect_devspace    VITE_USE_MOCKS=<v> / API_URL_DEFAULT=<v> expected in devspace.yaml
+        #   expect_description "description" value expected in package.json
         include:
           - name: default
+            full_gate: true
             data_args: ""
+            expect_k8s_label: "test-project"
+            expect_package_slug: "test-project"
+            expect_env: "VITE_AUTH_PROVIDER=mock|VITE_USE_MOCKS=true|VITE_API_URL=http://localhost:8000"
+            expect_devspace: "VITE_USE_MOCKS=true|API_URL_DEFAULT=http://localhost:8000"
+            expect_description: "A React frontend application"
           - name: auth-ory
+            full_gate: false
             data_args: "--data auth_enabled=true --data auth_provider=ory"
+            expect_k8s_label: "test-project"
+            expect_package_slug: "test-project"
+            expect_env: "VITE_AUTH_PROVIDER=ory"
           - name: no-mocks
+            full_gate: true
             data_args: "--data use_mocks=false"
+            expect_k8s_label: "test-project"
+            expect_package_slug: "test-project"
+            expect_env: "VITE_USE_MOCKS=false"
+            expect_devspace: "VITE_USE_MOCKS=false|API_URL_DEFAULT=http://localhost:8000"
+          - name: custom-port-and-api
+            full_gate: false
+            data_args: '--data port=4000 --data api_url=http://backend.internal:9000 --data description="Custom Test App" --data project_slug=ops_portal'
+            expect_k8s_label: "ops-portal"
+            expect_package_slug: "ops_portal"
+            expect_env: "VITE_API_URL=http://backend.internal:9000"
+            expect_vite_port: "4000"
+            expect_devspace: "VITE_USE_MOCKS=true|API_URL_DEFAULT=http://backend.internal:9000"
+            expect_description: "Custom Test App"
 
     name: Validate (${{ matrix.name }})
+
+    env:
+      # Trees that get the static assertions, full gate and image smoke test. The
+      # default row also checks the Copier-updated project.
+      PROJECT_DIRS: ${{ matrix.name == 'default' && '/tmp/test-project /tmp/update-project' || '/tmp/test-project' }}
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
 
       - name: Setup Node.js
         uses: actions/setup-node@v7
         with:
           node-version: '24'
+          cache: ${{ matrix.full_gate && 'npm' || '' }}
 
       - name: Install Python for Copier
         uses: actions/setup-python@v7
         with:
           python-version: '3.12'
 
+      - name: Install uv for Python task tests
+        if: matrix.name == 'default'
+        run: pipx install uv
+
+      - name: Run _post_copy.py unit tests
+        if: matrix.name == 'default'
+        run: uvx --with pytest pytest tests/test_tasks.py -v --tb=short
+
       - name: Run templatize script
         run: |
           chmod +x ./scripts/templatize.sh
-          ./scripts/templatize.sh .templatized
+          ./scripts/templatize.sh ".cw/tmp/templatized source"
+
+      - name: Reproduce published Copier source layout
+        if: matrix.name == 'default'
+        run: |
+          test -f ".cw/tmp/templatized source/README.md.jinja" \
+            || { echo "Project README template is missing"; exit 1; }
+          printf '%s\n' '# React Template (Copier Branch)' \
+            > ".cw/tmp/templatized source/README.md"
+
+      - name: Assert templatized input has no generated dependencies or Git metadata
+        run: |
+          set -euo pipefail
+          artifacts="$(find ".cw/tmp/templatized source" \( \
+            -name .git -o \
+            -name node_modules -o \
+            -name package-lock.json -o \
+            -name .venv -o \
+            -name venv -o \
+            -name pyvenv.cfg \
+          \) -print -quit)"
+          if [ -n "$artifacts" ]; then
+            echo "Unexpected generated dependency or Git metadata in template input: $artifacts"
+            exit 1
+          fi
+          echo "OK: template input has no Git metadata, npm dependencies, lockfile, or virtual environment"
+          if [ -e ".cw/tmp/templatized source/tests/test_tasks.py" ]; then
+            echo "Maintainer test found in template input: tests/test_tasks.py"
+            exit 1
+          fi
+          echo "OK: template input has no maintainer test"
 
       - name: Install Copier
         run: pipx install copier
 
+      - name: Create empty project destination
+        run: mkdir /tmp/test-project
+
+      - name: Test Copier update from a previous template tag
+        if: matrix.name == 'default'
+        env:
+          TEMPLATE_REQUIRE_NPM_INSTALL: "1"
+        run: bash scripts/test/copier-update.sh ".cw/tmp/templatized source" /tmp/update-project
+
       - name: Generate project (${{ matrix.name }})
+        env:
+          TEMPLATE_REQUIRE_NPM_INSTALL: "1"
+          GIT_AUTHOR_NAME: Template Validation
+          GIT_AUTHOR_EMAIL: template-validation@example.invalid
+          GIT_COMMITTER_NAME: Template Validation
+          GIT_COMMITTER_EMAIL: template-validation@example.invalid
         run: |
-          copier copy .templatized /tmp/test-project \
+          copier copy ".cw/tmp/templatized source" /tmp/test-project \
             --defaults --trust \
             --data project_name="Test Project" \
             ${{ matrix.data_args }}
 
-      - name: Install dependencies
-        run: cd /tmp/test-project && npm install
+      - name: Assert generated project contents
+        run: |
+          python3 - /tmp/test-project <<'PY'
+          import os
+          import re
+          import sys
+          from pathlib import Path
+
+          root = Path(sys.argv[1])
+          errors = []
+          forbidden = (
+              "copier.yaml", "_post_copy.py", "_tasks.py", ".copier-config.json",
+              ".github/workflows/validate-template.yml", ".github/workflows/publish-template.yml",
+              "scripts/templatize.sh", "scripts/templatize-deployment.sh", "scripts/templatize-markdown.sh", "scripts/test/copier-update.sh",
+              "scripts/test/ci-local.test.mjs", "scripts/test/ci-local-fixture.mjs", "tests/test_tasks.py",
+              ".claude/project-config.yaml", ".claude/commands/ship-it.md",
+              ".claude/cw-context.json", ".claude/cw-context.json.lock",
+              ".claude/review-verdict.json", ".claude/review-verdict.md", ".claude/prep-pr-state.json",
+              ".cw", ".agents", ".aws", ".codex", ".mypy_cache", ".pytest_cache", ".ruff_cache",
+          )
+          errors.extend(f"forbidden path exists: {p}" for p in forbidden if os.path.lexists(root / p))
+          names = {"branch-protection.md", "branch_protection.md", "branch-protection-notes.md", "branch_protection_notes.md", "template-testing.md"}
+          entries = []
+          walk_errors = []
+          skipped = {".git", "node_modules", "dist", "coverage", ".cw", ".agents", ".aws", ".codex", ".mypy_cache", ".pytest_cache", ".ruff_cache"}
+          for base, dirs, files in os.walk(root, onerror=walk_errors.append):
+              dirs[:] = [d for d in dirs if d not in skipped]
+              entries.extend(Path(base) / n for n in dirs + files)
+          errors += [f"scan error: {e}" for e in walk_errors]
+          for p in entries:
+              rel = p.relative_to(root).as_posix()
+              if p.name.casefold() in names:
+                  errors.append(f"forbidden maintenance document: {rel}")
+              if rel.startswith((".claude/review-verdict.", ".claude/cw-context.json", ".claude/prep-pr-state.json")):
+                  errors.append(f"forbidden worker file: {rel}")
+              if p.name == "__pycache__" or p.suffix == ".pyc":
+                  errors.append(f"maintainer bytecode: {rel}")
+              if p.is_symlink() and not p.exists():
+                  errors.append(f"dangling symlink: {rel}")
+          banned = re.compile(
+              r"template variables|copier template|the template model:\s*runnable-first|"
+              r"create new project from template|updating from template|updating existing instances|"
+              r"copier copy|copier update|scripts/templatize\.sh|copier\.yaml|_tasks\.py|_post_copy\.py|"
+              r"validate-template\.yml|publish-template\.yml|validate \(\*\)|branch protection|"
+              r"template-testing|react template \(copier branch\)|template-only:(start|end)|"
+              r"the template (?:itself|continues|keeps)|both templates|after generating or updating|generated projects?\b|"
+              r"__PROJECT_(?:NAME|SLUG(?:_UNDERSCORE)?)__|"
+              r"\{\{\s*project_(?:name|slug(?:_underscore)?)\b|\{%[^%]*(?:project_name|project_slug)[^%]*%}",
+              re.I,
+          )
+          suffixes = {".md", ".yml", ".yaml", ".sh", ".py", ".mjs", ".js"}
+          scanned = 0
+          for p in entries:
+              if not p.is_file() or p.suffix.casefold() not in suffixes:
+                  continue
+              rel = p.relative_to(root).as_posix()
+              try:
+                  lines = p.read_text(encoding="utf-8").splitlines()
+              except (OSError, UnicodeError) as e:
+                  errors.append(f"scan error in {rel}: {e}")
+                  continue
+              scanned += 1
+              errors.extend(
+                  f"maintenance text at {rel}:{n}: {line.strip()}"
+                  for n, line in enumerate(lines, 1) if banned.search(line)
+              )
+          if not scanned:
+              errors.append("scan error: no first-party documentation or project scripts were scanned")
+          sections = {
+              "AGENTS.md": ("Interface development and review",),
+              "CLAUDE.md": ("Development Commands", "Code Patterns"),
+              "ARCHITECTURE.md": ("Layering", "Testing architecture"),
+              "README.md": ("Quick Start", "Deployment Options", "Testing"),
+              "GETTING-STARTED.md": ("Quick Start", "Install and Run", "Development Workflow", "Testing"),
+              "INSTANCES.md": ("DevSpace Deployment", "Docker Builds", "Verification Steps"),
+              "QUICKSTART.md": ("Quick Start (2 minutes)", "Runtime Configuration"),
+              "TESTING_GUIDE.md": ("Test Architecture", "Running Tests"),
+          }
+          for rel, headings in sections.items():
+              p = root / rel
+              if not p.is_file():
+                  errors.append(f"required project file is missing: {rel}")
+                  continue
+              content = p.read_text(encoding="utf-8")
+              errors.extend(
+                  f"retained section is missing from {rel}: {h}"
+                  for h in headings
+                  if not re.search(r"^#{1,6}[ \t]+" + re.escape(h) + r"[ \t]*$", content, re.I | re.M)
+              )
+          required = (
+              ".github/workflows/ci.yml", "scripts/ci-local.sh", "scripts/generate-types.sh",
+              "scripts/run-harness-tests.mjs", ".claude/commands/react-implement.md",
+              ".claude/commands/react-component.md", ".claude/commands/react-e2e.md",
+              ".claude/commands/react-msw.md", ".claude/settings.json", ".claude/hooks/auto-format.sh",
+              ".claude/README.md",
+          )
+          errors.extend(f"required project file is missing: {p}" for p in required if not (root / p).is_file())
+          env = root / ".env.example"
+          local = root / ".env.development.local"
+          if not env.is_file() or not local.is_file():
+              errors.append("generated environment files are missing")
+          elif env.read_bytes() != local.read_bytes():
+              errors.append(".env.development.local differs from .env.example")
+          ignores = {
+              ".gitignore": ("__pycache__/", ".claude/cw-context.json*", ".claude/review-verdict.*", ".claude/prep-pr-state.json*"),
+              "biome.json": ('"!**/.claude/cw-context.json*"', '"!**/.claude/review-verdict.*"', '"!**/.claude/prep-pr-state.json*"', '"!.cw"'),
+          }
+          for rel, kept in ignores.items():
+              p = root / rel
+              if not p.is_file():
+                  errors.append(f"required project file is missing: {rel}")
+                  continue
+              content = p.read_text(encoding="utf-8")
+              errors.extend(f"project exclusion is missing from {rel}: {e}" for e in kept if e not in content)
+              if ".templatized" in content:
+                  errors.append(f"template staging exclusion remains in {rel}")
+          quickstart = root / "QUICKSTART.md"
+          if (
+              env.is_file()
+              and quickstart.is_file()
+              and "VITE_USE_MOCKS=true" in env.read_text(encoding="utf-8")
+              and not re.search(
+                  r"^#{1,6}[ \t]+" + re.escape("Mock Data (MSW)") + r"[ \t]*$",
+                  quickstart.read_text(encoding="utf-8"),
+                  re.I | re.M,
+              )
+          ):
+              errors.append("retained section is missing from QUICKSTART.md: Mock Data (MSW)")
+          harness = (
+              ".claude/skills/ui-change/SKILL.md", ".claude/agents/ux-reviewer.md",
+              "UX-CONVENTIONS.md", "docs/ux-baseline.md", "harness.lock", "harness.config.json",
+          )
+          source = Path.cwd()
+          for rel in harness:
+              generated = root / rel
+              original = source / rel
+              if not generated.is_file() or not original.is_file() or generated.read_bytes() != original.read_bytes():
+                  errors.append(f"harness file missing or changed: {rel}")
+          for rel in ("src/components/layout/Header.tsx", "src/components/layout/Sidebar.tsx", "src/components/layout/MobileSidebar.tsx", ".claude/README.md"):
+              p = root / rel
+              if not p.is_file() or "Test Project" not in p.read_text(encoding="utf-8") or "__PROJECT_NAME__" in p.read_text(encoding="utf-8"): errors.append(f"project name missing or placeholder remains in {rel}")
+          if errors:
+              print("Generated-project assertions failed:\n" + "\n".join(f"- {e}" for e in errors)); raise SystemExit(1)
+          print(f"Generated-project assertions passed ({scanned} files scanned).")
+          PY
+      - name: Assert fresh generated project state
+        run: |
+          set -euo pipefail
+          project=/tmp/test-project
+
+          if [ ! -s "$project/package-lock.json" ]; then
+            echo "Generated package-lock.json is missing or empty"
+            exit 1
+          fi
+          if [ ! -d "$project/node_modules" ]; then
+            echo "Generated node_modules is missing after Copier setup"
+            exit 1
+          fi
+          if ! installed_entry="$(find "$project/node_modules" -mindepth 1 -print -quit)"; then
+            echo "Could not inspect generated node_modules"
+            exit 1
+          fi
+          if [ -z "$installed_entry" ]; then
+            echo "Generated node_modules is empty after Copier setup"
+            exit 1
+          fi
+
+          project_root="$(cd "$project" && pwd -P)"
+          if ! git_root="$(git -C "$project" rev-parse --show-toplevel)"; then
+            echo "Generated project is not a Git repository"
+            exit 1
+          fi
+          if [ "$git_root" != "$project_root" ]; then
+            echo "Generated Git root '$git_root' does not match '$project_root'"
+            exit 1
+          fi
+          if ! git -C "$project" rev-parse --verify 'HEAD^{commit}' >/dev/null; then
+            echo "Generated project has no committed HEAD"
+            exit 1
+          fi
+          if ! shallow="$(git -C "$project" rev-parse --is-shallow-repository)"; then
+            echo "Could not determine whether generated Git history is shallow"
+            exit 1
+          fi
+          if [ "$shallow" != "false" ]; then
+            echo "Generated Git history is shallow: $shallow"
+            exit 1
+          fi
+          if ! remotes="$(git -C "$project" remote)"; then
+            echo "Could not inspect generated Git remotes"
+            exit 1
+          fi
+          if ! tracking_refs="$(git -C "$project" for-each-ref --format='%(refname)' refs/remotes/)"; then
+            echo "Could not inspect generated remote-tracking refs"
+            exit 1
+          fi
+          if [ -n "$remotes" ] || [ -n "$tracking_refs" ]; then
+            echo "Generated project must have no remotes or remote-tracking refs"
+            printf 'remotes:\n%s\nremote-tracking refs:\n%s\n' "$remotes" "$tracking_refs"
+            exit 1
+          fi
+
+          snapshot="$project/src/api/generated/types.ts"
+          if ! git -C "$project" cat-file -e 'HEAD:src/api/generated/types.ts'; then
+            echo "API type snapshot is absent from the generated commit"
+            exit 1
+          fi
+          if [ ! -s "$snapshot" ]; then
+            echo "API type snapshot is missing or empty on disk"
+            exit 1
+          fi
+          echo "OK: generated project has a complete remote-free Git commit and shipped API snapshot"
+
+      - name: Assert generated toolchain and deployment metadata
+        env:
+          EXPECT_K8S_LABEL: ${{ matrix.expect_k8s_label }}
+          EXPECT_PACKAGE_SLUG: ${{ matrix.expect_package_slug }}
+        run: |
+          set -euo pipefail
+
+          grep -A2 '^  CLUSTER_NAME:' devspace.yaml | grep -x '    default: "react-template"' >/dev/null
+          grep -A2 '^  NAMESPACE:' devspace.yaml | grep -x '    default: "react-template"' >/dev/null
+          grep -A3 '^  API_URL:' devspace.yaml \
+            | grep -x '    default: "http://fastapi-template.react-template.svc.cluster.local"' >/dev/null
+          for key in CLUSTER_NAME NAMESPACE API_URL; do
+            grep -A3 "^  ${key}:" devspace.yaml | grep -x '    source: env' >/dev/null
+          done
+          grep -F "value: \${API_URL}" devspace.yaml >/dev/null
+          grep -x "cluster_name=\"\${CLUSTER_NAME:-react-template}\"" scripts/k3d-up.sh >/dev/null
+          grep -x "namespace=\"\${NAMESPACE:-react-template}\"" scripts/k3d-up.sh >/dev/null
+          grep -x "cluster_name=\"\${CLUSTER_NAME:-react-template}\"" scripts/k3d-down.sh >/dev/null
+
+          read -ra projects <<< "$PROJECT_DIRS"
+          runner_node_major="$(node -p 'process.versions.node.split(".")[0]')"
+          if [[ "$runner_node_major" != "24" ]]; then
+            echo "Expected Node.js major 24, got $runner_node_major"
+            exit 1
+          fi
+
+          source_node_engine="$(jq -r '.engines.node // empty' package.json)"
+          if [[ "$source_node_engine" != ">=24" ]]; then
+            echo "Expected source package.json engines.node >=24, got '$source_node_engine'"
+            exit 1
+          fi
+
+          source_package_manager="$(jq -r '.packageManager // empty' package.json)"
+          if [[ ! "$source_package_manager" =~ ^npm@[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Expected source package.json packageManager to be npm@<major>.<minor>.<patch>, got '$source_package_manager'"
+            exit 1
+          fi
+          expected_npm_version="${source_package_manager#npm@}"
+          runner_npm_version="$(npm --version)"
+          if [[ "$runner_npm_version" != "$expected_npm_version" ]]; then
+            echo "Expected runner npm $expected_npm_version from packageManager, got $runner_npm_version"
+            exit 1
+          fi
+
+          for project in "${projects[@]}"; do
+            if ! printf '24\n' | cmp -s - "$project/.nvmrc"; then
+              echo "$project/.nvmrc must contain exactly 24 and a newline"
+              exit 1
+            fi
+
+            if ! jq -e --arg expected "$source_node_engine" '.engines.node == $expected' "$project/package.json" >/dev/null; then
+              echo "$project/package.json engines.node mismatch: expected '$source_node_engine'"
+              exit 1
+            fi
+
+            if ! jq -e --arg expected "$source_package_manager" '.packageManager == $expected' "$project/package.json" >/dev/null; then
+              echo "$project/package.json packageManager mismatch: expected '$source_package_manager'"
+              exit 1
+            fi
+
+            jq -e --arg expected "$EXPECT_PACKAGE_SLUG" '.name == $expected' "$project"/package.json >/dev/null
+
+            for script in scripts/k3d-up.sh scripts/k3d-down.sh; do
+              test -x "$project/${script}"
+            done
+
+            for key in CLUSTER_NAME NAMESPACE; do
+              grep -A2 "^  ${key}:" "$project"/devspace.yaml \
+                | grep -x "    default: \"${EXPECT_K8S_LABEL}\"" >/dev/null
+              grep -qF "| \`${key}\` | \`${EXPECT_K8S_LABEL}\` |" "$project"/README.md
+            done
+            for key in CLUSTER_NAME NAMESPACE API_URL; do
+              grep -A3 "^  ${key}:" "$project"/devspace.yaml \
+                | grep -x '    source: env' >/dev/null
+            done
+            grep -F "value: \${API_URL}" "$project"/devspace.yaml >/dev/null
+            grep -x "cluster_name=\"\${CLUSTER_NAME:-${EXPECT_K8S_LABEL}}\"" \
+              "$project"/scripts/k3d-up.sh >/dev/null
+            grep -x "namespace=\"\${NAMESPACE:-${EXPECT_K8S_LABEL}}\"" \
+              "$project"/scripts/k3d-up.sh >/dev/null
+            grep -x "cluster_name=\"\${CLUSTER_NAME:-${EXPECT_K8S_LABEL}}\"" \
+              "$project"/scripts/k3d-down.sh >/dev/null
+          done
+
+          author_namespace="warren-enterprises-""ltd"
+          if grep -rnF --exclude-dir=.git --exclude-dir=node_modules \
+            -- "$author_namespace" devspace.yaml scripts/k3d-up.sh scripts/k3d-down.sh \
+            scripts/templatize.sh \
+            scripts/templatize-deployment.sh scripts/templatize-markdown.sh README.md "${projects[@]}"; then
+            echo "Author-specific namespace found in checkout or generated project"
+            exit 1
+          else
+            result=$?
+            if [ "$result" -ne 1 ]; then
+              echo "Could not scan checkout or generated project (grep exit $result)"
+              exit "$result"
+            fi
+          fi
+
+      # PATH is an empty directory, so a run that passes name validation stops at
+      # the k3d availability check without touching a cluster.
+      - name: Assert startup scripts validate names
+        run: |
+          set -euo pipefail
+
+          env_bin="$(command -v env)"
+          bash_bin="$(command -v bash)"
+          scripts=("$PWD/scripts/k3d-up.sh")
+          read -ra projects <<< "$PROJECT_DIRS"
+          for project in "${projects[@]}"; do
+            scripts+=("$project/scripts/k3d-up.sh")
+          done
+          isolated_dir="$(mktemp -d)"
+          cd "$isolated_dir"
+          missing_k3d="k3d is required but not installed."
+
+          expect_failure() {
+            local script="$1" expected="$2" output
+            shift 2
+            if output="$("$env_bin" -u CLUSTER_NAME -u NAMESPACE "$@" \
+              PATH="$isolated_dir" "$bash_bin" "$script" 2>&1)"; then
+              echo "Expected ${script} to fail with: ${expected}"
+              exit 1
+            fi
+            if ! grep -qxF -- "$expected" <<< "$output"; then
+              echo "Expected ${script} to report: ${expected}"
+              printf '%s\n' "$output"
+              exit 1
+            fi
+          }
+
+          for script in "${scripts[@]}"; do
+            expect_failure "$script" "$missing_k3d"
+            expect_failure "$script" "$missing_k3d" CLUSTER_NAME=other-cluster NAMESPACE=other-namespace
+            expect_failure "$script" "ERROR: Invalid cluster name 'bad_cluster'" CLUSTER_NAME=bad_cluster
+            expect_failure "$script" "ERROR: Invalid namespace 'bad_namespace'" NAMESPACE=bad_namespace
+          done
+          echo "OK: startup scripts validate default and overridden names"
+
+      # k3d rejects cluster names over 32 characters. This slug has a hyphen at
+      # position 32, so truncation must also trim it.
+      - name: Assert long slug is capped for k3d
+        if: matrix.name == 'default'
+        run: |
+          set -euo pipefail
+
+          slug="customer-onboarding-portal-webx-frontend"
+          label="customer-onboarding-portal-webx"
+          dest="$(mktemp -d)/long-slug"
+          copier copy ".cw/tmp/templatized source" "$dest" --defaults --trust --skip-tasks \
+            --data project_name="Test Project" --data project_slug="$slug"
+
+          for key in CLUSTER_NAME NAMESPACE; do
+            grep -A2 "^  ${key}:" "$dest/devspace.yaml" \
+              | grep -x "    default: \"${label}\"" >/dev/null
+            grep -qF "| \`${key}\` | \`${label}\` |" "$dest/README.md"
+          done
+          grep -x "cluster_name=\"\${CLUSTER_NAME:-${label}}\"" "$dest/scripts/k3d-up.sh" >/dev/null
+          grep -x "namespace=\"\${NAMESPACE:-${label}}\"" "$dest/scripts/k3d-up.sh" >/dev/null
+          grep -x "cluster_name=\"\${CLUSTER_NAME:-${label}}\"" "$dest/scripts/k3d-down.sh" >/dev/null
+          echo "OK: long slug capped to ${label}"
+      - name: Assert generated HTML title
+        run: |
+          set -euo pipefail
+          read -ra projects <<< "$PROJECT_DIRS"
+          for project in "${projects[@]}"; do
+            grep -qF '<title>Test Project</title>' "$project/index.html" \
+              || { echo "Expected <title>Test Project</title> in $project/index.html"; exit 1; }
+          done
+
+      - name: Assert generated Vitest config matches source
+        run: |
+          set -euo pipefail
+          read -ra projects <<< "$PROJECT_DIRS"
+          for project in "${projects[@]}"; do
+            cmp vitest.config.ts "$project/vitest.config.ts"
+          done
+
+      # .env.example is checked alongside .env.development: _post_copy.py copies it to
+      # .env.development.local, which Vite loads with higher precedence.
+      - name: Assert env wiring differs per answer
+        if: matrix.expect_env
+        env:
+          EXPECT_ENV: ${{ matrix.expect_env }}
+        run: |
+          set -euo pipefail
+          read -ra projects <<< "$PROJECT_DIRS"
+          for project in "${projects[@]}"; do
+            IFS='|' read -ra LINES <<< "${EXPECT_ENV}"
+            for envfile in .env.development .env.example; do
+              for line in "${LINES[@]}"; do
+                grep -qxF "${line}" "$project/${envfile}" \
+                  || { echo "Missing ${envfile} line: ${line}"; exit 1; }
+              done
+            done
+            echo "OK: env wiring (${EXPECT_ENV})"
+          done
+
+      - name: Assert vite.config.ts port wiring
+        if: matrix.expect_vite_port
+        env:
+          EXPECT_VITE_PORT: ${{ matrix.expect_vite_port }}
+        run: |
+          grep -qF "port: ${EXPECT_VITE_PORT}," /tmp/test-project/vite.config.ts \
+            || { echo "Missing vite.config.ts port: ${EXPECT_VITE_PORT}"; exit 1; }
+          echo "OK: vite.config.ts port ${EXPECT_VITE_PORT}"
+
+      - name: Assert devspace.yaml wiring differs per answer
+        if: matrix.expect_devspace
+        env:
+          EXPECT_DEVSPACE: ${{ matrix.expect_devspace }}
+        run: |
+          set -euo pipefail
+          read -ra projects <<< "$PROJECT_DIRS"
+          for project in "${projects[@]}"; do
+            IFS='|' read -ra PAIRS <<< "${EXPECT_DEVSPACE}"
+            for pair in "${PAIRS[@]}"; do
+              key="${pair%%=*}"; val="${pair#*=}"
+              case "$key" in
+                VITE_USE_MOCKS)
+                  grep -A1 'name: VITE_USE_MOCKS' "$project/devspace.yaml" | grep -F "value: \"${val}\"" >/dev/null \
+                    || { echo "Missing devspace.yaml VITE_USE_MOCKS=${val}"; exit 1; }
+                  ;;
+                API_URL_DEFAULT)
+                  grep -A1 '  API_URL:' "$project/devspace.yaml" | grep -F "default: \"${val}\"" >/dev/null \
+                    || { echo "Missing devspace.yaml API_URL default=${val}"; exit 1; }
+                  ;;
+                *)
+                  echo "Unknown expect_devspace key: ${key}"; exit 1
+                  ;;
+              esac
+            done
+            echo "OK: devspace.yaml wiring (${EXPECT_DEVSPACE})"
+          done
+
+      - name: Assert package.json description wiring
+        if: matrix.expect_description
+        env:
+          EXPECT_DESCRIPTION: ${{ matrix.expect_description }}
+        run: |
+          set -euo pipefail
+          read -ra projects <<< "$PROJECT_DIRS"
+          for project in "${projects[@]}"; do
+            grep -qF "\"description\": \"${EXPECT_DESCRIPTION}\"" "$project/package.json" \
+              || { echo "Missing package.json description=${EXPECT_DESCRIPTION}"; exit 1; }
+            echo "OK: package.json description"
+          done
+
+      # Scoped to the paths ticket #14 touches -- a repo-wide grep would
+      # false-positive on JSX {{ }} object literals and Actions ${{ }} syntax.
+      - name: Check no unrendered template markers in fixed paths
+        run: |
+          set -euo pipefail
+          read -ra projects <<< "$PROJECT_DIRS"
+          for project in "${projects[@]}"; do
+            # --exclude=axe.mjs: the installer-managed helper's JSDoc `{{ within?: string }}`
+            # is a TS type, not a Copier marker; the helper ships verbatim and is never edited.
+            if grep -rnE --exclude=axe.mjs '\{\{|\{%|__PROJECT_(NAME|SLUG|SLUG_UNDERSCORE)__' \
+              "$project/.env.development" \
+              "$project/.env.example" \
+              "$project/vite.config.ts" \
+              "$project/devspace.yaml" \
+              "$project/README.md" \
+              "$project/scripts/k3d-up.sh" \
+              "$project/scripts/k3d-down.sh" \
+              "$project/deployment" \
+              "$project/tests"; then
+              echo "Unrendered template marker found"
+              exit 1
+            fi
+            echo "OK: no unrendered template markers"
+          done
+
+      - name: Assert default project is standalone and gate-ready
+        if: matrix.name == 'default'
+        run: |
+          set -euo pipefail
+
+          # A subshell body gives each project its own directory and EXIT trap.
+          check_project() (
+            cd "$1"
+            head_sha="$(git rev-parse --verify 'HEAD^{commit}')"
+            [[ "$head_sha" =~ ^([[:xdigit:]]{40}|[[:xdigit:]]{64})$ ]]
+            test "$(git log -1 --format=%s)" = "Initial commit from react-template"
+            test -f package-lock.json
+            test -x scripts/ci-local.sh
+            test -f .github/workflows/ci.yml
+            test -f harness.config.json
+            test -f tests/fixtures/openapi-stub.json
+            test ! -e .github/workflows/publish-template.yml
+            test ! -e .github/workflows/validate-template.yml
+            test -f src/api/generated/types.ts
+
+            for harness_file in \
+              scripts/check-no-suppressions.sh \
+              scripts/check-size-budget.mjs \
+              scripts/check-layering.mjs \
+              scripts/check-import-cycles.mjs \
+              scripts/check-design-tokens.mjs \
+              scripts/check-ratchets.mjs \
+              scripts/run-harness-tests.mjs \
+              scripts/lib/run-gate.mjs; do
+              test -f "$harness_file"
+            done
+            test -d scripts/test
+
+            if grep -R -nE '__PROJECT_(NAME|SLUG|SLUG_UNDERSCORE)__' src/components/layout; then
+              echo "Unresolved layout name placeholder found" >&2
+              exit 1
+            fi
+
+            echo "OK: default project has committed HEAD $head_sha and standalone gate inputs"
+          )
+
+          read -ra projects <<< "$PROJECT_DIRS"
+          for project in "${projects[@]}"; do
+            check_project "$project"
+          done
+
+      - name: Run full generated project gate in Playwright container
+        if: matrix.full_gate
+        timeout-minutes: 40
+        env:
+          PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.57.0-noble
+        run: |
+          set -euo pipefail
+
+          read -ra projects <<< "$PROJECT_DIRS"
+          for project in "${projects[@]}"; do
+          echo "Running full gate in $project"
+          cd "$project"
+
+          node <<'NODE'
+          const fs = require('node:fs')
+          const dev = JSON.parse(fs.readFileSync('package.json', 'utf8')).devDependencies ?? {}
+          const packages = JSON.parse(fs.readFileSync('package-lock.json', 'utf8')).packages ?? {}
+          const test = packages['node_modules/@playwright/test']?.version
+          const core = packages['node_modules/playwright-core']?.version
+          const image = process.env.PLAYWRIGHT_IMAGE
+          const hasVersion = (value) => typeof value === 'string' && value.length > 0
+          const expectedImage = hasVersion(test)
+            ? `mcr.microsoft.com/playwright:v${test}-noble`
+            : '<unavailable: missing locked @playwright/test version>'
+          const matches = hasVersion(test) && hasVersion(core) && test === core
+            && dev['@playwright/test'] === test && dev['playwright-core'] === core
+            && image === expectedImage
+          if (!matches) {
+            const show = (value) => hasVersion(value) ? value : '<missing>'
+            console.error(`Playwright image/lockfile mismatch: expected image=${expectedImage}; actual image=${show(image)}; @playwright/test expected exact dev pin=${show(dev['@playwright/test'])}, actual lock version=${show(test)}; playwright-core expected exact dev pin=${show(dev['playwright-core'])}, actual lock version=${show(core)}.`)
+            process.exitCode = 1
+          } else {
+            console.log(`Playwright image matches lockfile version ${test}.`)
+          }
+          NODE
+
+          node_prefix="$(node -p 'require("node:path").dirname(require("node:path").dirname(process.execPath))')"
+          docker run --rm \
+            --user "$(id -u):$(id -g)" \
+            -v "$project:/w" \
+            -w /w \
+            -e CI=1 \
+            -e HOME=/tmp \
+            -e NPM_CONFIG_CACHE=/tmp/.npm \
+            -v "$(npm config get cache):/tmp/.npm" \
+            -v "$node_prefix:/opt/node:ro" \
+            "$PLAYWRIGHT_IMAGE" \
+            bash -c 'export PATH="/opt/node/bin:$PATH" && exec scripts/ci-local.sh'
+          done
 
       - name: Lint (biome)
+        if: ${{ !matrix.full_gate }}
         run: cd /tmp/test-project && npm run lint
 
       - name: Type check (tsc)
+        if: ${{ !matrix.full_gate }}
         run: cd /tmp/test-project && npm run typecheck
 
-      # Build step skipped: requires generated API types from backend OpenAPI spec
-      # Users run `npm run generate:types` after setting up backend integration
+      - name: Ensure typecheck rejects source errors
+        if: matrix.name == 'default'
+        run: |
+          set -euo pipefail
+
+          # A subshell body gives each project its own directory and EXIT trap.
+          check_project() (
+            cd "$1"
+            probe="$(mktemp src/typecheck-probe-XXXXXX.ts)"
+            trap 'rm -f "$probe"' EXIT
+            printf '%s\n' "export const probe: number = 'invalid'" > "$probe"
+
+            if typecheck_output="$(npm run typecheck 2>&1)"; then
+              printf '%s\n' "$typecheck_output"
+              echo "Expected npm run typecheck to fail for $probe"
+              exit 1
+            fi
+
+            if ! printf '%s\n' "$typecheck_output" | grep -F "$probe" | grep -F 'TS2322'; then
+              printf '%s\n' "$typecheck_output"
+              echo "Expected a TS2322 diagnostic for $probe"
+              exit 1
+            fi
+          )
+
+          read -ra projects <<< "$PROJECT_DIRS"
+          for project in "${projects[@]}"; do
+            check_project "$project"
+          done
+
+      - name: Check API type snapshot
+        if: ${{ !matrix.full_gate }}
+        run: cd /tmp/test-project && npm run check:types
+
+      - name: Build production bundle
+        if: ${{ !matrix.full_gate }}
+        run: cd /tmp/test-project && npm run build
+
+      - name: Build and smoke test production image
+        if: matrix.full_gate
+        run: |
+          set -euo pipefail
+
+          # A subshell body gives each project its own EXIT trap and container.
+          smoke_test() (
+            echo "Smoke testing the production image from $1"
+            cd "$1"
+
+            image_id="$(docker build -f docker/Dockerfile --target prod -q .)"
+            cid=""
+            cleanup() {
+              local result=$?
+              trap - EXIT
+              if [ -n "$cid" ] && ! docker rm -f "$cid" >/dev/null; then
+                echo "ERROR: failed to remove captured container $cid" >&2
+                result=1
+              fi
+              exit "$result"
+            }
+            trap cleanup EXIT
+
+            cid="$(docker run -d -p 127.0.0.1::8080 "$image_id")"
+
+            fail() {
+              echo "ERROR: $1"
+              echo "Container logs:"
+              docker logs "$cid" || true
+              echo "Container state:"
+              docker inspect --format '{{json .State}}' "$cid" || true
+              echo "Health history:"
+              docker inspect --format '{{json .State.Health.Log}}' "$cid" || true
+              exit 1
+            }
+
+            deadline=$((SECONDS + 120))
+            while true; do
+              if (( SECONDS > deadline )); then
+                fail "container did not become healthy within 120 seconds"
+              fi
+
+              if ! state="$(docker inspect --format '{{.State.Status}}|{{if .State.Health}}{{.State.Health.Status}}{{else}}missing{{end}}' "$cid")"; then
+                fail "could not inspect container state"
+              fi
+
+              container_state="${state%%|*}"
+              health_state="${state#*|}"
+              if [ "$container_state" != 'running' ]; then
+                fail "container is not running (state: $container_state)"
+              fi
+
+              case "$health_state" in
+                healthy)
+                  break
+                  ;;
+                missing)
+                  fail "image has no Docker health data"
+                  ;;
+                unhealthy)
+                  fail "container became unhealthy"
+                  ;;
+                starting)
+                  ;;
+                *)
+                  fail "unexpected health status: $health_state"
+                  ;;
+              esac
+
+              if (( SECONDS >= deadline )); then
+                fail "container did not become healthy within 120 seconds"
+              fi
+              sleep 2
+            done
+
+            if ! docker exec "$cid" nginx -t; then
+              fail "nginx -t failed against rendered configuration"
+            fi
+
+            if ! probe="$(docker image inspect --format '{{json .Config.Healthcheck.Test}}' "$image_id")"; then
+              fail "could not inspect image health check"
+            fi
+            if [[ "$probe" != *'http://127.0.0.1:8080/health'* ]]; then
+              fail "image health check does not target http://127.0.0.1:8080/health: $probe"
+            fi
+
+            if ! port_binding="$(docker port "$cid" 8080/tcp)"; then
+              fail "could not resolve the mapped HTTP port"
+            fi
+            if [[ ! "$port_binding" =~ ^127\.0\.0\.1:([0-9]+)$ ]]; then
+              fail "unexpected mapped HTTP port: $port_binding"
+            fi
+            host_port="${BASH_REMATCH[1]}"
+
+            if ! response="$(curl --silent --show-error \
+              --connect-timeout 3 --max-time 5 --max-redirs 0 \
+              --write-out $'\n%{http_code}' \
+              "http://127.0.0.1:${host_port}/health")"; then
+              fail "GET /health failed for mapped port $host_port"
+            fi
+            http_status="${response##*$'\n'}"
+            http_body="${response%$'\n'$http_status}"
+            if [ "$http_status" != "200" ] || {
+              [ "$http_body" != "OK" ] && [ "$http_body" != $'OK\n' ];
+            }; then
+              printf 'HTTP probe returned status=%s body=%q\n' "$http_status" "$http_body"
+              fail "GET /health must return HTTP 200 and body OK"
+            fi
+
+            echo "OK: nginx configuration is valid, Docker is healthy, and GET /health returned 200 OK"
+          )
+
+          read -ra projects <<< "$PROJECT_DIRS"
+          for project in "${projects[@]}"; do
+            smoke_test "$project"
+          done
 
       - name: Summary
         if: always()
         run: |
-          echo "## Validation: ${{ matrix.name }}" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "Configuration: \`${{ matrix.data_args || 'defaults' }}\`" >> $GITHUB_STEP_SUMMARY
+          {
+            echo "## Validation: ${{ matrix.name }}"
+            echo ""
+            echo "Configuration: \`${{ matrix.data_args || 'defaults' }}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
