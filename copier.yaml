@@ -4,11 +4,44 @@ _templates_suffix: ".jinja"
 _envops:
   keep_trailing_newline: true
 _exclude:
-  # Template-maintainer tooling config (cw / auto-dev tracker pin), not for generated projects
+  # Template-maintainer tooling and worker artifacts, not for generated projects
+  - ".github/workflows/validate-template.yml"
+  - ".github/workflows/publish-template.yml"
+  - "copier.yaml"
+  - "_post_copy.py"
+  - ".claude/commands/ship-it.md"
+  - "TEMPLATE-TESTING.md"
+  - "**/TEMPLATE-TESTING.md"
+  - "template-testing.md"
+  - "**/template-testing.md"
+  - "BRANCH-PROTECTION.md"
+  - "branch-protection.md"
+  - "**/BRANCH-PROTECTION.md"
+  - "**/branch-protection.md"
+  - "branch_protection.md"
+  - "**/branch_protection.md"
+  - "branch-protection-notes.md"
+  - "**/branch-protection-notes.md"
+  - "BRANCH-PROTECTION-NOTES.md"
+  - "**/BRANCH-PROTECTION-NOTES.md"
+  - "branch_protection_notes.md"
+  - "**/branch_protection_notes.md"
   - ".claude/project-config.yaml"
   - "scripts/templatize.sh"
+  - "tests/test_tasks.py"
+  - ".cw"
+  - ".cw/**"
+  - ".*_cache"
+  - "__pycache__"
+  - ".claude/cw-context.json*"
+  - ".claude/review-verdict.*"
+  - ".agents"
+  - ".aws"
+  - ".codex"
   - ".git"
   - ".git/**"
+  - ".cw"
+  - ".cw/**"
   - ".templatized"
   - ".templatized/**"
   - "node_modules"
@@ -22,6 +55,10 @@ _exclude:
   - "package-lock.json"
   # GitHub Actions uses ${{ }} which conflicts with Jinja2
   - ".github/workflows/publish-template.yml"
+  # cw dispatch/review scratch artifacts (headless workers must not commit these)
+  - ".claude/cw-context.json*"
+  - ".claude/review-verdict.*"
+  - ".claude/prep-pr-state.json*"
 
 project_name:
   type: str
@@ -32,11 +69,12 @@ project_slug:
   type: str
   help: "Package name (auto-generated, lowercase with hyphens)"
   default: "{{ project_name | lower | replace(' ', '-') | replace('_', '-') }}"
+  validator: "{% if not (project_slug | lower | list | select('in', 'abcdefghijklmnopqrstuvwxyz0123456789') | list) %}Slug must contain at least one ASCII letter or number{% endif %}"
 
-# Derived variable for DevSpace/Kubernetes (underscores instead of hyphens)
+# Derived variant for tools that require underscores in package identifiers.
 project_slug_underscore:
   type: str
-  help: "Package name with underscores (for DevSpace/K8s)"
+  help: "Package name with underscores for tools that require them"
   default: "{{ project_slug | replace('-', '_') }}"
   when: false
 
@@ -77,6 +115,7 @@ auth_provider:
     - auth0
     - keycloak
     - cognito
+  validator: "{% if auth_enabled and auth_provider == 'none' %}Choose an authentication provider when authentication is enabled{% endif %}"
   when: "{{ auth_enabled }}"
 
 use_mocks:
@@ -85,7 +124,7 @@ use_mocks:
   default: true
 
 _tasks:
-  - "python3 _tasks.py"
+  - ["python3", "{{ _copier_conf.src_path }}/_post_copy.py", "{{ project_name }}"]
 
 _message_after: |
 
@@ -108,13 +147,18 @@ _message_after: |
   Available Scripts:
     - npm run dev          # Connect to real API
     - npm run dev:mock     # Use MSW mocks
-    - npm run build        # Production build
+    - npm run build        # Production build (bundled API type snapshot)
+    - npm run check:types  # Check API type snapshot without changing it
+    - npm run generate:types  # Refresh snapshot from bundled OpenAPI subset
     - npm run test         # Run tests
     - npm run lint         # ESLint check
 
   Next Steps:
     - Review QUICKSTART.md for detailed setup
-    - Configure .env.development with your API URL
-    - Run npm run generate:types to sync with backend API
+    - To override the backend API URL locally, set VITE_API_URL in .env.development.local and restart the development server.
+    - Build uses the bundled API snapshot and needs no backend
+    - For a local backend export, set the same OPENAPI_FILE for generation and checking:
+      OPENAPI_FILE=../specs/openapi.json npm run generate:types
+      OPENAPI_FILE=../specs/openapi.json npm run check:types
 
   Happy coding!

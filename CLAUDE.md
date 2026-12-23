@@ -1,12 +1,14 @@
-# React Template - Claude Code Configuration
+# React Project - Claude Code Configuration
 
-React UI template for consuming FastAPI backends. Reference implementation demonstrating API consumption, authentication, and modern React patterns.
+React frontend project for consuming FastAPI backends. Reference implementation demonstrating API consumption, authentication, and modern React patterns.
 
+<!-- template-only:start -->
 ## Project Status
 
 **Completed:** Phase 1 (Scaffolding), Phase 2 (OpenAPI Types), Phase 3 (Faker Factories), Phase 4 (MSW Handlers)
 **Current Phase:** Phase 5 (DevOps - Docker & DevSpace)
 **Plan:** `~/.claude/plans/react-template/main.md`
+<!-- template-only:end -->
 
 ## Technology Stack
 
@@ -30,8 +32,13 @@ React UI template for consuming FastAPI backends. Reference implementation demon
 npm run dev           # Start with real API (http://localhost:8000)
 npm run dev:mock      # Start with MSW mocks (no backend needed)
 
-# Type generation (uses shared spec - no backend needed)
-npm run generate:types  # Reads from ../specs/openapi.json
+# API type snapshot (bundled spec - no backend needed)
+npm run check:types     # Read-only drift check against bundled subset
+npm run generate:types  # Refresh snapshot from bundled subset
+
+# Optional local backend export; use same OPENAPI_FILE for check and generation
+OPENAPI_FILE=../specs/openapi.json npm run generate:types
+OPENAPI_FILE=../specs/openapi.json npm run check:types
 
 # Testing
 npm test              # Vitest unit tests
@@ -138,13 +145,14 @@ Mock API responses for development and testing. Handlers support full CRUD with 
 ```typescript
 import { http, HttpResponse } from 'msw';
 import { mockUsers, createUser } from '../factories';
+import { apiUrl } from './utils';
 
 // Mutable copy for CRUD operations
 let users = [...mockUsers];
 
 export const userHandlers = [
   // List (paginated)
-  http.get('*/users', ({ request }) => {
+  http.get(apiUrl('/users'), ({ request }) => {
     const url = new URL(request.url);
     const page = parseInt(url.searchParams.get('page') || '1');
     const size = parseInt(url.searchParams.get('size') || '10');
@@ -160,7 +168,7 @@ export const userHandlers = [
   }),
 
   // Create
-  http.post('*/users', async ({ request }) => {
+  http.post(apiUrl('/users'), async ({ request }) => {
     const body = await request.json();
     const user = createUser({ ...body });
     users.push(user);
@@ -168,6 +176,8 @@ export const userHandlers = [
   }),
 ];
 ```
+
+Anchor every handler path with `apiUrl('/…')` (from `./utils`), which resolves against `API_BASE_URL`. Do not use a leading-wildcard `'*/…'` path: it also matches Vite module requests such as `/src/features/users/UsersPage.tsx`, and an unknown id then returns 404 where the lazy import needs the module.
 
 ### Protected Routes
 
@@ -191,6 +201,21 @@ export function ProtectedRoute() {
 - No implicit any
 - Strict null checks
 
+## Interface development and review
+
+Read [ARCHITECTURE.md](./ARCHITECTURE.md), [UX-CONVENTIONS.md](./UX-CONVENTIONS.md) and
+[docs/ux-baseline.md](./docs/ux-baseline.md) before planning, implementing or reviewing any change under
+`src/`, including small additions. Treat them as acceptance criteria. Then follow the change loop in
+[.claude/skills/ui-change/SKILL.md](./.claude/skills/ui-change/SKILL.md) (a plain file): restate the request
+as acceptance criteria, reuse before inventing, write the e2e flow first, read the screenshots, run
+`scripts/ci-local.sh`, and report what was and was not verified. Reviews use `.claude/agents/ux-reviewer.md`.
+It is read-only, so it names the applicable specialists for you to run: `.claude/agents/accessibility-reviewer.md`,
+`.claude/agents/component-reviewer.md` and `.claude/agents/tailwind-reviewer.md`. `UX-CONVENTIONS.md`,
+`docs/ux-baseline.md` and the gates win over a specialist's examples.
+Never raise a ratchet file, add an axe allowlist entry, or add a suppression comment without the operator's
+explicit approval.
+Before creating or editing any file under `src/`, run the new spec and confirm it fails for the right reason.
+
 ## Testing Guidelines
 
 ### Unit Tests (Vitest)
@@ -204,6 +229,12 @@ export function ProtectedRoute() {
 - Run against `dev:mock` for consistency
 - Test critical user flows (CRUD, navigation, auth)
 - Use page object pattern for complex pages
+- Specs import `test` and `expect` from `tests/e2e/utils/fixtures`; the `signedIn` fixture is auto and signs in through the real Sign in form
+- Each Playwright run starts its own Vite server on a random high starting port. It verifies the announced server's run id, mock mode and canonical project-root digest before tests; a foreign server fails before test bodies.
+- `E2E_PORT=<port> npm run test:e2e` requests one exact decimal port and fails if it is occupied.
+- Reuse only local mock E2E with `E2E_REUSE_SERVER=1` on both sides: start `E2E_REUSE_SERVER=1 npm run dev:mock -- --host 127.0.0.1 --port 5173 --strictPort`, then run `E2E_REUSE_SERVER=1 npm run test:e2e`.
+- `CI=1 npm run test:e2e` runs all three browsers, with two workers, two retries and a 30-minute Playwright limit. The full CI gate has a 45-minute job limit; `scripts/ci-local.sh` prints measured E2E elapsed seconds. The limits are not measured runtime claims.
+- There is no Vite warm-up step. Each checkout uses `node_modules/.vite-playwright`; on the first run after a clean install Vite's optimizer can reload the page mid-test, so a first local run (0 retries) can fail sign-in. CI retries twice.
 
 ## Environment Variables
 
@@ -223,29 +254,33 @@ VITE_AUTH0_CLIENT_ID=xxx
 # etc.
 ```
 
+<!-- template-only:start -->
 ## Copier Template
 
 This project uses the same workflow as fastapi-template:
 
 1. **Develop** on real, runnable code
-2. **Templatize** via `scripts/templatize.sh` before release
-3. **Release** publishes templatized version
+2. **Validate and publish** the templatized project after each push to `main`
+3. **Release** additionally publishes a version tag for the Copier template
 
 Template variables:
 - `project_slug` - Package name (hyphens)
 - `auth_enabled` - Enable auth UI
 - `auth_provider` - ory/auth0/keycloak/cognito
+<!-- template-only:end -->
 
 ## Related Files
 
+<!-- template-only:start -->
 - Main plan: `~/.claude/plans/react-template/main.md`
 - Backend template: `/home/matthew/workspace/meta-work/fastapi-template`
-- Shared OpenAPI spec: `../specs/openapi.json` (exported by fastapi-template)
+<!-- template-only:end -->
+- Bundled OpenAPI subset: `tests/fixtures/openapi-stub.json` (verified against fastapi-template export `db68577`); use `OPENAPI_FILE` for an explicit local export
 - Pre-seeded mock dataset: `src/mocks/factories/dataset.ts` (25 users, 5 orgs, 50 docs)
 
 ## Key Conventions
 
-1. **Never hand-write API types** - Always generate from OpenAPI
+1. **Never hand-write API types** - Keep the generated snapshot checked against the bundled OpenAPI subset, or use the same explicit `OPENAPI_FILE` for generation and checking
 2. **Seed Faker** - Use `faker.seed(12345)` for reproducible mocks
 3. **Use shadcn/ui** - Don't create custom components when shadcn has one
 4. **TanStack Query for server state** - No manual fetch/useEffect for API calls

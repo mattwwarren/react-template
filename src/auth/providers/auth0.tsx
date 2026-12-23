@@ -1,7 +1,7 @@
-/* eslint-disable react-refresh/only-export-components */
-// This file exports both factory functions and components, which is expected for auth providers
-import { useEffect, useState, useSyncExternalStore } from 'react'
+// Exports only non-component functions (createAuth0Provider, resetAuth0); the wrapper and bridge components are module-private.
+import { useEffect, useState } from 'react'
 import type { AuthProviderImplementation, AuthState, AuthUser } from '../types'
+import { createExternalAuthStore } from './createExternalStore'
 
 // Auth0 SDK types (optional dependency)
 interface Auth0User {
@@ -30,29 +30,8 @@ interface Auth0ProviderProps {
   children: React.ReactNode
 }
 
-// External store for auth state
-let currentState: AuthState = {
-  user: null,
-  isAuthenticated: false,
-  isLoading: true,
-  error: null,
-}
-const listeners = new Set<() => void>()
-
-function emitChange(): void {
-  for (const listener of listeners) {
-    listener()
-  }
-}
-
-function subscribe(listener: () => void): () => void {
-  listeners.add(listener)
-  return () => listeners.delete(listener)
-}
-
-function getSnapshot(): AuthState {
-  return currentState
-}
+// External store for auth state (using shared utility)
+const store = createExternalAuthStore()
 
 // Store for auth0 context and SDK
 let auth0Context: Auth0Context | null = null
@@ -93,13 +72,7 @@ async function loadAuth0Sdk(): Promise<boolean> {
     console.error(
       'Auth0 SDK (@auth0/auth0-react) not installed. Please run: npm install @auth0/auth0-react'
     )
-    currentState = {
-      user: null,
-      isAuthenticated: false,
-      isLoading: false,
-      error: 'Auth0 SDK not available',
-    }
-    emitChange()
+    store.setError('Auth0 SDK not available')
     return false
   }
 }
@@ -122,7 +95,7 @@ function ensureSdkLoaded(): Promise<boolean> {
 function updateStateFromAuth0Context(): void {
   if (!auth0Context) return
 
-  const { isAuthenticated, isLoading, user, error } = auth0Context
+  const { isLoading, user, error } = auth0Context
   const authUser: AuthUser | null = user
     ? {
         id: user.sub,
@@ -131,13 +104,7 @@ function updateStateFromAuth0Context(): void {
       }
     : null
 
-  currentState = {
-    user: authUser,
-    isAuthenticated,
-    isLoading,
-    error: error?.message || null,
-  }
-  emitChange()
+  store.setState({ user: authUser, isLoading, error: error?.message || null })
 }
 
 /**
@@ -147,12 +114,13 @@ function updateStateFromAuth0Context(): void {
  */
 export function createAuth0Provider(): AuthProviderImplementation {
   const useAuthState = (): AuthState => {
-    return useSyncExternalStore(subscribe, getSnapshot, () => ({
-      user: null,
-      isAuthenticated: false,
-      isLoading: false,
-      error: null,
-    }))
+    const state = store.useStore()
+    return {
+      user: state.user,
+      isAuthenticated: state.user !== null,
+      isLoading: state.isLoading,
+      error: state.error,
+    }
   }
 
   const login = async (): Promise<void> => {
@@ -254,11 +222,5 @@ function Auth0ContextBridge({ children }: { children: React.ReactNode }): React.
 // Reset for testing
 export function resetAuth0(): void {
   auth0Context = null
-  currentState = {
-    user: null,
-    isAuthenticated: false,
-    isLoading: true,
-    error: null,
-  }
-  emitChange()
+  store.reset()
 }

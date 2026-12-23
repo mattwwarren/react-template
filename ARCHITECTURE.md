@@ -1,35 +1,49 @@
 # Architecture
 
-This document describes how the React template is put together: the layering
+This document describes how the React application is put together: the layering
 rules, the data and auth flow, the mock/test strategy, and the invariants
-that keep generated projects consistent. It mirrors the section structure of
-`fastapi-template/ARCHITECTURE.md` — this template is the reference frontend
-for that backend.
+that keep projects consistent. It covers the reference frontend for the
+FastAPI backend.
 
 Stack (as shipped in `package.json`): Vite 7, React 19, react-router-dom 7
 (declarative `<BrowserRouter>`/`<Routes>`), TanStack Query 5, Tailwind CSS 4
 + shadcn/ui, react-hook-form + zod, socket.io-client, MSW 2, Biome
 (lint + format — there is no ESLint), Vitest + Playwright.
 
+<!-- template-only:start -->
 ## The template model: runnable-first
 
 The repository is a **directly runnable app** on `main`. There are no
 `.jinja` files in the working tree; `scripts/templatize.sh` converts the
-repo to a Copier template at release time (name/slug substitutions plus
+repo to a Copier template for publication (name/slug substitutions plus
 `__PROJECT_NAME__` placeholders in the layout components, resolved by
-`_tasks.py` after generation), and `publish-template.yml` pushes the result
-to the `copier` branch.
+`_post_copy.py` after generation). `publish-template.yml` validates every push to
+`main` before updating the `copier` branch; published releases also add their
+version tag.
 
-> **Known gap:** of the Copier variables, only the identity ones
-> (`project_name`/`project_slug`) shape the generated **code**.
-> `auth_enabled`, `auth_provider`, `use_mocks`, `port`, and `api_url` are
-> consumed only by documentation templating (they drive Jinja branches in
-> the generated `QUICKSTART.md`) — no application config or source file
-> branches on them, so every generated project ships all auth providers and
-> the full MSW mock layer regardless of the answers, and `vite.config.ts` /
-> `.env.development` keep their hardcoded port/URL. The real switches are
-> **runtime env vars**: `VITE_AUTH_PROVIDER`, `VITE_USE_MOCKS`,
-> `VITE_API_URL`.
+> **Known gap (narrowed):** identity vars (`project_name`/`project_slug`)
+> continue to shape generated code, unchanged.
+>
+> - `use_mocks`/`api_url`/`auth_enabled`/`auth_provider` now also shape
+>   generated `.env.development`/`.env.example` (`VITE_USE_MOCKS`,
+>   `VITE_API_URL`, `VITE_WS_URL`, `VITE_AUTH_PROVIDER`); `port` shapes
+>   `vite.config.ts`'s dev-server port; `description` shapes generated
+>   `package.json`'s `"description"` field. `validate-template.yml`'s CI
+>   matrix asserts each differs per answer.
+> - `use_mocks`/`api_url` also shape `devspace.yaml`'s k8s dev-container env
+>   defaults (`VITE_USE_MOCKS` value, `API_URL` var default). `API_URL` keeps
+>   `source: env`, so a meta-workspace/dependency deployment can still
+>   override it at `devspace` invocation time regardless of the
+>   copier-rendered default.
+> - By design, every generated project still ships all auth-provider modules
+>   and the full MSW mock layer regardless of the answers — this is a
+>   **runtime env-var switch** (`VITE_AUTH_PROVIDER`, `VITE_USE_MOCKS`), not
+>   conditional codegen, keeping the template a working demonstration of
+>   every supported pattern. Remaining, narrower gaps: production Docker /
+>   nginx ports, DevSpace/Docker/Playwright development port references, and
+>   documentation examples remain fixed.
+
+<!-- template-only:end -->
 
 ## Layering
 
@@ -44,7 +58,7 @@ hooks/        TanStack Query hooks per resource (query-key factories,
     │         optimistic updates, prefetch helpers)
     ▼
 api/          thin hand-written fetch wrappers per resource, typed by
-    │         GENERATED OpenAPI types (src/api/generated/, gitignored)
+    │         GENERATED OpenAPI types (tracked snapshot in src/api/generated/)
     ▼
 fetchApi()    src/api/client.ts — cookie credentials, X-Selected-Org
     │         header, ApiError, 403-org auto-clear
@@ -52,9 +66,11 @@ fetchApi()    src/api/client.ts — cookie credentials, X-Selected-Org
 FastAPI backend (or MSW, when VITE_USE_MOCKS=true)
 ```
 
+The diagram shows request flow; the import-order layers the gate enforces (`lib < auth < generated < realtime < api < hooks < components < features`) are described in [The gates](#the-gates).
+
 ### Component placement rule
 
-- `src/components/ui/` — unmodified shadcn/ui primitives. No business
+- `src/components/ui/` — shadcn/ui primitives, unmodified apart from the recorded token-role edits listed in §7.3. No business
   logic; excluded from coverage.
 - `src/components/layout/` — app chrome (Header, Sidebar, MobileSidebar,
   Layout, navigation).
@@ -68,15 +84,25 @@ FastAPI backend (or MSW, when VITE_USE_MOCKS=true)
 ### Types are generated, not written
 
 `src/api/types.ts` aliases types out of `src/api/generated/types.ts`, which
-is produced by `npm run generate:types` from `../specs/openapi.json` — the
-spec **exported by the sibling fastapi-template**. The generated directory
-is gitignored; hand-writing API types is a convention violation.
+is a tracked snapshot generated by `npm run generate:types` from the bundled
+`tests/fixtures/openapi-stub.json`. That fixture is a verified subset of the
+fastapi-template OpenAPI export at commit `db68577`, so a fresh build and
+default drift check need no backend or sibling checkout. `npm run check:types`
+compares generated bytes without changing the snapshot. A local backend export can be selected with
+`OPENAPI_FILE`; projects adopting its full output should use the same export
+for generation and checking. Hand-writing API types is a convention violation.
 
-> **Known gap:** `src/realtime/useTaskEvents.ts` hand-writes its event
-> payload interfaces even though the backend publishes exactly these schemas
-> through `GET /realtime/events` for `openapi-typescript` to generate. The
-> contract-sync mechanism exists but isn't consumed on the client yet, so
-> those interfaces can drift silently.
+Refreshing the bundled subset is a separate maintenance operation: compare a
+new backend export's wire shapes with the intended subset, review schema
+changes, update the fixture deliberately, regenerate the snapshot with the
+default command, and commit both changes together. Routine generation and CI
+do not retrieve or refresh the fixture from the backend.
+
+`src/realtime/useTaskEvents.ts` aliases its four task-event payloads to the
+generated schemas. The bundled OpenAPI subset includes the event schemas from
+the verified backend export; update that subset deliberately, regenerate the
+tracked snapshot with the default command, and keep the compile-time consumer
+spec in the default TypeScript project. Routine generation and CI stay offline.
 
 ## App shell and routing
 
@@ -96,10 +122,10 @@ Provider nesting (outer → inner): `ErrorBoundary` → `QueryClientProvider` �
 - Cross-tab org sync: a `storage` listener on `selectedOrganizationId`
   hard-reloads the page when another tab switches organization.
 
-> **Known gap:** the route tree sets `errorElement`/`RouteErrorBoundary`,
-> which only functions under a data router (`createBrowserRouter`); with the
-> declarative `<Routes>` used here it is inert, and only the top-level class
-> `ErrorBoundary` actually catches render errors.
+> The top-level class `ErrorBoundary` is the route error mechanism: it
+> catches render errors anywhere in the tree, including during route element
+> rendering. `errorElement`/`useRouteError` are data-router-only APIs
+> (`createBrowserRouter`) and are not used here.
 
 ## Data flow
 
@@ -129,16 +155,39 @@ Cookie/session-based, provider-pluggable:
   SDK isn't installed. Mock loads synchronously to avoid a loading flash;
   real providers load async.
 - The Ory provider is redirect-based (Kratos self-service flows) and
-  requires `VITE_ORY_SDK_URL`. Ory, Keycloak, and Cognito share a
-  `useSyncExternalStore` external-store factory (`createExternalStore.ts`);
-  Auth0 currently hand-rolls an equivalent store — a candidate for
-  migrating onto the shared factory.
+  requires `VITE_ORY_SDK_URL`. Ory, Auth0, Keycloak, and Cognito share a
+  `useSyncExternalStore` external-store factory (`createExternalStore.ts`).
 - There is deliberately no client-side token refresh — session lifetime is
   the IdP/backend's problem, carried by the httpOnly cookie.
 - Multi-tenancy: the selected organization lives in localStorage
   (`src/lib/organization.ts`), is injected on every request as a validated
   (UUID-checked) `X-Selected-Org` header, and is cleared on logout and on
   org-403s.
+
+### Session query cache cleanup on logout
+
+After logout succeeds, cancel any session fetch in flight with
+`await queryClient.cancelQueries({ queryKey: sessionKey, exact: true })`, then
+update the session query to `null` with `queryClient.setQueryData` before
+removing other cached queries. A refetch (window focus, reconnect,
+invalidation) that the server answered before ending the session would otherwise
+resolve afterwards and write the old user back. Await the cancel: it restores
+the pre-fetch state asynchronously and could otherwise replace the `null`. The
+example function is therefore async, and callers await it. Calling only
+`queryClient.clear()` removes cache entries without notifying mounted session
+observers, which can leave the logged-in view on screen until it remounts. The
+explicit `null` update tells those observers that logout completed; `undefined`
+means skip the write and leaves the previous value in place. Keep the exact
+session query after writing `null`, since removing it again discards the
+logged-out value mounted readers need to observe.
+
+The [session logout example](docs/examples/session-logout.ts) and its
+[mounted-reader test](docs/examples/session-logout.test.tsx) show the sequence.
+Run the test with `npm test -- --run docs/examples/session-logout.test.tsx`.
+Replace the example `sessionKey` with the application's key and adjust the
+removal predicate to retain only that exact key; the longer keys sharing its
+prefix should still be removed. This is cache cleanup after successful logout,
+separate from the provider's logout call.
 
 ## Realtime
 
@@ -169,14 +218,125 @@ Three tiers with an important asymmetry — "e2e" does not mean "real
 backend":
 
 - **Unit/component** (`vitest.config.ts`) — jsdom + Testing Library + MSW.
-  Coverage thresholds 80/80/80/80, excluding shadcn `ui/` and mocks.
+  Coverage thresholds 80/80/80/80, excluding shadcn `ui/` and mocks. The
+  coverage run measures uncompiled source so compiler cache branches do not
+  count toward application coverage; `npm run test:coverage` then runs the
+  same suite in React Compiler mode (`npm run test:compiler`) without
+  coverage instrumentation. The explicit `--mode react-compiler` switch in
+  `vitest.config.ts` enables the Babel transform for that second run.
 - **E2E** (`tests/e2e/`, `playwright.config.ts`) — full browser against
   `npm run dev:mock`, i.e. still MSW-backed. Chromium locally; all browsers
-  in CI.
+  in CI. Each run owns a Vite server on a random high starting port, reads its
+  announced bound port, then verifies `/__e2e/identity` before assigning the
+  Playwright base URL. The check matches a per-run id, mock mode and SHA-256 of
+  the canonical project root; an unverified listener fails before test bodies.
+  `E2E_PORT` selects one exact port and fails if occupied. Only local mock E2E
+  accepts explicit reuse: start with `E2E_REUSE_SERVER=1 npm run dev:mock --
+  --host 127.0.0.1 --port 5173 --strictPort`, then run
+  `E2E_REUSE_SERVER=1 npm run test:e2e`. CI and cold smoke always start fresh
+  servers. CI keeps all three browser projects, uses two workers and two
+  retries, and caps Playwright at 30 minutes. `scripts/ci-local.sh` prints E2E
+  elapsed seconds; the CI gate job caps the full gate at 45 minutes. Those are
+  limits, not measured runtime claims.
 - **Integration** (`tests/integration/`,
   `playwright.integration.config.ts`) — the only tier that hits a real
   backend: DevSpace port-forwards the deployed frontend in k3d
   (`devspace run integration-tests`), serial workers, no `webServer`.
+
+## The gates
+
+`scripts/ci-local.sh` is the merge gate and CI runs the same script. It fails fast and names the step. The tier is `tier`
+in `harness.config.json` (`t1` or `t2`); steps marked "(tier 2 only)" do not exist in tier 1. What each step protects:
+- `no suppression comments`: a suppressed checker is a disabled instrument. No `@ts-ignore`, `biome-ignore`,
+  `eslint-disable`, `# noqa`, ... without operator approval. `suppressions.excludePrefixes` in
+  `harness.config.json` lists vendored or generated third-party files the scan skips (an exact file path, or a
+  directory ending in `/`); it is never for app code, and widening it to get green is forbidden. Everything
+  else is scanned, `scripts/` included; the only other exclusions are the harness's own
+  `scripts/check-no-suppressions.sh` and `scripts/test/gate-suppressions.test.mjs` (they hold the marker strings).
+- `size budget`: every source file <= the configured limit. `scripts/size-budget.json` records the line count of
+  each file that was already over. Such a file may only shrink (compared with the merge base); when it shrinks,
+  its entry must be lowered to the new count, and when it drops under the limit (or is deleted) its entry must
+  be removed. New files get no exemption: split by responsibility.
+- `layering`: layers, lowest first: lib < auth < generated < realtime < api < hooks < components < features (`harness.config.json`). A layer imports itself and layers
+  to its left. `node scripts/check-layering.mjs --matrix` shows which layer imports which.
+- `import cycles`: cycles among the files under `cycles.scopePrefixes` are recorded by size in
+  `scripts/import-cycles.json`, shrink-only against the merge base. `node scripts/check-import-cycles.mjs --list`
+  prints the modules of each cycle.
+- `design tokens` (tier 2 only): raw design values live only in the token file(s) (`tokens.tokenFiles`, here
+  `src/index.css`); everything else under `tokens.scopePrefixes` references them. The gate flags, outside the
+  token file(s):
+  - raw colours (hex, `rgb()`/`hsl()`/`oklch()` and the other colour functions, named colours) in CSS and in
+    JS strings, `font-size` in px, and `z-index` numbers;
+  - Tailwind arbitrary values holding a raw colour, font size or z-index (`text-[#fff]`, `text-[13px]`,
+    `z-[999]`), and, when `tokens.forbidPaletteClasses` is true, default-palette classes (`bg-blue-500`);
+  - DOM writes such as `el.style.color = ...`, `setAttribute('style', ...)`, and inline `style=` attributes in
+    strings or HTML;
+  - the JSX `style` prop unless it is an object literal whose keys are computed geometry (`left`, `top`,
+    `width`, `height`, `transform`, `flex`, ...) or `--custom` properties.
+
+  (`scripts/lib/design-tokens.mjs`, `css-scan.mjs`, `tailwind-scan.mjs`.)
+- `ratchets` (tier 2 only): the axe allowlist (`axe.allowlist` in `harness.config.json`) may only lose entries
+  relative to the merge base.
+- `harness gate tests`: the gates' own tests (`scripts/test/`).
+- the project's own steps (types, lint, unit tests, `npm run test:e2e` with an axe scan on each new surface).
+
+Ratchet files are compared with the merge base (`baseRef` in `harness.config.json`, default `origin/main`; it
+must be a remote-tracking ref, so `HEAD`, `HEAD~n` and local branch names are config errors); CI must check out
+full history (`fetch-depth: 0`) or the gates fail closed. `harness.config.json` is compared with the merge base
+too (`size`, `import cycles` and, in tier 2, `ratchets` each report it): a changed `baseRef` or `axe.allowlist`,
+a higher `size.limit`, a longer exclude or exempt list (`size.excludePrefixes`, `tokens.exemptPrefixes`,
+`tokens.tokenFiles`, `suppressions.excludePrefixes`, `layering.ignoreImporters`), a shorter scan scope, or a
+check switched off is a finding. Loosening one on purpose is its own reviewed change on the default branch.
+
+For a first run only, a missing `baseRef` may use committed `HEAD` when the repository has no configured
+remotes, no remote-tracking refs, and complete history. A committed `HEAD` is required. The gate prints a
+notice naming the missing ref, file being compared, and selected commit. This supports generated repositories
+before they have a remote; after a remote is configured and its base is fetched, gates return to the normal
+merge-base comparison. First-run mode compares working-tree changes with the latest commit and cannot detect
+ratchet or config changes already included in that commit.
+
+Each gate invocation requires all committed JSON reads to select the same normalized ref, mode (`merge-base`
+or `first-run`), and baseline commit SHA. If any selection changes between reads, the gate exits 2 and asks for
+a fresh run after Git activity finishes. Each new invocation selects its baseline again.
+
+### When a gate cannot run
+
+A gate that cannot do its check exits 2, and that fails the gate; it never passes. Typical causes: a ratchet
+file or the axe allowlist is missing or malformed, `harness.config.json` is invalid or a scope list is empty
+(`tokens.tokenFiles`, `tokens.scopePrefixes`, `layering.layers`, `imports.sourceGlobs`, `cycles.scopePrefixes`),
+a scope matched no files, the required committed first-run `HEAD` is absent, or there is no merge base (a
+shallow clone, configured remote, remaining remote-tracking ref, or `baseRef` not fetched). Fix the
+configuration or the checkout. A remote-free first-run fallback applies only under the conditions above.
+Never remove the step to get green.
+
+### Setting up ratchets
+
+Run `node scripts/bootstrap.mjs` once, when the gates are installed. It records the current debt (over-budget
+files, import cycles, and in tier 2 an empty axe allowlist) so the gates start green and can only tighten. It
+never overwrites an existing ratchet file, and it refuses to record a scope it could not measure (no files, an
+empty import graph); an unconfigured cycles gate gets no file. Commit its output together with the install.
+The merge-base comparison cannot see the first commit of a ratchet file, so review that no recorded count is
+higher than the code's real count.
+
+### Known gaps in the gates
+
+- Token gate, Tailwind classes: named colours inside arbitrary values (`bg-[red]`); font sizes written as
+  `text-[length:13px]`, `text-[calc(...)]` or `clamp(...)`, and `z-[calc(...)]`; classes assembled from
+  fragments at run time.
+- Token gate, style: an object literal given to the JSX `style` prop is checked key by key, and a variable or
+  a spread there is reported, but a prop written with spaces around the `=` (`style = ...`) is not seen at all.
+- Token gate, CSS and markup: a named colour is caught only inside CSS declarations (not in an attribute such
+  as `fill="red"`; hex and colour functions are caught in any string); font sizes are caught in px only (not
+  `rem`/`em`); `z-index: calc(...)` is not caught. It can flag an unquoted CSS value that merely contains a
+  colour word, or a hex-shaped word in a string.
+- The import scanner decides what is a regex literal heuristically; JSX text with apostrophes confuses it only
+  on that line.
+- A ratchet file absent at the merge base is created freely (bootstrap), so on a long-lived branch a count could
+  rise before the first merge. Review the bootstrap commit by hand. The same holds for `harness.config.json`.
+- The gates run locally, and the merge base is only as trustworthy as the ref it is taken against: anyone with
+  local git access can move `refs/remotes/origin/main` (`git update-ref`) or point a remote-tracking ref at their
+  own work, and a local run then compares the files with themselves. The CI run on a fresh checkout
+  (`fetch-depth: 0`) is the authoritative check.
 
 ## Deployment
 
@@ -193,16 +353,36 @@ backend":
 
 ## Invariants (the short list)
 
+The rationale behind each of these, and the failure modes they exist to prevent, are spelled out below in [§7 Principles](#7-principles) and [§8 Anti-patterns](#8-anti-patterns).
+
 1. Server state lives in TanStack Query; no hand-rolled fetch/useEffect.
-2. API types are generated from the backend's OpenAPI spec; `api/` modules
-   stay thin wrappers over `fetchApi()`.
+2. API types come from a generated, tracked snapshot of a verified backend
+   OpenAPI subset; `api/` modules stay thin wrappers over `fetchApi()`.
 3. Auth is cookie-based; provider choice is a runtime env switch with a
    safe mock fallback; no client-held tokens or refresh logic.
 4. Tenancy is explicit: validated `X-Selected-Org` header, cleared on
    logout/403.
-5. shadcn primitives in `ui/` stay unmodified; feature-owned code lives in
+5. shadcn primitives in `ui/` stay unmodified apart from the recorded token-role edits listed in §7.3; feature-owned code lives in
    its feature directory.
 6. MSW is the only mock layer; factories are seeded and deterministic.
 7. Only the integration Playwright tier talks to a real backend.
 8. Biome is the lint/format authority (pinned exact; enforced by lint-staged
    and a Claude PostToolUse hook).
+
+## 7. Principles
+
+1. **Server state ownership** — TanStack Query owns all server state (caching, invalidation, retries) so no feature reinvents that machinery via hand-rolled `useEffect`+`fetch`. Governs `src/hooks/*.ts`, `src/features/**`. Cross-refs Invariant 1.
+2. **Generated contracts** — `src/api/types.ts` only ever aliases `src/api/generated/types.ts`, a tracked snapshot generated from the bundled subset verified against the backend's OpenAPI wire shapes. The backend remains the contract authority; `OPENAPI_FILE` selects a local export, while `npm run check:types` checks the chosen spec without changing the snapshot. Governs `src/api/generated/`, `src/api/types.ts` and `tests/fixtures/openapi-stub.json`. Cross-refs Invariant 2 and §8.1.
+3. **CLI-refreshed primitives** — shadcn/ui primitives are added/upgraded only via the shadcn CLI, never hand-edited (the one exception is a recorded token-role edit, below), because a hand-edit silently forks the primitive from upstream and the next regenerate either clobbers the fix or freezes the primitive in place forever. A shadcn primitive may carry a recorded token-role edit (swapping a colour-role class for a project token class, nothing else), listed by file here and guarded by an axe scan that fails if a CLI refresh removes it. Recorded edits: `src/components/ui/form.tsx` (`FormLabel`, `FormMessage`; guarded by the dark `users-create-dialog-errors` scan). Governs `src/components/ui/`. Cross-refs Invariant 5 and §8.2.
+4. **Deliberate tooling bumps** — Biome is pinned exact and bumped only in a change that also fixes whatever the new default ruleset newly flags, so a minor release can't fail CI on an unrelated PR days later. Governs `package.json` (`"//biome"` comment), `biome.json`; precedent `d333fa9` (#7/#27). Cross-refs Invariant 8 and §8.3.
+5. **Single mock layer** — MSW is the only mock implementation, shared byte-for-byte between the browser (`main.tsx`, gated on `VITE_USE_MOCKS`) and tests (`src/test/setup.ts`), seeded via `faker.seed(12345)`, so dev and test data can't silently diverge. Governs `src/mocks/factories/`, `src/mocks/handlers/`. Cross-refs Invariant 6 and §8.4.
+
+## 8. Anti-patterns
+
+1. **Hand-written types duplicating a generated contract** — do not define another payload shape for an event schema in the tracked generated snapshot. Realtime consumers alias those generated entries; update the reviewed OpenAPI subset and regenerate its snapshot when the backend contract changes (see "Types are generated, not written"). Governs `src/api/generated/` and `src/realtime/useTaskEvents.ts`.
+2. **Hand-edited shadcn primitives** — editing a file under `src/components/ui/` directly (business logic, prop renames, style overrides) instead of composing around it from `src/components/shared/` or a feature directory. A recorded token-role edit listed in §7.3 is not this anti-pattern. Governs `src/components/ui/`.
+3. **Undeliberate pinned-dependency bumps** — bumping Biome (or any future pinned-exact tool) in a commit that doesn't also resolve what the new version newly flags, deferring fallout to an unrelated PR's CI run. Governs `package.json`, `biome.json`.
+4. **A second mock/fixture mechanism** — per-test `fetch` mocks, a second faker seed, or any handler bypassing `src/mocks/handlers/`, because it immediately diverges from the dataset every other test and the dev-mode session share. Governs `src/mocks/`, `tests/`.
+<!-- template-only:start -->
+5. **Template variables with no code branch** — a new Copier variable in `copier.yaml`/`_post_copy.py` that only branches documentation templating (Jinja in `QUICKSTART.md`) without a corresponding runtime env var or source-file branch, per the existing "Known gap" under "The template model: runnable-first" (today only `project_name`/`project_slug` shape generated code; `auth_enabled`, `auth_provider`, `use_mocks`, `port`, `api_url` do not). Governs `copier.yaml`, `_post_copy.py`, `QUICKSTART.md`.
+<!-- template-only:end -->
