@@ -175,7 +175,7 @@ function OryFlowScreen({ mode }: OryFlowPageProps): React.ReactElement {
           ) : flow.unknownOutcome ? (
             <div className="space-y-4">
               <p className="text-sm text-destructive" role="alert">
-                {flow.error}
+                {flow.submitError}
               </p>
               <Link
                 className="inline-flex min-h-11 items-center text-sm font-medium text-primary underline"
@@ -185,10 +185,10 @@ function OryFlowScreen({ mode }: OryFlowPageProps): React.ReactElement {
                 Sign in to check
               </Link>
             </div>
-          ) : flow.expired || flow.error ? (
+          ) : flow.fatalError ? (
             <div className="space-y-4">
               <p className="text-sm text-destructive" role="alert">
-                {flow.error}
+                {flow.fatalError}
               </p>
               <Button className="min-h-11 w-full" onClick={flow.restart}>
                 Start a new {mode === 'login' ? 'sign in' : 'registration'}
@@ -213,7 +213,7 @@ function OryFlowScreen({ mode }: OryFlowPageProps): React.ReactElement {
                 flow={flow.flow}
                 formRef={formRef}
                 isSubmitting={busy}
-                error={flow.error}
+                error={flow.submitError}
                 onSubmit={() => void exclusively(finishSubmission)}
               />
               <p className="text-center text-sm text-muted-foreground">

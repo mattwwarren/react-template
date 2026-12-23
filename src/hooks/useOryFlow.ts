@@ -113,6 +113,7 @@ export function useOryFlow(
   const [restartNonce, setRestartNonce] = useState(0)
   const [submissionMessage, setSubmissionMessage] = useState<string | null>(null)
   const [unknownOutcome, setUnknownOutcome] = useState(false)
+  const [expiredOnSubmit, setExpiredOnSubmit] = useState(false)
   const queryKey = ['ory-flow', mode, flowId ?? 'new', restartNonce] as const
   const flowToResume = restartNonce === 0 ? flowId : null
 
@@ -206,7 +207,7 @@ export function useOryFlow(
         'We could not confirm account creation. Sign in to check before trying again.'
       )
     } else if (result.status === 'expired') {
-      setSubmissionMessage('This flow has expired. Start a new flow to continue.')
+      setExpiredOnSubmit(true)
     } else if (result.status === 'failed') {
       setSubmissionMessage(result.message ?? 'We could not submit this form. Try again.')
     }
@@ -217,33 +218,31 @@ export function useOryFlow(
     csrfToken.current = ''
     setSubmissionMessage(null)
     setUnknownOutcome(false)
+    setExpiredOnSubmit(false)
     mutation.reset()
     setRestartNonce((nonce) => nonce + 1)
   }, [mutation])
 
-  const recheckUnknownRegistration = useCallback(() => {
-    setUnknownOutcome(false)
-    setRestartNonce((nonce) => nonce + 1)
-  }, [])
-
   const errorStatus = statusOf(query.error)
-  const expired = errorStatus === 403 || errorStatus === 404 || errorStatus === 410
-  const errorMessage = expired
-    ? 'This flow has expired. Start a new flow to continue.'
-    : query.error && !(query.error instanceof OrySessionExistsError)
-      ? 'The Ory flow could not be loaded. Check the connection and try again.'
-      : submissionMessage
+  const expired =
+    expiredOnSubmit || errorStatus === 403 || errorStatus === 404 || errorStatus === 410
+  const failedToLoad = query.error !== null && !(query.error instanceof OrySessionExistsError)
 
   return {
     flow: query.data,
     isLoading: query.isPending,
     sessionExists: query.error instanceof OrySessionExistsError,
     isSubmitting: mutation.isPending,
-    error: errorMessage,
-    expired,
+    /** Replaces the form: the flow is gone or never arrived. */
+    fatalError: expired
+      ? 'This flow has expired. Start a new flow to continue.'
+      : failedToLoad
+        ? 'The Ory flow could not be loaded. Check the connection and try again.'
+        : null,
+    /** Shown beside the form, which stays usable. */
+    submitError: submissionMessage,
     unknownOutcome,
     restart,
     submit,
-    recheckUnknownRegistration,
   }
 }
