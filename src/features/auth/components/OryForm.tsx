@@ -1,4 +1,4 @@
-import { useId } from 'react'
+import { useEffect, useId, useRef } from 'react'
 import type { OryFlowView } from '@/auth/oryForm'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -27,6 +27,21 @@ export function OryForm({
   const idPrefix = useId()
   const unsupported = flow.hasUnsupportedMethods
 
+  const errorRef = useRef<HTMLParagraphElement>(null)
+
+  useEffect(() => {
+    if (!flow.revision) return
+    const form = formRef.current
+    const target =
+      form?.querySelector<HTMLElement>('[aria-invalid="true"]') ??
+      form?.querySelector<HTMLElement>('[data-form-alert]')
+    target?.focus()
+  }, [flow.revision, formRef])
+
+  useEffect(() => {
+    if (error) errorRef.current?.focus()
+  }, [error])
+
   return (
     <form
       ref={formRef}
@@ -37,7 +52,7 @@ export function OryForm({
       }}
     >
       {flow.messages.length > 0 ? (
-        <div className="space-y-1" role="alert">
+        <div className="space-y-1" role="alert" tabIndex={-1} data-form-alert="">
           {flow.messages.map((message) => (
             <p key={message} className="text-sm text-destructive">
               {message}
@@ -105,7 +120,7 @@ export function OryForm({
         </p>
       ) : null}
       {error ? (
-        <p className="text-sm text-destructive" role="alert">
+        <p ref={errorRef} className="text-sm text-destructive" role="alert" tabIndex={-1}>
           {error}
         </p>
       ) : null}

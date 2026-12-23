@@ -110,6 +110,7 @@ export function useOryFlow(
 ) {
   const queryClient = useQueryClient()
   const csrfToken = useRef('')
+  const revision = useRef(0)
   const [restartNonce, setRestartNonce] = useState(0)
   const [submissionMessage, setSubmissionMessage] = useState<string | null>(null)
   const [unknownOutcome, setUnknownOutcome] = useState(false)
@@ -160,10 +161,11 @@ export function useOryFlow(
           if (!updatedFlow) return { status: 'failed' }
           try {
             csrfToken.current = extractOryCsrfToken(updatedFlow)
-            queryClient.setQueryData(
-              queryKey,
-              projectOryFlow(mode, updatedFlow, getOryConfig().sdkUrl)
-            )
+            revision.current += 1
+            queryClient.setQueryData(queryKey, {
+              ...projectOryFlow(mode, updatedFlow, getOryConfig().sdkUrl),
+              revision: revision.current,
+            })
             return { status: 'invalid' }
           } catch {
             return { status: 'failed' }

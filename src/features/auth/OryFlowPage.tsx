@@ -137,36 +137,56 @@ function OryFlowScreen({ mode }: OryFlowPageProps): React.ReactElement {
   const otherLabel = mode === 'login' ? 'Create account' : 'Sign in'
   const otherText = mode === 'login' ? 'New to this app?' : 'Already have an account?'
 
+  const isLoading = !sessionChecked || flow.isLoading
+  const view = isLoading
+    ? 'loading'
+    : complete
+      ? 'complete'
+      : flow.unknownOutcome
+        ? 'unknown'
+        : flow.fatalError
+          ? 'fatal'
+          : verificationFailed
+            ? 'unverified'
+            : 'form'
+  const headingRef = useRef<HTMLHeadingElement>(null)
+
+  // A swapped view unmounts the focused control; keep focus off the body.
+  useEffect(() => {
+    if (view && document.activeElement === document.body) headingRef.current?.focus()
+  }, [view])
+
   if (isAuthenticated) return <Navigate to={safeReturnTo(location.state)} replace />
 
-  if (!sessionChecked || flow.isLoading) {
-    return (
-      <main className="flex min-h-screen items-center justify-center bg-muted/40 p-4">
-        <div className="flex items-center gap-3" role="status" aria-live="polite">
-          <LoadingSpinner />
-          <span>Loading {mode === 'login' ? 'sign-in' : 'registration'} options…</span>
-        </div>
-      </main>
-    )
-  }
+  const statusText = isLoading
+    ? `Loading ${mode === 'login' ? 'sign-in' : 'registration'} options…`
+    : verifying
+      ? 'Checking your session…'
+      : completeMessage && complete
+        ? completeMessage
+        : null
 
   return (
     <main className="flex min-h-screen items-center justify-center bg-muted/40 p-4">
       <Card className="w-full max-w-md">
         <CardHeader className="space-y-2 text-center">
-          <CardTitle role="heading" aria-level={1}>
-            {complete ? (mode === 'registration' ? 'Account created' : title) : title}
+          <CardTitle>
+            <h1 ref={headingRef} tabIndex={-1} className="focus:outline-none">
+              {complete ? 'Account created' : title}
+            </h1>
           </CardTitle>
-          <CardDescription>
-            {complete ? (
-              <span role="status">{completeMessage}</span>
-            ) : (
-              `Continue with your ${mode === 'login' ? 'account' : 'new account'}.`
-            )}
-          </CardDescription>
+          {complete ? null : (
+            <CardDescription>
+              Continue with your {mode === 'login' ? 'account' : 'new account'}.
+            </CardDescription>
+          )}
         </CardHeader>
         <CardContent className="space-y-5">
-          {complete ? (
+          {isLoading ? (
+            <div className="flex justify-center">
+              <LoadingSpinner />
+            </div>
+          ) : complete ? (
             <Button asChild className="min-h-11 w-full">
               <Link to="/login" state={location.state}>
                 Sign in
@@ -236,10 +256,10 @@ function OryFlowScreen({ mode }: OryFlowPageProps): React.ReactElement {
         </CardContent>
         {/* Mounted while empty so screen readers announce the text when it arrives. */}
         <p
-          className={verifying ? 'px-6 pb-6 text-center text-sm text-muted-foreground' : 'sr-only'}
+          className={statusText ? 'px-6 pb-6 text-center text-sm text-muted-foreground' : 'sr-only'}
           role="status"
         >
-          {verifying ? 'Checking your session…' : null}
+          {statusText}
         </p>
       </Card>
     </main>

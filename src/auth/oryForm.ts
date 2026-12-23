@@ -42,6 +42,8 @@ export interface OryFlowView {
   messages: string[]
   submitLabel: string
   hasUnsupportedMethods: boolean
+  /** Set on each validation response, so an identical rejection still moves focus. */
+  revision?: number
 }
 
 type BrowserFlow = LoginFlow | RegistrationFlow
