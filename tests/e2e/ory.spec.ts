@@ -14,6 +14,7 @@ const test = base.extend<{ signedIn: undefined }>({
 const SYNTHETIC = {
   loginEmail: 'login.person@example.test',
   loginPassword: 'Synthetic-login-password-9472',
+  rejectedPassword: 'wrong-password',
   loginCsrfInitial: 'synthetic-login-csrf-initial-11',
   loginCsrfReplacement: 'synthetic-login-csrf-replacement-22',
   registrationEmail: 'new.person@example.test',
@@ -159,7 +160,7 @@ test('login and registration handle correction, protected return, and private di
   await page.goto('/users')
   await expect(page).toHaveURL(/\/login$/)
   await page.getByLabel(/e[-\s]?mail/i).fill(SYNTHETIC.loginEmail)
-  await page.getByLabel(/password/i).fill(SYNTHETIC.loginPassword)
+  await page.getByLabel(/password/i).fill(SYNTHETIC.rejectedPassword)
   await page.getByRole('button', { name: /sign in/i }).click()
   await expect(page.getByText(/provided credentials are invalid/i)).toBeVisible()
   await assertAccessible(page, 'ory-login-validation')

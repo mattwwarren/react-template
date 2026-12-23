@@ -29,9 +29,12 @@ const LOGIN_CSRF_REFRESHED = 'synthetic-login-csrf-replacement-22'
 const REGISTRATION_CSRF = 'synthetic-registration-csrf-initial-33'
 const REGISTRATION_CSRF_REFRESHED = 'synthetic-registration-csrf-replacement-44'
 
+// Explicit synthetic inputs that make the mock reject; everything else succeeds.
+const WRONG_PASSWORD = 'wrong-password'
+const TAKEN_EMAIL = 'taken@example.test'
+const INTERRUPTED_EMAIL = 'ambiguous.person@example.test'
+
 let currentUser: MockSession | null = null
-let loginAttempts = 0
-let registrationAttempts = 0
 
 function refreshedCsrf(mode: OryMode): string {
   return mode === 'login' ? LOGIN_CSRF_REFRESHED : REGISTRATION_CSRF_REFRESHED
@@ -131,14 +134,15 @@ export const oryHandlers = [
     } catch {
       return bodyError()
     }
-    if (!body || body.csrf_token !== (loginAttempts === 0 ? LOGIN_CSRF : LOGIN_CSRF_REFRESHED)) {
+    if (!body || (body.csrf_token !== LOGIN_CSRF && body.csrf_token !== LOGIN_CSRF_REFRESHED)) {
       return bodyError()
     }
     const email = emailFromBody('login', body)
     const password = body.password
-    loginAttempts += 1
     if (!email || typeof password !== 'string') return bodyError()
-    if (loginAttempts === 1) return HttpResponse.json(validationFlow('login'), { status: 400 })
+    if (password === WRONG_PASSWORD) {
+      return HttpResponse.json(validationFlow('login'), { status: 400 })
+    }
     currentUser = makeSession(email)
     return HttpResponse.json(currentUser)
   }),
@@ -151,27 +155,21 @@ export const oryHandlers = [
     }
     if (
       !body ||
-      body.csrf_token !==
-        (registrationAttempts === 0 ? REGISTRATION_CSRF : REGISTRATION_CSRF_REFRESHED)
+      (body.csrf_token !== REGISTRATION_CSRF && body.csrf_token !== REGISTRATION_CSRF_REFRESHED)
     ) {
       return bodyError()
     }
     const email = emailFromBody('registration', body)
     const password = body.password
-    registrationAttempts += 1
     if (!email || typeof password !== 'string') return bodyError()
-    if (email === 'ambiguous.person@example.test') return HttpResponse.error()
-    if (email === 'taken@example.test') {
+    if (email === INTERRUPTED_EMAIL) return HttpResponse.error()
+    if (email === TAKEN_EMAIL) {
       return HttpResponse.json(validationFlow('registration'), { status: 400 })
     }
-    if (registrationAttempts === 1)
-      return HttpResponse.json(validationFlow('registration'), { status: 400 })
     return HttpResponse.json(makeSession(email))
   }),
 ]
 
 export function resetOryMocks(): void {
   currentUser = null
-  loginAttempts = 0
-  registrationAttempts = 0
 }
