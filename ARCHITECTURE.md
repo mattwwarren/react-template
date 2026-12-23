@@ -369,8 +369,8 @@ The rationale behind each of these, and the failure modes they exist to prevent,
    then run the pinned Biome format pass. Review the full diff and search its
    consumers: registry refreshes can change behavior as well as styling,
    including scrolling, controlled state, form guards, focus order and theme
-   lookup. Keep the React 19 ref-as-prop change until upstream shadcn removes
-   `forwardRef`. The root `tsconfig.json` is a project-references shell with no
+   lookup. React 19 ref-as-prop arrives when upstream shadcn drops
+   `forwardRef`; do not hand-convert refs. The root `tsconfig.json` is a project-references shell with no
    `compilerOptions.paths`; without `--path src/components/ui`, the CLI cannot
    resolve the `@/*` alias in `tsconfig.app.json` and silently writes to a
    bogus `./@/components/ui/` directory. The parity test stores SHA-256 hashes
