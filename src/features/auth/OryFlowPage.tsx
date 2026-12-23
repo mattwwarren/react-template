@@ -190,7 +190,11 @@ function OryFlowScreen({ mode }: OryFlowPageProps): React.ReactElement {
       ? 'Checking your session…'
       : completeMessage && complete
         ? completeMessage
-        : null
+        : busy
+          ? mode === 'login'
+            ? 'Signing in…'
+            : 'Creating your account…'
+          : null
 
   return (
     <main className="flex min-h-screen items-center justify-center bg-muted/40 p-4">

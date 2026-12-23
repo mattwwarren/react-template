@@ -74,6 +74,31 @@ describe('OryFlowPage session verification', () => {
     expect(await view.findByRole('heading', { name: 'Users' })).toBeInTheDocument()
   })
 
+  it.each([
+    ['login', 'Signing in…'],
+    ['registration', 'Creating your account…'],
+  ] as const)('announces the pending %s request', async (mode, message) => {
+    let release: () => void = () => {}
+    const held = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    server.use(
+      http.post(UPDATE[mode], async () => {
+        await held
+        return new HttpResponse(null, { status: 500 })
+      })
+    )
+    const view = renderOry(`/${mode}`)
+    await fillCredentials(view)
+
+    await view.user.click(view.getByRole('button', { name: SUBMIT[mode] }))
+
+    expect(view.getByRole('status')).toHaveTextContent(message)
+    release()
+    expect(await view.findByRole('alert')).toHaveTextContent(/could not submit/i)
+    expect(view.getByRole('status')).toBeEmptyDOMElement()
+  })
+
   it('keeps "Retry verification" single-flight and announces it', async () => {
     let checks = 0
     let release: () => void = () => {}
