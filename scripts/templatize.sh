@@ -12,7 +12,7 @@
 # Strategy:
 # - Use .jinja suffix for files that need Jinja2 templating (config files, markdown)
 # - Use __PLACEHOLDER__ syntax for TSX files (Jinja2 conflicts with JSX syntax)
-# - _tasks.py replaces placeholders after copy
+# - _post_copy.py replaces placeholders after copy
 
 set -euo pipefail
 
@@ -79,7 +79,7 @@ EXCLUDE_PATTERNS=(
     ".github/workflows/validate-template.yml"
     "scripts/templatize.sh"
     "scripts/templatize-deployment.sh"
-    "tests/test_tasks.py"
+    "tests/test_post_copy.py"
     "scripts/test/copier-update.sh"
     "scripts/test/ci-local.test.mjs"
     "scripts/test/ci-local-fixture.mjs"
@@ -206,7 +206,7 @@ assert_templated "${OUTPUT_DIR}/{{ _copier_conf.answers_file }}.jinja" "{{ _copi
 # Step 3: Wire non-identity copier answers into env files and vite config
 echo -e "${GREEN}[3/7] Wiring copier answers into env and vite config (.jinja)...${NC}"
 
-# .env.example MUST stay in lockstep with .env.development: _tasks.py copies it
+# .env.example MUST stay in lockstep with .env.development: _post_copy.py copies it
 # to .env.development.local, which Vite loads with higher precedence, so an
 # unwired .env.example would silently override the wired .env.development.
 ENV_TEMPLATE_FILES=(
@@ -356,9 +356,9 @@ else
     exit 1
 fi
 
-# Verify _tasks.py preserved
-[[ -f "${OUTPUT_DIR}/_tasks.py" ]] || { echo -e "${RED}  ERROR: _tasks.py not found${NC}"; exit 1; }
-echo "  Preserved: _tasks.py"
+# Verify _post_copy.py preserved
+[[ -f "${OUTPUT_DIR}/_post_copy.py" ]] || { echo -e "${RED}  ERROR: _post_copy.py not found${NC}"; exit 1; }
+echo "  Preserved: _post_copy.py"
 
 # Verify Copier's remembered answers are serialized into generated projects.
 assert_templated "${OUTPUT_DIR}/{{ _copier_conf.answers_file }}.jinja" "{{ _copier_answers | to_nice_yaml -}}"

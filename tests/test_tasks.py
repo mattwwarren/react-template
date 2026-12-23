@@ -13,7 +13,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-tasks = importlib.import_module("_tasks")
+tasks = importlib.import_module("_post_copy")
 init_git = tasks.init_git
 
 
@@ -79,7 +79,7 @@ class PostGenerationTaskTests(unittest.TestCase):
         output = io.StringIO()
         errors = io.StringIO()
         with (
-            patch.object(tasks.sys, "argv", ["_tasks.py", "Test Project"]),
+            patch.object(tasks.sys, "argv", ["_post_copy.py", "Test Project"]),
             contextlib.redirect_stdout(output),
             contextlib.redirect_stderr(errors),
         ):
@@ -127,7 +127,7 @@ class PostGenerationTaskTests(unittest.TestCase):
         )
 
     def test_missing_project_name_exits_with_usage_error(self) -> None:
-        for argv in (["_tasks.py"], ["_tasks.py", "  "]):
+        for argv in (["_post_copy.py"], ["_post_copy.py", "  "]):
             errors = io.StringIO()
             with (
                 self.subTest(argv=argv),

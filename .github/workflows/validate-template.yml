@@ -88,7 +88,7 @@ jobs:
         if: matrix.name == 'default'
         run: pipx install uv
 
-      - name: Run _tasks.py unit tests
+      - name: Run _post_copy.py unit tests
         if: matrix.name == 'default'
         run: uvx --with pytest pytest tests/test_tasks.py -v --tb=short
 
@@ -158,7 +158,7 @@ jobs:
           root = Path(sys.argv[1])
           errors = []
           forbidden = (
-              "copier.yaml", "_tasks.py", ".copier-config.json",
+              "copier.yaml", "_post_copy.py", "_tasks.py", ".copier-config.json",
               ".github/workflows/validate-template.yml", ".github/workflows/publish-template.yml",
               "scripts/templatize.sh", ".claude/project-config.yaml", ".claude/commands/ship-it.md",
               ".claude/cw-context.json", ".claude/cw-context.json.lock",
@@ -185,7 +185,7 @@ jobs:
           banned = re.compile(
               r"template variables|copier template|the template model:\s*runnable-first|"
               r"create new project from template|updating from template|updating existing instances|"
-              r"copier copy|copier update|scripts/templatize\.sh|copier\.yaml|_tasks\.py|"
+              r"copier copy|copier update|scripts/templatize\.sh|copier\.yaml|_tasks\.py|_post_copy\.py|"
               r"validate-template\.yml|publish-template\.yml|validate \(\*\)|branch protection|"
               r"template-testing|react template \(copier branch\)|template-only:(start|end)|"
               r"__PROJECT_(?:NAME|SLUG(?:_UNDERSCORE)?)__|"
@@ -481,7 +481,7 @@ jobs:
             cmp vitest.config.ts "$project/vitest.config.ts"
           done
 
-      # .env.example is checked alongside .env.development: _tasks.py copies it to
+      # .env.example is checked alongside .env.development: _post_copy.py copies it to
       # .env.development.local, which Vite loads with higher precedence.
       - name: Assert env wiring differs per answer
         if: matrix.expect_env

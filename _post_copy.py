@@ -180,7 +180,7 @@ def main() -> int:
         failures remain informational and return 0.
     """
     if len(sys.argv) != 2 or not sys.argv[1].strip():
-        log_error("Usage: _tasks.py <project_name>")
+        log_error("Usage: _post_copy.py <project_name>")
         return 2
 
     project_name = sys.argv[1]

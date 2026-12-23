@@ -8,8 +8,7 @@ _exclude:
   - ".github/workflows/validate-template.yml"
   - ".github/workflows/publish-template.yml"
   - "copier.yaml"
-  - "_tasks.py"
-  - ".copier-config.json"
+  - "_post_copy.py"
   - ".claude/commands/ship-it.md"
   - "TEMPLATE-TESTING.md"
   - "**/TEMPLATE-TESTING.md"
@@ -124,7 +123,7 @@ use_mocks:
   default: true
 
 _tasks:
-  - ["python3", "{{ _copier_conf.src_path }}/_tasks.py", "{{ project_name }}"]
+  - ["python3", "{{ _copier_conf.src_path }}/_post_copy.py", "{{ project_name }}"]
 
 _message_after: |
 

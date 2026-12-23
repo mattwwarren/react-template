@@ -17,7 +17,7 @@ The repository is a **directly runnable app** on `main`. There are no
 `.jinja` files in the working tree; `scripts/templatize.sh` converts the
 repo to a Copier template for publication (name/slug substitutions plus
 `__PROJECT_NAME__` placeholders in the layout components, resolved by
-`_tasks.py` after generation). `publish-template.yml` validates every push to
+`_post_copy.py` after generation). `publish-template.yml` validates every push to
 `main` before updating the `copier` branch; published releases also add their
 version tag.
 
@@ -356,5 +356,5 @@ The rationale behind each of these, and the failure modes they exist to prevent,
 3. **Undeliberate pinned-dependency bumps** — bumping Biome (or any future pinned-exact tool) in a commit that doesn't also resolve what the new version newly flags, deferring fallout to an unrelated PR's CI run. Governs `package.json`, `biome.json`.
 4. **A second mock/fixture mechanism** — per-test `fetch` mocks, a second faker seed, or any handler bypassing `src/mocks/handlers/`, because it immediately diverges from the dataset every other test and the dev-mode session share. Governs `src/mocks/`, `tests/`.
 <!-- template-only:start -->
-5. **Template variables with no code branch** — a new Copier variable in `copier.yaml`/`_tasks.py` that only branches documentation templating (Jinja in `QUICKSTART.md`) without a corresponding runtime env var or source-file branch, per the existing "Known gap" under "The template model: runnable-first" (today only `project_name`/`project_slug` shape generated code; `auth_enabled`, `auth_provider`, `use_mocks`, `port`, `api_url` do not). Governs `copier.yaml`, `_tasks.py`, `QUICKSTART.md`.
+5. **Template variables with no code branch** — a new Copier variable in `copier.yaml`/`_post_copy.py` that only branches documentation templating (Jinja in `QUICKSTART.md`) without a corresponding runtime env var or source-file branch, per the existing "Known gap" under "The template model: runnable-first" (today only `project_name`/`project_slug` shape generated code; `auth_enabled`, `auth_provider`, `use_mocks`, `port`, `api_url` do not). Governs `copier.yaml`, `_post_copy.py`, `QUICKSTART.md`.
 <!-- template-only:end -->
