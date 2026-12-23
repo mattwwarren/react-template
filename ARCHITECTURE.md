@@ -223,7 +223,9 @@ backend":
   count toward application coverage; `npm run test:coverage` then runs the
   same suite in React Compiler mode (`npm run test:compiler`) without
   coverage instrumentation. The explicit `--mode react-compiler` switch in
-  `vitest.config.ts` enables the Babel transform for that second run.
+  `vitest.config.ts` adds `@rolldown/plugin-babel` with plugin-react's
+  `reactCompilerPreset()` for that second run. `vite.config.ts` applies the
+  same preset to application transforms, including production builds.
 - **E2E** (`tests/e2e/`, `playwright.config.ts`) — full browser against
   `npm run dev:mock`, i.e. still MSW-backed. Chromium locally; all browsers
   in CI. Each run owns a Vite server on a random high starting port, reads its

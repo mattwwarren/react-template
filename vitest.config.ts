@@ -1,5 +1,6 @@
 import path from 'node:path'
-import react from '@vitejs/plugin-react'
+import babel from '@rolldown/plugin-babel'
+import react, { reactCompilerPreset } from '@vitejs/plugin-react'
 import { defineConfig } from 'vitest/config'
 
 const noExperimentalWebStorage = '--no-experimental-webstorage'
@@ -27,15 +28,8 @@ const optionalAuthSdkResolver = {
 
 export default defineConfig(({ mode }) => ({
   plugins: [
-    react(
-      mode === 'react-compiler'
-        ? {
-            babel: {
-              plugins: [['babel-plugin-react-compiler', {}]],
-            },
-          }
-        : {}
-    ),
+    react(),
+    ...(mode === 'react-compiler' ? [babel({ presets: [reactCompilerPreset()] })] : []),
     optionalAuthSdkResolver,
   ],
   resolve: {
