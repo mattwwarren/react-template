@@ -68,7 +68,7 @@ function emit(event: string): void {
   hub.listener?.({ payload: { event } })
 }
 
-beforeEach(() => {
+beforeEach(async () => {
   vi.resetModules()
   vi.resetAllMocks()
   hub.listener = null
@@ -85,6 +85,10 @@ beforeEach(() => {
   vi.stubEnv('VITE_COGNITO_DOMAIN', 'login.example.test')
   localStorage.clear()
   registerSdkMocks()
+  // Load the mocked modules before a test imports the provider. With the SDK installed,
+  // the provider's own cold dynamic imports were seen calling the real fetchAuthSession.
+  await import('aws-amplify')
+  await import('aws-amplify/auth')
 })
 
 afterEach(() => {
