@@ -12,11 +12,11 @@ describe('production CSP', () => {
 
     expect(policies.length).toBeGreaterThan(0)
     for (const policy of policies) {
-      expect(policy).toContain("connect-src 'self' ${ORY_SDK_ORIGIN};")
+      expect(policy).toContain(`connect-src 'self' \${ORY_SDK_ORIGIN};`)
     }
   })
 
   it('substitutes the Ory origin at container start', () => {
-    expect(read('docker-entrypoint.sh')).toContain("envsubst '${API_URL} ${ORY_SDK_ORIGIN}'")
+    expect(read('docker-entrypoint.sh')).toContain(`envsubst '\${API_URL} \${ORY_SDK_ORIGIN}'`)
   })
 })
