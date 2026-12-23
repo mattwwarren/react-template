@@ -218,7 +218,12 @@ Three tiers with an important asymmetry — "e2e" does not mean "real
 backend":
 
 - **Unit/component** (`vitest.config.ts`) — jsdom + Testing Library + MSW.
-  Coverage thresholds 80/80/80/80, excluding shadcn `ui/` and mocks.
+  Coverage thresholds 80/80/80/80, excluding shadcn `ui/` and mocks. The
+  coverage run measures uncompiled source so compiler cache branches do not
+  count toward application coverage; `npm run test:coverage` then runs the
+  same suite in React Compiler mode (`npm run test:compiler`) without
+  coverage instrumentation. The explicit `--mode react-compiler` switch in
+  `vitest.config.ts` enables the Babel transform for that second run.
 - **E2E** (`tests/e2e/`, `playwright.config.ts`) — full browser against
   `npm run dev:mock`, i.e. still MSW-backed. Chromium locally; all browsers
   in CI. Each run owns a Vite server on a random high starting port, reads its

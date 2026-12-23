@@ -25,13 +25,17 @@ const optionalAuthSdkResolver = {
   },
 }
 
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   plugins: [
-    react({
-      babel: {
-        plugins: [['babel-plugin-react-compiler', {}]],
-      },
-    }),
+    react(
+      mode === 'react-compiler'
+        ? {
+            babel: {
+              plugins: [['babel-plugin-react-compiler', {}]],
+            },
+          }
+        : {}
+    ),
     optionalAuthSdkResolver,
   ],
   resolve: {
@@ -71,4 +75,4 @@ export default defineConfig({
       ],
     },
   },
-})
+}))
