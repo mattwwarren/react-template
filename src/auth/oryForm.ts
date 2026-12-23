@@ -51,6 +51,9 @@ export interface OryFlowView {
   revision?: number
 }
 
+/** A form problem whose message is safe to show to the user. */
+export class OryFormError extends Error {}
+
 type BrowserFlow = LoginFlow | RegistrationFlow
 type InputNodeAttributes = Extract<UiNode['attributes'], { node_type: 'input' }>
 
@@ -263,11 +266,11 @@ function hasCredentialInputs(mode: OryFlowMode, nodes: OryFlowNode[]): boolean {
 function addTrait(root: Record<string, unknown>, path: string, value: unknown): void {
   const segments = path.split('.')
   if (segments.length < 2 || segments[0] !== 'traits' || segments.some((part) => !part)) {
-    throw new Error('The Ory registration flow included an invalid trait path.')
+    throw new OryFormError('The Ory registration flow included an invalid trait path.')
   }
   const keys = segments.slice(1)
   if (keys.some((key) => key === '__proto__' || key === 'prototype' || key === 'constructor')) {
-    throw new Error('The Ory registration flow included an unsupported trait path.')
+    throw new OryFormError('The Ory registration flow included an unsupported trait path.')
   }
 
   let current = root
@@ -276,14 +279,14 @@ function addTrait(root: Record<string, unknown>, path: string, value: unknown): 
     const existing = current[key]
     if (isLeaf) {
       if (existing !== undefined && typeof existing === 'object' && existing !== null) {
-        throw new Error('The Ory registration flow included conflicting trait paths.')
+        throw new OryFormError('The Ory registration flow included conflicting trait paths.')
       }
       current[key] = value
       continue
     }
 
     if (existing !== undefined && (typeof existing !== 'object' || existing === null)) {
-      throw new Error('The Ory registration flow included conflicting trait paths.')
+      throw new OryFormError('The Ory registration flow included conflicting trait paths.')
     }
     if (existing === undefined) current[key] = {}
     current = current[key] as Record<string, unknown>
@@ -318,16 +321,18 @@ export function buildOryUpdateBody(
   csrfToken: string,
   method: string
 ): UpdateLoginFlowBody | UpdateRegistrationFlowBody {
-  if (method !== 'password') throw new Error('The Ory password method is required for this form.')
-  if (!csrfToken) throw new Error('The Ory browser CSRF token is missing.')
+  if (method !== 'password')
+    throw new OryFormError('The Ory password method is required for this form.')
+  if (!csrfToken) throw new OryFormError('The Ory browser CSRF token is missing.')
   const values = fieldValues(fields)
 
   if (mode === 'login') {
     const password = values.get('password')
-    if (typeof password !== 'string' || !password) throw new Error('Enter a password to continue.')
+    if (typeof password !== 'string' || !password)
+      throw new OryFormError('Enter a password to continue.')
     const identifier = values.get('identifier')
     if (typeof identifier !== 'string' || !identifier)
-      throw new Error('Enter your email address to continue.')
+      throw new OryFormError('Enter your email address to continue.')
     return { method: 'password', identifier, password, csrf_token: csrfToken }
   }
 
@@ -336,9 +341,12 @@ export function buildOryUpdateBody(
     if (name.startsWith('traits.')) addTrait(traits, name, value)
   }
   if (Object.keys(traits).length === 0) {
-    throw new Error('The Ory registration flow did not provide any supported identity fields.')
+    throw new OryFormError(
+      'The Ory registration flow did not provide any supported identity fields.'
+    )
   }
   const password = values.get('password')
-  if (typeof password !== 'string' || !password) throw new Error('Enter a password to continue.')
+  if (typeof password !== 'string' || !password)
+    throw new OryFormError('Enter a password to continue.')
   return { method: 'password', traits, password, csrf_token: csrfToken }
 }

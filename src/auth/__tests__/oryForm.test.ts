@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import observedFlows from '@/mocks/fixtures/ory.json'
-import { buildOryUpdateBody, extractOryCsrfToken, parseOryFlow, projectOryFlow } from '../oryForm'
+import {
+  buildOryUpdateBody,
+  extractOryCsrfToken,
+  OryFormError,
+  parseOryFlow,
+  projectOryFlow,
+} from '../oryForm'
 
 const SDK_BASE = 'https://kratos.example.test'
 
@@ -173,6 +179,8 @@ describe('Ory flow projection and form mapping', () => {
         : buildOryUpdateBody('registration', [...fields], csrf, 'password')
 
     expect(build).toThrow(message)
+    expect(OryFormError).toBeTypeOf('function')
+    expect(build).toThrow(OryFormError)
   })
 
   it('merges sibling traits under one object', () => {

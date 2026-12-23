@@ -6,6 +6,7 @@ import {
   buildOryUpdateBody,
   extractOryCsrfToken,
   type OryFlowMode,
+  OryFormError,
   type OryFormFieldValue,
   parseOryFlow,
   projectOryFlow,
@@ -179,21 +180,7 @@ export function useOryFlow(
             'name' in error &&
             error.name === 'FetchError')
         if (mode === 'registration' && isTransportFailure) return { status: 'unknown' }
-        if (
-          error instanceof Error &&
-          [
-            'The Ory password method is required for this form.',
-            'The Ory browser CSRF token is missing.',
-            'Enter a password to continue.',
-            'Enter your email address to continue.',
-            'The Ory registration flow did not provide any supported identity fields.',
-            'The Ory registration flow included an invalid trait path.',
-            'The Ory registration flow included an unsupported trait path.',
-            'The Ory registration flow included conflicting trait paths.',
-          ].includes(error.message)
-        ) {
-          return { status: 'failed', message: error.message }
-        }
+        if (error instanceof OryFormError) return { status: 'failed', message: error.message }
         return { status: 'failed' }
       }
     },
