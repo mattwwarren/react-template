@@ -82,7 +82,7 @@ function formFields(form: HTMLFormElement): OryFormFieldValue[] {
     if (element.type === 'number') {
       return element.value === '' ? [] : [{ name: element.name, value: Number(element.value) }]
     }
-    return [{ name: element.name, value: element.value }]
+    return [{ name: element.name, value: element.value, required: element.required }]
   })
 }
 

@@ -214,6 +214,22 @@ describe('Ory flow projection and form mapping', () => {
     expect(build).toThrow(OryFormError)
   })
 
+  it('keeps a blank required trait for Kratos to reject', () => {
+    const body = buildOryUpdateBody(
+      'registration',
+      [
+        { name: 'traits.email', value: '', required: true },
+        { name: 'traits.nickname', value: '', required: false },
+        { name: 'password', value: 'synthetic' },
+      ],
+      'csrf',
+      'password'
+    )
+
+    expect(body).toMatchObject({ traits: { email: '' } })
+    expect(body).not.toHaveProperty('traits.nickname')
+  })
+
   it('merges sibling traits under one object', () => {
     const body = buildOryUpdateBody(
       'registration',

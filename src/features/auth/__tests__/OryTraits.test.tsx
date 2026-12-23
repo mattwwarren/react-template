@@ -22,11 +22,16 @@ beforeEach(() => {
 afterEach(cleanupOry)
 
 /** Node shape captured from Kratos v1.3.1 for boolean and integer traits: no `value`. */
-function trait(name: string, type: 'checkbox' | 'number', label: string) {
+function trait(
+  name: string,
+  type: 'checkbox' | 'number' | 'text',
+  label: string,
+  required = false
+) {
   return {
     type: 'input',
     group: 'password',
-    attributes: { name, type, disabled: false, node_type: 'input' },
+    attributes: { name, type, required, disabled: false, node_type: 'input' },
     messages: [],
     meta: { label: { id: 1070002, text: label, type: 'info' } },
   }
@@ -41,6 +46,8 @@ async function register(complete: (view: ReturnType<typeof renderOry>) => Promis
         ...flow.ui.nodes,
         trait('traits.tos', 'checkbox', 'Accept terms'),
         trait('traits.age', 'number', 'Age'),
+        trait('traits.nickname', 'text', 'Nickname'),
+        trait('traits.name.middle', 'text', 'Middle name'),
       ]
       return HttpResponse.json({ ...flow, ui: { ...flow.ui, nodes } })
     }),
@@ -74,6 +81,21 @@ describe('OryFlowPage typed traits', () => {
 
     expect(body).toMatchObject({ traits: { tos: false } })
     expect(body).not.toHaveProperty('traits.age')
+  })
+
+  it('omits blank optional text traits, with no empty parent object', async () => {
+    const blank = await register(async () => {})
+
+    expect(blank).not.toHaveProperty('traits.nickname')
+    expect(blank).not.toHaveProperty('traits.name')
+  })
+
+  it('sends an optional text trait that was filled in', async () => {
+    const body = await register(async (view) => {
+      await view.user.type(view.getByRole('textbox', { name: 'Nickname' }), 'Pat')
+    })
+
+    expect(body).toMatchObject({ traits: { nickname: 'Pat' } })
   })
 
   it('keeps non-secret server values and never prefills the password', async () => {

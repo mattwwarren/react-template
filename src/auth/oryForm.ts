@@ -14,6 +14,7 @@ export interface OryFormFieldValue {
   name: string
   value: string | number | boolean
   disabled?: boolean
+  required?: boolean
 }
 
 export interface OryFlowNode {
@@ -349,14 +350,19 @@ export function buildOryUpdateBody(
     return { method: 'password', identifier, password, csrf_token: csrfToken }
   }
 
-  const traits: Record<string, unknown> = {}
-  for (const [name, value] of values) {
-    if (name.startsWith('traits.')) addTrait(traits, name, value)
-  }
-  if (Object.keys(traits).length === 0) {
+  const traitNames = [...values.keys()].filter((name) => name.startsWith('traits.'))
+  if (traitNames.length === 0) {
     throw new OryFormError(
       'The Ory registration flow did not provide any supported identity fields.'
     )
+  }
+  // A blank optional trait is absent, not an empty string the schema would have to accept.
+  const omitted = new Set(
+    fields.filter((field) => field.value === '' && !field.required).map((field) => field.name)
+  )
+  const traits: Record<string, unknown> = {}
+  for (const name of traitNames) {
+    if (!omitted.has(name)) addTrait(traits, name, values.get(name))
   }
   const password = values.get('password')
   if (typeof password !== 'string' || !password)
