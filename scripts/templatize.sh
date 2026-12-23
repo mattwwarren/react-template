@@ -80,6 +80,7 @@ EXCLUDE_PATTERNS=(
     ".github/workflows/validate-template.yml"
     "scripts/templatize.sh"
     "scripts/templatize-deployment.sh"
+    "scripts/templatize-markdown.sh"
     "tests/test_post_copy.py"
     "scripts/test/copier-update.sh"
     "scripts/test/ci-local.test.mjs"
@@ -144,6 +145,8 @@ assert_templated() {
 
 # shellcheck source=scripts/templatize-deployment.sh
 source "${SCRIPT_DIR}/templatize-deployment.sh"
+# shellcheck source=scripts/templatize-markdown.sh
+source "${SCRIPT_DIR}/templatize-markdown.sh"
 
 # Step 2: Replace references in config files that become .jinja templates
 echo -e "${GREEN}[2/7] Templating config files (.jinja)...${NC}"
@@ -263,58 +266,7 @@ done
 # Step 5: Remove maintainer-only Markdown blocks, then template project names
 echo -e "${GREEN}[5/7] Templating markdown and config files (.jinja)...${NC}"
 
-strip_template_only_blocks() {
-    local markdown_file="$1" temporary_file
-    grep -qE '^[[:space:]]*<!-- template-only:(start|end) -->[[:space:]]*$' "${markdown_file}" || return 0
-    temporary_file="$(mktemp "${markdown_file}.tmp.XXXXXX")"
-    if awk -v file="${markdown_file}" '
-        /^[[:space:]]*<!-- template-only:start -->[[:space:]]*$/ { if (inside) fail("nested template-only block"); inside=1; next }
-        /^[[:space:]]*<!-- template-only:end -->[[:space:]]*$/ { if (!inside) fail("unmatched template-only end marker"); inside=0; next }
-        !inside { print }
-        function fail(message) { printf "ERROR: %s in %s\n", message, file > "/dev/stderr"; invalid=1; exit 1 }
-        END { if (invalid) exit 1; if (inside) { printf "ERROR: unterminated template-only block in %s\n", file > "/dev/stderr"; exit 1 } }
-    ' "${markdown_file}" > "${temporary_file}"; then
-        chmod --reference="${markdown_file}" "${temporary_file}"
-        mv "${temporary_file}" "${markdown_file}"
-    else
-        rm -f "${temporary_file}"
-        return 1
-    fi
-}
-
-while IFS= read -r -d '' mdfile; do
-    strip_template_only_blocks "${mdfile}"
-done < <(find "${OUTPUT_DIR}" -type f -name '*.md' -print0)
-
-MD_COUNT=0
-for mdfile in "${OUTPUT_DIR}"/*.md; do
-    if [[ -f "$mdfile" ]]; then
-        template_deployment_defaults "$(basename "$mdfile")" "$mdfile"
-        # Check for any Jinja2 or project references
-        if grep -qE "react-template|React Template|\{\{|\{%" "$mdfile" 2>/dev/null; then
-            sed -i "s/react-template/${SED_SLUG}/g" "$mdfile"
-            sed -i "s/React Template/${SED_NAME}/g" "$mdfile"
-            mv "$mdfile" "${mdfile}.jinja"
-            ((MD_COUNT++)) || true
-            echo "  Templated: $(basename "$mdfile") -> $(basename "$mdfile").jinja"
-        fi
-    fi
-done
-echo "  Updated ${MD_COUNT} markdown files at root"
-
-# .claude/ directory - agent definitions, skills, shared configs
-if [[ -d "${OUTPUT_DIR}/.claude" ]]; then
-    CLAUDE_COUNT=0
-    while IFS= read -r -d '' file; do
-        if grep -qE "react-template|React Template" "$file" 2>/dev/null; then
-            sed -i "s/react-template/${SED_SLUG}/g" "$file"
-            sed -i "s/React Template/${SED_NAME}/g" "$file"
-            mv "$file" "${file}.jinja"
-            ((CLAUDE_COUNT++)) || true
-        fi
-    done < <(find "${OUTPUT_DIR}/.claude" -type f \( -name "*.md" -o -name "*.yaml" -o -name "*.yml" \) -print0 2>/dev/null)
-    echo "  Updated ${CLAUDE_COUNT} files in .claude/"
-fi
+template_documentation "${OUTPUT_DIR}" "${SED_SLUG}" "${SED_NAME}"
 
 # Kubernetes manifest rendering is part of the deployment templating helper.
 template_deployment_manifests "${OUTPUT_DIR}" "${SED_SLUG}" "${SED_SLUG_UNDERSCORE}"
