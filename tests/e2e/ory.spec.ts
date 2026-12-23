@@ -115,6 +115,21 @@ async function inspect(page: Page, testInfo: TestInfo, name: string): Promise<vo
   await saveScreenshot(page, testInfo, name)
 }
 
+/** Neither the page nor the card may scroll or clip sideways. */
+async function expectNoHorizontalOverflow(page: Page): Promise<void> {
+  const overflowing = await page.evaluate(() => {
+    const card = document.querySelector('main > div')
+    if (!card) return ['missing card']
+    const edge = card.getBoundingClientRect().right
+    const clipped = [...card.querySelectorAll('*')]
+      .filter((element) => element.getBoundingClientRect().right > edge + 1)
+      .map((element) => element.tagName)
+    const root = document.documentElement
+    return root.scrollWidth > root.clientWidth ? [...clipped, 'page'] : clipped
+  })
+  expect(overflowing, 'elements wider than the card').toEqual([])
+}
+
 /** Moves focus with the Tab key only, as a keyboard user would. */
 async function tabTo(page: Page, target: Locator): Promise<void> {
   for (let presses = 0; presses < 12; presses += 1) {
@@ -262,5 +277,17 @@ for (const { size, width, height } of VIEWPORTS) {
     await page.getByRole('link', { name: /sign in to check/i }).press('Enter')
     await expect(page.getByLabel(/password/i)).toBeVisible()
     await expect(page.getByRole('button', { name: /^sign in$/i })).toBeVisible()
+  })
+
+  test(`long server content at ${size} width`, async ({ page }, testInfo) => {
+    await page.setViewportSize({ width, height })
+
+    await page.goto('/registration?flow=ory-long-flow')
+    await expect(page.getByLabel(/work electronic mail address/i)).toBeVisible({
+      timeout: 20_000,
+    })
+    await expect(page.getByRole('alert').first()).toContainText(/unbroken/i)
+    await expectNoHorizontalOverflow(page)
+    await inspect(page, testInfo, `registration-long-content-${size}`)
   })
 }

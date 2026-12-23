@@ -167,7 +167,7 @@ export function OryForm({
       {/* aria-disabled, not disabled: a disabled button drops keyboard focus to the body. */}
       <Button
         type="submit"
-        className="min-h-11 w-full aria-disabled:opacity-50"
+        className="h-auto min-h-11 w-full whitespace-normal aria-disabled:opacity-50"
         aria-disabled={isSubmitting || blocked}
       >
         {isSubmitting ? 'Working…' : flow.submitLabel}

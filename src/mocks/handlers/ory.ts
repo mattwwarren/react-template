@@ -33,6 +33,14 @@ const REGISTRATION_CSRF_REFRESHED = 'synthetic-registration-csrf-replacement-44'
 const WRONG_PASSWORD = 'wrong-password'
 const TAKEN_EMAIL = 'taken@example.test'
 const INTERRUPTED_EMAIL = 'ambiguous.person@example.test'
+// A registration flow with text long enough to test wrapping.
+const LONG_FLOW_ID = 'ory-long-flow'
+const UNBROKEN_TEXT = `unbroken-${'validation'.repeat(12)}`
+const LONG_LABELS: Record<string, string> = {
+  'traits.email': 'Work electronic mail address issued by your organisation or its identity team',
+  password: 'Passphrase that you have not used for any other service, account or device',
+  method: 'Create the account and continue to the organisation workspace selection',
+}
 
 let currentUser: MockSession | null = null
 
@@ -56,6 +64,19 @@ function validationFlow(mode: OryMode) {
   const flow = browserFlow(mode, refreshedCsrf(mode))
   const { error } = mode === 'login' ? fixture.loginValidation : fixture.registrationValidation
   flow.ui.messages = [error]
+  return flow
+}
+
+function longFlow() {
+  const flow = browserFlow('registration', REGISTRATION_CSRF)
+  const message = { id: 1, text: UNBROKEN_TEXT, type: 'error' }
+  flow.ui.messages = [message]
+  for (const node of flow.ui.nodes) {
+    const name = String(node.attributes.name)
+    const text = LONG_LABELS[name]
+    if (text) node.meta = { label: { id: 2, text, type: 'info' } }
+    if (name === 'traits.email') node.messages = [message]
+  }
   return flow
 }
 
@@ -128,6 +149,7 @@ export const oryHandlers = [
         { status: 410 }
       )
     }
+    if (id === LONG_FLOW_ID) return HttpResponse.json(longFlow())
     return HttpResponse.json(browserFlow('registration', REGISTRATION_CSRF))
   }),
 

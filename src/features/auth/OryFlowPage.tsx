@@ -198,7 +198,7 @@ function OryFlowScreen({ mode }: OryFlowPageProps): React.ReactElement {
 
   return (
     <main className="flex min-h-screen items-center justify-center bg-muted/40 p-4">
-      <Card className="flex w-full max-w-md flex-col">
+      <Card className="flex w-full min-w-0 max-w-md flex-col break-words">
         <CardHeader className="space-y-2 text-center">
           <CardTitle>
             <h1 ref={headingRef} tabIndex={-1} className="focus:outline-none">
