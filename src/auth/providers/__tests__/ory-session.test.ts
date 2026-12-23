@@ -137,6 +137,18 @@ describe('Ory session contents and diagnostics', () => {
     expect(result.current.error).toBe('Ory returned an incomplete session. Sign in again.')
   })
 
+  it('authenticates an email with a dotless domain', async () => {
+    sdk.toSession.mockResolvedValue(session('ory-user', 'admin@localhost'))
+    const { result } = await start()
+
+    await waitFor(() => expect(result.current.isAuthenticated).toBe(true))
+    expect(result.current.user).toEqual({
+      id: 'ory-user',
+      email: 'admin@localhost',
+      name: 'admin',
+    })
+  })
+
   it('logs fixed messages that never carry the caught exception', async () => {
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
     sdk.toSession.mockResolvedValue(session('ory-user', 'person@example.test'))

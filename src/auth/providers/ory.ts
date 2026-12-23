@@ -52,11 +52,8 @@ function userFromSession(session: Session): AuthState['user'] {
   const identity = session.identity
   const traits = identity?.traits
   if (!identity || typeof identity.id !== 'string' || identity.id.length === 0) return null
-  if (
-    !traits ||
-    typeof traits.email !== 'string' ||
-    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(traits.email)
-  ) {
+  // Only the shape: the Kratos identity schema owns the format, and admin@localhost is valid.
+  if (!traits || typeof traits.email !== 'string' || !/^[^\s@]+@[^\s@]+$/.test(traits.email)) {
     return null
   }
 
