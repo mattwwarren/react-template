@@ -137,8 +137,18 @@ For local screens also:
   origin. It is added to the CSP `connect-src`; without it the browser blocks
   every Kratos request. Hosted mode needs it too for the session check.
 
-In `npm run dev:mock`, the Ory mock accepts any credentials except the password
-`wrong-password` (rejected sign-in) and the email `taken@example.test`
+To use the Ory mock with `npm run dev:mock`, set these three values (for example
+in `.env.development.local`):
+
+```bash
+VITE_AUTH_PROVIDER=ory
+VITE_ORY_HOSTED_UI=false
+VITE_ORY_SDK_URL=/api/__ory
+```
+
+The mock handlers answer under `/__ory` on the development API base `/api`, so
+any other SDK URL is not mocked. The Ory mock accepts any credentials except the
+password `wrong-password` (rejected sign-in) and the email `taken@example.test`
 (rejected registration).
 
 ---
