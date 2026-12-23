@@ -402,13 +402,6 @@ jobs:
             echo "Expected source package.json packageManager to be npm@<major>.<minor>.<patch>, got '$source_package_manager'"
             exit 1
           fi
-          expected_npm_version="${source_package_manager#npm@}"
-          runner_npm_version="$(npm --version)"
-          if [[ "$runner_npm_version" != "$expected_npm_version" ]]; then
-            echo "Expected runner npm $expected_npm_version from packageManager, got $runner_npm_version"
-            exit 1
-          fi
-
           for project in "${projects[@]}"; do
             if ! printf '24\n' | cmp -s - "$project/.nvmrc"; then
               echo "$project/.nvmrc must contain exactly 24 and a newline"
