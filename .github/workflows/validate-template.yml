@@ -121,6 +121,11 @@ jobs:
             exit 1
           fi
           echo "OK: template input has no Git metadata, npm dependencies, lockfile, or virtual environment"
+          if [ -e ".cw/tmp/templatized source/tests/test_tasks.py" ]; then
+            echo "Maintainer test found in template input: tests/test_tasks.py"
+            exit 1
+          fi
+          echo "OK: template input has no maintainer test"
 
       - name: Install Copier
         run: pipx install copier

@@ -81,7 +81,7 @@ EXCLUDE_PATTERNS=(
     "scripts/templatize.sh"
     "scripts/templatize-deployment.sh"
     "scripts/templatize-markdown.sh"
-    "tests/test_post_copy.py"
+    "tests/test_tasks.py"
     "scripts/test/copier-update.sh"
     "scripts/test/ci-local.test.mjs"
     "scripts/test/ci-local-fixture.mjs"
