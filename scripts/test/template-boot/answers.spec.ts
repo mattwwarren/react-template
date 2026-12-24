@@ -17,23 +17,20 @@ test('plain dev boots the selected generated profile without answer overrides', 
   }
   const errors: string[] = []
   const requests: string[] = []
-  const optionalSdkWarnings: Record<string, string> = {
-    auth0: 'Auth0 SDK (@auth0/auth0-react) not installed.',
-    keycloak: 'Keycloak SDK (keycloak-js) not installed.',
-    cognito: 'AWS Amplify SDK not installed.',
+  // Generated projects ship no optional auth SDK, so these providers log one known error at boot.
+  const missingSdkErrors: Record<string, string[]> = {
+    auth0: [
+      'Auth0 SDK (@auth0/auth0-react) not installed. Please run: npm install @auth0/auth0-react',
+    ],
+    keycloak: [
+      "Keycloak initialization error: Error: Cannot find module 'keycloak-js' (optional auth SDK is not installed)",
+    ],
   }
+  const expectedErrors = profile === 'demo' ? (missingSdkErrors[provider] ?? []) : []
   page.on('pageerror', (error) => errors.push(error.stack ?? error.message))
   page.on('console', (message) => {
-    if (message.type() !== 'error') return
-    const text = message.text()
-    if (
-      profile === 'demo' &&
-      provider !== 'mock' &&
-      text.startsWith(optionalSdkWarnings[provider] ?? '\0')
-    ) {
-      return
-    }
-    errors.push(text)
+    // A logged Error object carries its stack on the following lines.
+    if (message.type() === 'error') errors.push(message.text().split('\n')[0] ?? '')
   })
   page.on('request', (request) => {
     if (!request.isNavigationRequest()) requests.push(request.url())
@@ -122,5 +119,6 @@ test('plain dev boots the selected generated profile without answer overrides', 
     }
   }
 
-  expect(errors, errors.join('\n')).toEqual([])
+  // The SDK import settles after the login screen renders.
+  await expect.poll(() => errors).toEqual(expectedErrors)
 })
