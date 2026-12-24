@@ -1,6 +1,18 @@
-import { createContext, type ReactNode, useEffect, useRef, useState } from 'react'
+import {
+  createContext,
+  type ReactNode,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react'
 import { io, type Socket } from 'socket.io-client'
 import { useAuth } from '@/auth'
+import {
+  getSelectedOrganization,
+  isValidOrgId,
+  subscribeSelectedOrganization,
+} from '@/lib/organization'
 
 const WS_URL =
   import.meta.env.VITE_WS_URL || import.meta.env.VITE_API_URL || 'http://localhost:8000'
@@ -13,6 +25,11 @@ interface SocketProviderProps {
 
 export function SocketProvider({ children }: SocketProviderProps) {
   const { isAuthenticated } = useAuth()
+  const selectedOrganization = useSyncExternalStore(
+    subscribeSelectedOrganization,
+    getSelectedOrganization
+  )
+  const orgId = isValidOrgId(selectedOrganization) ? selectedOrganization : null
   const [socket, setSocket] = useState<Socket | null>(null)
   const socketRef = useRef<Socket | null>(null)
 
@@ -22,13 +39,14 @@ export function SocketProvider({ children }: SocketProviderProps) {
       if (socketRef.current) {
         socketRef.current.disconnect()
         socketRef.current = null
-        setSocket(null)
       }
+      setSocket(null)
       return
     }
 
     const newSocket = io(WS_URL, {
       path: '/ws/socket.io/',
+      ...(orgId ? { auth: { org_id: orgId } } : {}),
       // Send cookies for session-based auth (Ory, etc.)
       withCredentials: true,
       transports: ['websocket', 'polling'],
@@ -57,7 +75,7 @@ export function SocketProvider({ children }: SocketProviderProps) {
       newSocket.disconnect()
       socketRef.current = null
     }
-  }, [isAuthenticated])
+  }, [isAuthenticated, orgId])
 
   return <SocketContext.Provider value={socket}>{children}</SocketContext.Provider>
 }
