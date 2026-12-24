@@ -20,7 +20,7 @@
     "test:coverage": "vitest run --coverage && npm run test:compiler",
     "test:compiler": "vitest run --mode react-compiler",
     "test:e2e": "playwright test",
-    "test:e2e:ory": "E2E_ORY=1 playwright test tests/e2e/ory.spec.ts tests/e2e/ory-rejected-login.spec.ts && E2E_ORY=1 E2E_ORY_INVITE_ONLY=1 playwright test tests/e2e/ory-invite.spec.ts tests/e2e/ory-activation.spec.ts",
+    "test:e2e:ory": "E2E_ORY=1 playwright test tests/e2e/ory.spec.ts tests/e2e/ory-rejected-login.spec.ts && E2E_ORY=1 E2E_ORY_INVITE_ONLY=1 playwright test tests/e2e/ory-invite.spec.ts tests/e2e/ory-activation.spec.ts tests/e2e/ory-activation-states.spec.ts",
     "test:integration": "playwright test --config playwright.integration.config.ts",
     "typecheck": "tsc -b --noEmit",
     "generate:types": "bash scripts/generate-types.sh",

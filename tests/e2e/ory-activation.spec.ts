@@ -45,6 +45,9 @@ for (const { size, width, height } of VIEWPORTS) {
     expect(requests.settingsPassword).toBe(true)
     expect(requests.settingsCsrf).toBe(true)
     expect(requests.registrationFlowRequests).toBe(0)
+    await expect(
+      page.getByRole('status').filter({ hasText: 'Password set. Sign in with your new password.' })
+    ).toBeVisible()
     await inspect(page, testInfo, `activation-cleanup-complete-${size}`)
 
     await page.getByLabel(/e[-\s]?mail/i).fill('invitee@example.test')
