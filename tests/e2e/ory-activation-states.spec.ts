@@ -138,7 +138,7 @@ for (const { size, width, height } of VIEWPORTS) {
       await expect(page.getByRole('alert')).toContainText(/use the invitation link/i)
       await inspect(page, testInfo, `activation-settings-direct-${size}`)
       await page.goto(`/settings?flow=${SETTINGS_FLOW_ID}`)
-      await expect(page.getByRole('alert')).toContainText(/could not verify this invitation/i)
+      await expect(page.getByRole('alert')).toContainText(/invitation session has ended/i)
       await expect(page.getByLabel(/^password$/i)).toHaveCount(0)
       await inspect(page, testInfo, `activation-settings-unauthorized-${size}`)
     })

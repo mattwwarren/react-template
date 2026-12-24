@@ -293,6 +293,8 @@ export function isOryRecoverySession(session: Session, identityId: string | null
 }
 
 export function activationSafeMessage(status: number | undefined): string {
+  if (status === 401)
+    return 'Your invitation session has ended. Ask the operator for a new invitation.'
   return status === 403 || status === 404 || status === 410
     ? 'This invitation is invalid, expired or already used. Ask the operator for a new invitation.'
     : 'We could not verify this invitation. Check your connection or ask the operator for help.'

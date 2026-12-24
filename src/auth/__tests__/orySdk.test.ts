@@ -187,6 +187,8 @@ describe('pinned Ory SDK runtime contract', () => {
     expect(activationSafeMessage(404)).toMatch(/invalid, expired or already used/)
     expect(activationSafeMessage(410)).toMatch(/invalid, expired or already used/)
     expect(activationSafeMessage(500)).toMatch(/could not verify this invitation/)
+    expect(activationSafeMessage(401)).toMatch(/invitation session has ended/i)
+    expect(activationSafeMessage(401)).not.toMatch(/connection/i)
     expect(oryResponseStatus(null)).toBeUndefined()
     expect(oryResponseStatus({ response: null })).toBeUndefined()
     expect(oryResponseStatus({ response: { status: '401' } })).toBeUndefined()
