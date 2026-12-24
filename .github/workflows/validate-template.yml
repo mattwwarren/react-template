@@ -222,6 +222,13 @@ jobs:
       - name: Install uv
         run: pipx install uv
 
+      - name: Lint and format Copier task
+        if: matrix.name == 'default'
+        run: |
+          set -euo pipefail
+          uvx ruff@0.14.10 check _post_copy.py tests/test_tasks.py
+          uvx ruff@0.14.10 format --check _post_copy.py tests/test_tasks.py
+
       - name: Run _post_copy.py unit tests
         if: matrix.name == 'default'
         run: uv run --with pytest pytest tests/test_tasks.py -v --tb=short
@@ -814,8 +821,7 @@ jobs:
               cd "$project"
               image_id="$(docker build -f docker/Dockerfile --target prod -q .)"
               cid="$(docker run -d -p 127.0.0.1::8080 "$image_id")"
-              cleanup() { docker rm -f "$cid" >/dev/null 2>&1 || true; }
-              trap cleanup EXIT
+              trap 'docker rm -f "$cid" >/dev/null 2>&1 || true' EXIT
               fail() {
                 echo "ERROR: $1"
                 docker logs "$cid" || true

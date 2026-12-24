@@ -9,6 +9,7 @@ const optionalAuthSdkIds = new Set([
   'keycloak-js',
   'aws-amplify',
   'aws-amplify/auth',
+  'aws-amplify/utils',
   await (async () => {
     const manifestValue: unknown = JSON.parse(
       (await import('node:fs')).readFileSync(path.resolve(__dirname, 'package.json'), 'utf8')

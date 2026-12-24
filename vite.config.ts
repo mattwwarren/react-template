@@ -60,6 +60,7 @@ const optionalAuthSdks = [
   'keycloak-js',
   'aws-amplify',
   'aws-amplify/auth',
+  'aws-amplify/utils',
   ...(!declaresOry ? ['@ory/client-fetch'] : []),
 ]
 
