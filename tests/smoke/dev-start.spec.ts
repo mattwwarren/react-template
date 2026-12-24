@@ -35,17 +35,18 @@ test('plain dev startup renders login without React runtime errors', async ({ pa
 // demo-profile:end
 
 // demo-profile:start
-// Acceptance: Vite excludes optional auth SDK IDs from dev scans and keeps them external in
-// production builds, including aws-amplify/utils, so absent SDK packages stay unbundled.
-test('Vite skips optional auth SDKs in development and externalizes them in builds', async () => {
+// Acceptance: Vite excludes optional auth SDKs from dev scans and leaves no bare SDK imports in
+// production chunks, whether an optional SDK is installed or represented by the fallback.
+test('Vite bundles installed optional auth SDKs and initializes Cognito in production', async ({
+  page,
+}) => {
   const configPath = fileURLToPath(new URL('../../vite.config.ts', import.meta.url))
-  const [developmentConfig, productionConfig] = await Promise.all([
-    loadConfigFromFile({ command: 'serve', mode: 'development' }, configPath),
-    loadConfigFromFile({ command: 'build', mode: 'production' }, configPath),
-  ])
+  const developmentConfig = await loadConfigFromFile(
+    { command: 'serve', mode: 'development' },
+    configPath
+  )
 
   expect(developmentConfig).not.toBeNull()
-  expect(productionConfig).not.toBeNull()
   const optionalAuthSdks = [
     '@auth0/auth0-react',
     'keycloak-js',
@@ -53,13 +54,18 @@ test('Vite skips optional auth SDKs in development and externalizes them in buil
     'aws-amplify/auth',
     'aws-amplify/utils',
   ]
-  expect(productionConfig?.config.build?.rolldownOptions?.external).toEqual(optionalAuthSdks)
   expect(developmentConfig?.config.optimizeDeps?.exclude).toEqual(optionalAuthSdks)
 
   const testInfo = test.info()
+  const expectInstalledAmplify = process.env.EXPECT_INSTALLED_AMPLIFY === '1'
   const probeDir = testInfo.outputPath('vite-auth-sdk-probe')
   const probePath = join(probeDir, 'auth-sdk-probe.js')
+  const cognitoProbePath = join(probeDir, 'cognito-provider-probe.tsx')
   const appEntry = fileURLToPath(new URL('../../index.html', import.meta.url))
+  const inputs: Record<string, string> = {
+    app: appEntry,
+    authSdkProbe: probePath,
+  }
   const probeSource = `export const sdkLoads = Promise.all([
   import('@ory/client-fetch'),
   import('@auth0/auth0-react'),
@@ -71,6 +77,39 @@ test('Vite skips optional auth SDKs in development and externalizes them in buil
 
   await mkdir(probeDir, { recursive: true })
   await writeFile(probePath, probeSource)
+  if (expectInstalledAmplify) {
+    const cognitoProviderPath = fileURLToPath(
+      new URL('../../src/auth/providers/cognito.ts', import.meta.url)
+    )
+    await writeFile(
+      cognitoProbePath,
+      `import { createElement } from 'react'
+import { createRoot } from 'react-dom/client'
+import { createCognitoProvider } from ${JSON.stringify(cognitoProviderPath)}
+
+const { Hub } = await import('aws-amplify/utils')
+if (typeof Hub.listen !== 'function') throw new Error('aws-amplify/utils did not expose Hub.listen')
+document.documentElement.dataset.amplifyHubListen = 'ready'
+
+const provider = createCognitoProvider()
+function CognitoProviderProbe() {
+  const state = provider.useAuthState()
+  return createElement('output', {
+    'data-testid': 'cognito-auth-state',
+    'data-loading': String(state.isLoading),
+    'data-authenticated': String(state.isAuthenticated),
+    'data-user': state.user === null ? 'null' : 'present',
+    'data-error': state.error === null ? 'null' : 'present',
+  })
+}
+
+const root = document.getElementById('root')
+if (!root) throw new Error('Cognito provider probe root is missing')
+createRoot(root).render(createElement(CognitoProviderProbe))
+`
+    )
+    inputs.cognitoProviderProbe = cognitoProbePath
+  }
 
   const result: unknown = await build({
     configFile: configPath,
@@ -78,29 +117,90 @@ test('Vite skips optional auth SDKs in development and externalizes them in buil
     build: {
       write: false,
       rolldownOptions: {
-        input: {
-          app: appEntry,
-          authSdkProbe: probePath,
-        },
+        input: inputs,
       },
     },
   })
   const chunks = javaScriptChunks(result)
   expect(chunks.length).toBeGreaterThan(0)
 
-  const dynamicImports = chunks.flatMap((chunk) => chunk.dynamicImports)
-  expect(dynamicImports).toEqual(expect.arrayContaining(optionalAuthSdks))
+  const bareSdkReferences = chunks.flatMap((chunk) =>
+    optionalAuthSdks.filter((specifier) => hasBareSdkReference(chunk, specifier))
+  )
+  expect(bareSdkReferences).toEqual([])
 
   const bundledSdkModules = chunks.flatMap((chunk) =>
     Object.keys(chunk.modules).filter((moduleId) =>
       optionalAuthSdks.some((specifier) => isPackageModule(moduleId, specifier))
     )
   )
-  expect(bundledSdkModules).toEqual([])
+  if (expectInstalledAmplify) {
+    const resolvedAmplifyModules = ['aws-amplify', 'aws-amplify/auth', 'aws-amplify/utils'].map(
+      (specifier) => fileURLToPath(import.meta.resolve(specifier))
+    )
+    const normalizedBundledSdkModules = new Set(
+      bundledSdkModules.map((moduleId) => moduleId.replaceAll('\\', '/'))
+    )
+    for (const moduleId of resolvedAmplifyModules) {
+      expect(isPackageModule(moduleId, 'aws-amplify')).toBe(true)
+      expect(normalizedBundledSdkModules).toContain(moduleId.replaceAll('\\', '/'))
+    }
+  }
   const bundledOryModules = chunks.flatMap((chunk) =>
     Object.keys(chunk.modules).filter((moduleId) => isPackageModule(moduleId, '@ory/client-fetch'))
   )
   expect(bundledOryModules.length).toBeGreaterThan(0)
+
+  if (expectInstalledAmplify) {
+    const cognitoEntry = chunks.find(
+      (chunk) => chunk.isEntry && chunk.name === 'cognitoProviderProbe'
+    )
+    expect(cognitoEntry).toBeDefined()
+    if (!cognitoEntry) throw new Error('Vite did not emit the Cognito provider browser entry')
+
+    const outputByFileName = new Map(chunks.map((chunk) => [chunk.fileName, chunk]))
+    const unexpectedRequests: string[] = []
+    const pageErrors: string[] = []
+    const origin = 'http://127.0.0.1:4173'
+    page.on('pageerror', (error) => {
+      pageErrors.push(error.stack ?? error.message)
+    })
+    await page.route('**/*', async (route) => {
+      const url = new URL(route.request().url())
+      if (url.origin !== origin) {
+        unexpectedRequests.push(url.href)
+        await route.abort()
+        return
+      }
+      if (url.pathname === '/') {
+        await route.fulfill({
+          status: 200,
+          contentType: 'text/html',
+          body: `<!doctype html><html><head><link rel="icon" href="data:,"></head><body><div id="root"></div><script type="module" src="/${cognitoEntry.fileName}"></script></body></html>`,
+        })
+        return
+      }
+
+      const fileName = decodeURIComponent(url.pathname.slice(1))
+      const output = outputByFileName.get(fileName)
+      if (!output) {
+        unexpectedRequests.push(url.href)
+        await route.abort()
+        return
+      }
+      await route.fulfill({ status: 200, contentType: 'text/javascript', body: output.code })
+    })
+
+    await page.goto(origin)
+    await expect(page.locator('html')).toHaveAttribute('data-amplify-hub-listen', 'ready')
+    const authState = page.getByTestId('cognito-auth-state')
+    await expect(authState).toHaveAttribute('data-loading', 'false')
+    await expect(authState).toHaveAttribute('data-authenticated', 'false')
+    await expect(authState).toHaveAttribute('data-user', 'null')
+    await expect(authState).toHaveAttribute('data-error', 'null')
+    expect(pageErrors).toEqual([])
+    expect(unexpectedRequests).toEqual([])
+  }
 })
 // demo-profile:end
 
@@ -153,8 +253,10 @@ type JavaScriptChunk = {
   fileName: string
   name: string
   isEntry: boolean
+  imports: string[]
   dynamicImports: string[]
   modules: Record<string, unknown>
+  code: string
 }
 
 function isJavaScriptChunk(value: unknown): value is JavaScriptChunk {
@@ -164,7 +266,9 @@ function isJavaScriptChunk(value: unknown): value is JavaScriptChunk {
   if (!value.fileName.endsWith('.js')) return false
   if (!('name' in value) || typeof value.name !== 'string') return false
   if (!('isEntry' in value) || typeof value.isEntry !== 'boolean') return false
+  if (!('imports' in value) || !isStringArray(value.imports)) return false
   if (!('dynamicImports' in value) || !isStringArray(value.dynamicImports)) return false
+  if (!('code' in value) || typeof value.code !== 'string') return false
   if (
     !('modules' in value) ||
     typeof value.modules !== 'object' ||
@@ -190,6 +294,18 @@ function isPackageModule(moduleId: string, specifier: string): boolean {
     normalized.endsWith(`/${packagePath}`) ||
     normalized.includes(`/${packagePath}/`)
   )
+}
+
+function hasBareSdkReference(chunk: JavaScriptChunk, specifier: string): boolean {
+  if (chunk.imports.includes(specifier) || chunk.dynamicImports.includes(specifier)) return true
+
+  const escaped = specifier.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const quotedSpecifier = `(?:'${escaped}'|"${escaped}")`
+  const staticImport = new RegExp(
+    `\\b(?:import|export)\\s*(?:[^'";]*?\\bfrom\\s*)?${quotedSpecifier}`
+  )
+  const dynamicImport = new RegExp(`\\bimport\\s*\\(\\s*${quotedSpecifier}\\s*\\)`)
+  return staticImport.test(chunk.code) || dynamicImport.test(chunk.code)
 }
 
 test('Vite proxies the configured API URL only for the development server', async () => {

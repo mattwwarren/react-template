@@ -1,44 +1,6 @@
 # shellcheck shell=bash
 # Build minimal as a fresh, explicitly selected subset of the shared demo staging tree.
 
-template_demo_optional_auth_sdk_fallback() {
-    local config_path="$1"
-    python3 - "${config_path}" <<'PY'
-import sys
-from pathlib import Path
-
-path = Path(sys.argv[1])
-text = path.read_text(encoding="utf-8")
-anchor = "function getDevApiTarget(apiUrl: string | undefined): string {"
-plugin = r'''const optionalAuthSdkPrefix = '\0react-template-optional-auth:'
-const optionalAuthSdkFallback: import('vite').Plugin = {
-  name: 'react-template-optional-auth-sdk-fallback',
-  enforce: 'pre',
-  apply: 'serve',
-  async resolveId(source, importer) {
-    if (!optionalAuthSdks.includes(source)) return null
-    const resolved = await this.resolve(source, importer, { skipSelf: true })
-    return resolved ?? `${optionalAuthSdkPrefix}${source}`
-  },
-  load(id) {
-    if (!id.startsWith(optionalAuthSdkPrefix)) return null
-    const specifier = id.slice(optionalAuthSdkPrefix.length)
-    // The providers match "Cannot find module" to show their install instructions.
-    return `throw new Error(${JSON.stringify(`Cannot find module '${specifier}' (optional auth SDK is not installed)`)})`
-  },
-}
-
-'''
-if text.count(anchor) != 1 or text.count("      react(),\n") != 1:
-    raise SystemExit("expected one Vite config plugin insertion point")
-if "react-template-optional-auth-sdk-fallback" in text:
-    raise SystemExit("optional auth SDK fallback already exists in Vite config")
-text = text.replace(anchor, plugin + anchor)
-text = text.replace("    plugins: [\n      react(),\n", "    plugins: [\n      optionalAuthSdkFallback,\n      react(),\n")
-path.write_text(text, encoding="utf-8")
-PY
-}
-
 prepare_profile_root() {
     local project_root="$1" output_root="$2" config="${2}/copier.yaml"
     cp "${project_root}/copier.yaml" "${config}"
@@ -262,8 +224,8 @@ vite_text, count = re.subn(r"^\s*optionalAuthSdkFallback,\n", "", vite_text, cou
 if count != 1:
     raise SystemExit("expected optional auth SDK dev fallback plugin entry")
 vite_text, count = re.subn(
-    r"// These SDKs are installed only for the selected auth provider, so skip packages\n"
-    r"// that may be absent during Vite's dev dependency scan and keep them external in builds\.\n"
+    r"// Optional auth SDKs may be absent\. Resolve installed packages and fail only when a\n"
+    r"// missing SDK is used\.\n"
     r"const optionalAuthSdks = \[.*?\]\n\n",
     "",
     vite_text,
@@ -272,13 +234,10 @@ vite_text, count = re.subn(
 )
 if count != 1:
     raise SystemExit("expected optional auth SDK Vite declaration")
-for old in (
-    "    optimizeDeps: {\n      exclude: optionalAuthSdks,\n    },\n",
-    "        external: optionalAuthSdks,\n",
-):
-    if vite_text.count(old) != 1:
-        raise SystemExit(f"expected optional auth SDK Vite config: {old!r}")
-    vite_text = vite_text.replace(old, "")
+old = "    optimizeDeps: {\n      exclude: optionalAuthSdks,\n    },\n"
+if vite_text.count(old) != 1:
+    raise SystemExit(f"expected optional auth SDK Vite config: {old!r}")
+vite_text = vite_text.replace(old, "")
 vite.write_text(vite_text, encoding="utf-8")
 
 ci = root / ".github/workflows/ci.yml"

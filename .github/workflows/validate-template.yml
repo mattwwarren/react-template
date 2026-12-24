@@ -755,6 +755,29 @@ jobs:
               bash -c 'export PATH="/opt/node/bin:$PATH" && exec ./node_modules/.bin/playwright test --config tests/template-boot/playwright.config.ts --workers=1'
           done
 
+      - name: Verify installed Cognito SDK production bundle
+        if: matrix.name == 'cognito-no-mocks'
+        timeout-minutes: 20
+        env:
+          PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.66.1-noble
+        run: |
+          set -euo pipefail
+          project=/tmp/test-project
+          node_prefix="$(node -p 'require("node:path").dirname(require("node:path").dirname(process.execPath))')"
+          docker run --rm \
+            --user "$(id -u):$(id -g)" \
+            -v "$project:/w" -w /w \
+            -e CI=1 -e HOME=/tmp -e NPM_CONFIG_CACHE=/tmp/.npm \
+            -e EXPECT_INSTALLED_AMPLIFY=1 \
+            -e VITE_AUTH_PROVIDER=cognito -e VITE_USE_MOCKS=false \
+            -e VITE_COGNITO_REGION=us-east-1 \
+            -e VITE_COGNITO_USER_POOL_ID=us-east-1_example \
+            -e VITE_COGNITO_CLIENT_ID=react-client \
+            -v "$(npm config get cache):/tmp/.npm" \
+            -v "$node_prefix:/opt/node:ro" \
+            "$PLAYWRIGHT_IMAGE" \
+            bash -c 'export PATH="/opt/node/bin:$PATH" && npm install --no-save --ignore-scripts aws-amplify@6.22.3 && npm ls aws-amplify --depth=0 && npm run build && exec ./node_modules/.bin/playwright test --config playwright.smoke.config.ts --workers=1 --grep "Vite bundles installed optional auth SDKs"'
+
       - name: Run negative typecheck control
         if: matrix.name == 'default'
         run: |

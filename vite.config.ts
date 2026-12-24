@@ -38,8 +38,8 @@ function e2eIdentityPlugin(id: string, mock: boolean) {
   }
 }
 
-// These SDKs are installed only for the selected auth provider, so skip packages
-// that may be absent during Vite's dev dependency scan and keep them external in builds.
+// Optional auth SDKs may be absent. Resolve installed packages and fail only when a
+// missing SDK is used.
 const optionalAuthSdks = [
   '@auth0/auth0-react',
   'keycloak-js',
@@ -47,6 +47,23 @@ const optionalAuthSdks = [
   'aws-amplify/auth',
   'aws-amplify/utils',
 ]
+
+const optionalAuthSdkPrefix = '\0react-template-optional-auth:'
+const optionalAuthSdkFallback: import('vite').Plugin = {
+  name: 'react-template-optional-auth-sdk-fallback',
+  enforce: 'pre',
+  async resolveId(source, importer) {
+    if (!optionalAuthSdks.includes(source)) return null
+    const resolved = await this.resolve(source, importer, { skipSelf: true })
+    return resolved ?? `${optionalAuthSdkPrefix}${source}`
+  },
+  load(id) {
+    if (!id.startsWith(optionalAuthSdkPrefix)) return null
+    const specifier = id.slice(optionalAuthSdkPrefix.length)
+    // The providers match "Cannot find module" to show their install instructions.
+    return `throw new Error(${JSON.stringify(`Cannot find module '${specifier}' (optional auth SDK is not installed)`)})`
+  },
+}
 
 function getDevApiTarget(apiUrl: string | undefined): string {
   const errorMessage =
@@ -84,6 +101,7 @@ export default defineConfig(({ command, mode, isPreview }) => {
 
   return {
     plugins: [
+      optionalAuthSdkFallback,
       react(),
       babel({ presets: [reactCompilerPreset()] }),
       ...(isDevServer && serverId ? [e2eIdentityPlugin(serverId, isMock)] : []),
@@ -105,7 +123,6 @@ export default defineConfig(({ command, mode, isPreview }) => {
     build: {
       sourcemap: false,
       rolldownOptions: {
-        external: optionalAuthSdks,
         output: {
           codeSplitting: {
             groups: [

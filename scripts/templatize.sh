@@ -274,8 +274,6 @@ fi
     exit 1
 }
 
-template_demo_optional_auth_sdk_fallback "${OUTPUT_DIR}/vite.config.ts.jinja"
-
 # Step 4: Replace references in TSX files with placeholders
 echo -e "${GREEN}[4/7] Adding placeholders to TSX files...${NC}"
 
