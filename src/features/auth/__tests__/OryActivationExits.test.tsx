@@ -11,11 +11,19 @@ import {
   RECOVERY_UPDATE,
   renderOryActivation,
   SDK_URL,
+  SETTINGS_FLOW,
   SETTINGS_UPDATE,
   stubOryEnv,
   WHOAMI,
 } from '@/test/ory'
-import { RECOVERY_ID, redeemCode, SETTINGS_ID, setPassword, submitCode } from '@/test/oryActivation'
+import {
+  RECOVERY_ID,
+  REPLACEMENT_PASSWORD,
+  redeemCode,
+  SETTINGS_ID,
+  setPassword,
+  submitCode,
+} from '@/test/oryActivation'
 import { server } from '@/test/setup'
 
 beforeEach(stubOryEnv)
@@ -106,5 +114,31 @@ describe('Ory invite activation exits', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(/could not confirm the code/i)
     expect(screen.queryByLabelText(/^password$/i)).not.toBeInTheDocument()
     expect(settingsCreations).toBe(0)
+  })
+
+  it('says the newly typed password was not applied when the earlier one had been saved', async () => {
+    const view = await reachPassword()
+    let writes = 0
+    server.use(
+      http.post(SETTINGS_UPDATE, () => {
+        writes += 1
+        return HttpResponse.error()
+      }),
+      http.get(SETTINGS_FLOW, () => HttpResponse.error(), { once: true })
+    )
+    await setPassword(view.user)
+    expect(await screen.findByText(/could not confirm whether the password/i)).toBeInTheDocument()
+
+    const saved = structuredClone(fixture.settingsSuccess)
+    saved.ui.action = `${SDK_URL}/self-service/settings?flow=next`
+    server.use(http.get(SETTINGS_FLOW, () => HttpResponse.json(saved)))
+    await setPassword(view.user, REPLACEMENT_PASSWORD)
+
+    expect(await screen.findByRole('button', { name: /^sign in$/i })).toBeInTheDocument()
+    expect(
+      screen.getByText(/earlier attempt was saved\. the one you just entered was not applied/i)
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/^password set\./i)).not.toBeInTheDocument()
+    expect(writes).toBe(1)
   })
 })

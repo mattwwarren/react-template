@@ -8,7 +8,7 @@ import {
 import { LoadingSpinner } from '@/components/shared'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import { useOryActivation } from '@/hooks/useOryActivation'
+import { type OrySavedPassword, useOryActivation } from '@/hooks/useOryActivation'
 import { OryExit } from './components/OryExit'
 import { OryForm } from './components/OryForm'
 
@@ -43,8 +43,8 @@ function OryActivationScreen({ operation }: OryActivationPageProps): React.React
     [navigate]
   )
   const navigateToLogin = useCallback(
-    (passwordSet: boolean): void => {
-      navigate('/login', { replace: true, state: passwordSet ? { passwordSet: true } : null })
+    (saved: OrySavedPassword): void => {
+      navigate('/login', { replace: true, state: saved ? { passwordSet: saved } : null })
     },
     [navigate]
   )

@@ -20,6 +20,7 @@ import {
   reconcileOryRecovery,
 } from '@/auth/oryActivationSession'
 import { getOryConfig } from '@/auth/oryConfig'
+import { ORY_EARLIER_PASSWORD_SAVED } from '@/auth/oryForm'
 import { writeOryPassword } from '@/auth/oryPasswordWrite'
 import { submitOryRecovery } from '@/auth/oryRecoverySubmit'
 import { oryResponseStatus } from '@/auth/oryResponse'
@@ -33,6 +34,8 @@ interface FormHandle {
 
 type ActivationData = OryActivationProjection
 type ActivationPhase = 'form' | 'cleanup' | 'complete' | 'session-changed'
+/** Which write Kratos holds: the one just typed, or one whose answer was lost. */
+export type OrySavedPassword = 'current' | 'earlier' | null
 
 class ActivationError extends Error {}
 
@@ -50,7 +53,7 @@ export function useOryActivation(
   operation: OryActivationOperation,
   flowId: string | null,
   formRef: FormHandle,
-  navigateToLogin: (passwordSet: boolean) => void,
+  navigateToLogin: (saved: OrySavedPassword) => void,
   navigateToSettings: (flowId: string) => Promise<void>,
   restartSettings: (flowId: string) => Promise<void>,
   initialError: string | null
@@ -62,7 +65,7 @@ export function useOryActivation(
   const activeForm = useRef(false)
   const revision = useRef(0)
   const unconfirmed = useRef(false)
-  const saved = useRef(false)
+  const saved = useRef<OrySavedPassword>(null)
   const flowIdentity = useRef<string | null>(null)
   const cleanupRef = useRef<() => Promise<void>>(async () => undefined)
   const [phase, setPhase] = useState<ActivationPhase>('form')
@@ -91,7 +94,7 @@ export function useOryActivation(
       if (operation === 'settings') {
         flowIdentity.current = settingsFlowIdentity(flow as SettingsFlow)
         if (String(flow.state) === 'success') {
-          saved.current = true
+          saved.current = 'current'
           throw new ActivationError(SAVED)
         }
       }
@@ -246,10 +249,12 @@ export function useOryActivation(
         return
       }
       formRef.current?.reset()
-      if (outcome.kind === 'saved') {
-        saved.current = true
+      if (outcome.kind === 'saved' || outcome.kind === 'saved-earlier') {
+        const earlier = outcome.kind === 'saved-earlier'
+        saved.current = earlier ? 'earlier' : 'current'
         setPhase('cleanup')
-        setError('Password set. Ending the temporary invitation session before sign-in.')
+        const result = earlier ? ORY_EARLIER_PASSWORD_SAVED : 'Password set.'
+        setError(`${result} Ending the temporary invitation session before sign-in.`)
         inFlight.current = false
         await cleanupRef.current()
       } else if (outcome.kind === 'dead') {

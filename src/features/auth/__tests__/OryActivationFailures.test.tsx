@@ -210,7 +210,7 @@ describe('Ory invite activation failures', () => {
     server.use(http.get(SETTINGS_FLOW, () => HttpResponse.json(settings)))
     await setPassword(view.user, ACTIVATION_PASSWORD)
 
-    expect(await screen.findByText(SIGNED_IN)).toBeInTheDocument()
+    expect(await screen.findByText(/earlier attempt was saved/i)).toBeInTheDocument()
     expect(writes).toBe(1)
     expect(getOryMockCounts().passwordSubmissions).toBe(0)
   })

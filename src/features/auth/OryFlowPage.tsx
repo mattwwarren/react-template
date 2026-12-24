@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, Navigate, useLocation } from 'react-router-dom'
 import { isLocalOryRegistrationEnabled } from '@/auth/oryConfig'
-import type { OryFlowMode } from '@/auth/oryForm'
+import { ORY_EARLIER_PASSWORD_SAVED, type OryFlowMode } from '@/auth/oryForm'
 import { type OrySessionCheckOutcome, recheckOrySession } from '@/auth/providers/ory'
 import { useAuth } from '@/auth/useAuth'
 import { LoadingSpinner } from '@/components/shared'
@@ -232,7 +232,13 @@ function OryFlowScreen({ mode }: OryFlowPageProps): React.ReactElement {
   if (isAuthenticated) return <Navigate to={safeReturnTo(location.state)} replace />
 
   // Activation passes a flag, never wording, so only this fixed sentence can be shown.
-  const passwordNotice = mode === 'login' && location.state?.passwordSet === true
+  const saved = mode === 'login' ? location.state?.passwordSet : undefined
+  const passwordNotice =
+    saved === 'earlier'
+      ? `${ORY_EARLIER_PASSWORD_SAVED} Sign in with the earlier password.`
+      : saved === 'current'
+        ? 'Password set. Sign in with your new password.'
+        : null
   const progressText = isLoading
     ? `Loading ${mode === 'login' ? 'sign-in' : 'registration'} options…`
     : verifying
@@ -244,8 +250,7 @@ function OryFlowScreen({ mode }: OryFlowPageProps): React.ReactElement {
             ? 'Signing in…'
             : 'Creating your account…'
           : null
-  const statusText =
-    progressText ?? (passwordNotice ? 'Password set. Sign in with your new password.' : null)
+  const statusText = progressText ?? passwordNotice
 
   return (
     <main className="flex min-h-screen items-center justify-center bg-muted/40 p-4">

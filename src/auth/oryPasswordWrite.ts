@@ -14,6 +14,8 @@ import { oryResponseBody, oryResponseStatus } from './oryResponse'
 
 export type OryPasswordOutcome =
   | { kind: 'saved' }
+  /** An earlier write had landed; the value just entered was not sent. */
+  | { kind: 'saved-earlier' }
   | { kind: 'flow'; flow: SettingsFlow; unconfirmed: boolean }
   /** No write can come from this form again; an earlier one may still be unconfirmed. */
   | { kind: 'dead'; unconfirmed?: boolean }
@@ -52,7 +54,7 @@ export async function writeOryPassword(input: OryPasswordWrite): Promise<OryPass
   if (reconcileFirst) {
     const latest = await readSettingsFlow(client, flowId).catch(() => null)
     if (!latest) return { kind: 'unconfirmed' }
-    if (latest.state === 'success') return { kind: 'saved' }
+    if (latest.state === 'success') return { kind: 'saved-earlier' }
   }
   if (!isCurrent()) return { kind: 'superseded' }
   const body = buildOryPasswordBody(fields, csrfToken)

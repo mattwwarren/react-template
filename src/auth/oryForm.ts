@@ -8,6 +8,10 @@ import type {
 } from '@ory/client-fetch'
 import { LoginFlowFromJSON, RegistrationFlowFromJSON } from '@ory/client-fetch'
 
+/** Said when an unconfirmed write turns out to have landed, so the retyped value was never sent. */
+export const ORY_EARLIER_PASSWORD_SAVED =
+  'The password from your earlier attempt was saved. The one you just entered was not applied.'
+
 export type OryFlowMode = 'login' | 'registration'
 export type OryBrowserOperation = OryFlowMode | 'recovery' | 'settings'
 
