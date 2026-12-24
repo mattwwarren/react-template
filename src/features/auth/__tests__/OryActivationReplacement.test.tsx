@@ -57,4 +57,40 @@ describe('Ory invite activation replacement form', () => {
     expect(attempts).toBe(1)
     expect(getOryMockCounts().passwordSubmissions).toBe(1)
   })
+
+  it('stays retryable when the connection drops while the new flow body is read', async () => {
+    server.use(
+      http.get(
+        SETTINGS_CREATE,
+        () =>
+          new HttpResponse(
+            new ReadableStream({
+              start(controller) {
+                controller.enqueue(new TextEncoder().encode('{"id":'))
+                controller.error(new TypeError('terminated'))
+              },
+            }),
+            { headers: { 'Content-Type': 'application/json' } }
+          ),
+        { once: true }
+      )
+    )
+    const view = renderOryActivation(`/recovery?flow=${RECOVERY_ID}`)
+    await redeemCode(view.user)
+
+    await setPassword(view.user, CSRF_ROTATED_PASSWORD)
+
+    expect(await screen.findByRole('button', { name: RETRY })).toBeInTheDocument()
+  })
+
+  it('closes the form when the new flow body is not JSON', async () => {
+    server.use(http.get(SETTINGS_CREATE, () => HttpResponse.text('<html>'), { once: true }))
+    const view = renderOryActivation(`/recovery?flow=${RECOVERY_ID}`)
+    await redeemCode(view.user)
+
+    await setPassword(view.user, CSRF_ROTATED_PASSWORD)
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(/can no longer be used/)
+    expect(screen.queryByRole('button', { name: RETRY })).not.toBeInTheDocument()
+  })
 })

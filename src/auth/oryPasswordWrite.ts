@@ -108,9 +108,20 @@ export async function createOrySettingsReplacement(
   }
   if (!isCurrent()) return { kind: 'superseded' }
 
+  // A connection lost mid-body throws a plain TypeError; a body that is not JSON does not.
+  let payload: unknown
+  try {
+    payload = await response.raw.json()
+  } catch (failure) {
+    return isCurrent()
+      ? isRetryableFailure(failure)
+        ? { kind: 'retryable' }
+        : { kind: 'dead' }
+      : { kind: 'superseded' }
+  }
   let next: SettingsFlow
   try {
-    next = parseOryActivationFlow('settings', await response.raw.json()) as SettingsFlow
+    next = parseOryActivationFlow('settings', payload) as SettingsFlow
   } catch {
     return { kind: 'dead' }
   }
