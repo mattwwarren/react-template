@@ -60,8 +60,8 @@ function registerSdkMocks(): void {
     fetchAuthSession: sdk.fetchAuthSession,
     signInWithRedirect: sdk.signInWithRedirect,
     signOut: sdk.signOut,
-    Hub: { listen: sdk.listen },
   }))
+  vi.doMock('aws-amplify/utils', () => ({ Hub: { listen: sdk.listen } }))
 }
 
 function emit(event: string): void {
@@ -89,12 +89,14 @@ beforeEach(async () => {
   // the provider's own cold dynamic imports were seen calling the real fetchAuthSession.
   await import('aws-amplify')
   await import('aws-amplify/auth')
+  await import('aws-amplify/utils')
 })
 
 afterEach(() => {
   restoreLocation?.()
   vi.doUnmock('aws-amplify')
   vi.doUnmock('aws-amplify/auth')
+  vi.doUnmock('aws-amplify/utils')
   vi.unstubAllEnvs()
   vi.restoreAllMocks()
   localStorage.clear()

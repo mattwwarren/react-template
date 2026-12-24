@@ -40,7 +40,13 @@ function e2eIdentityPlugin(id: string, mock: boolean) {
 
 // These SDKs are installed only for the selected auth provider, so skip packages
 // that may be absent during Vite's dev dependency scan and keep them external in builds.
-const optionalAuthSdks = ['@auth0/auth0-react', 'keycloak-js', 'aws-amplify', 'aws-amplify/auth']
+const optionalAuthSdks = [
+  '@auth0/auth0-react',
+  'keycloak-js',
+  'aws-amplify',
+  'aws-amplify/auth',
+  'aws-amplify/utils',
+]
 
 function getDevApiTarget(apiUrl: string | undefined): string {
   const errorMessage =

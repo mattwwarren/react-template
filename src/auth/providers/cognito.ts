@@ -160,7 +160,7 @@ export function createCognitoProvider(): AuthProviderImplementation {
     useEffect(() => {
       let cleanup = (): void => {}
 
-      void import('aws-amplify/auth')
+      void import('aws-amplify/utils')
         .then(({ Hub }) => {
           const unsubscribe = Hub.listen('auth', ({ payload }) => {
             switch (payload.event) {
