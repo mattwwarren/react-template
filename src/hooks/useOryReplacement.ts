@@ -46,6 +46,8 @@ export function useOryReplacement(input: OryReplacementInput) {
   >({
     mutationFn: ({ client, binding: original, isCurrent }) =>
       createOrySettingsReplacement(client, original, isCurrent),
+    // Offline, a paused mutation would lock both exits and then create a flow on reconnect.
+    networkMode: 'always',
     retry: false,
   })
 
