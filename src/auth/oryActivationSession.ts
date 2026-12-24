@@ -1,4 +1,4 @@
-import type { RecoveryFlow, Session, SettingsFlow } from '@ory/client-fetch'
+import type { FrontendApi, RecoveryFlow, Session, SettingsFlow } from '@ory/client-fetch'
 import { clearSelectedOrganization, getSelectedOrganization } from '@/lib/organization'
 import {
   compareOryActivationSession,
@@ -18,17 +18,25 @@ export type OryActivationCleanupResult =
   | { status: 'superseded' }
   | { status: 'failed'; message: string }
 
+/** Signed out is an answer, not a failure. */
+export async function readOrySession(client: FrontendApi): Promise<Session | null> {
+  try {
+    return await client.toSession()
+  } catch (failure) {
+    if (oryResponseStatus(failure) === 401) return null
+    throw failure
+  }
+}
+
 export async function reconcileOryRecovery(
   flowId: string
 ): Promise<{ kind: 'settings'; flowId: string } | { kind: 'flow'; flow: RecoveryFlow }> {
   const client = await createUncachedOryClient()
   const response = await client.getRecoveryFlowRaw({ id: flowId })
   const flow = parseOryActivationFlow('recovery', await response.raw.json()) as RecoveryFlow
-  const session = await client.toSession()
-  if (
-    flow.state !== 'passed_challenge' ||
-    !isOryRecoverySession(session, session.identity?.id ?? null)
-  ) {
+  if (flow.state !== 'passed_challenge') return { kind: 'flow', flow }
+  const session = await readOrySession(client)
+  if (!session || !isOryRecoverySession(session, session.identity?.id ?? null)) {
     return { kind: 'flow', flow }
   }
   const transition = settingsTransitionFlowId(flow, window.location.origin)
@@ -50,14 +58,7 @@ export async function cleanupOryActivation(
   try {
     const client = await createUncachedOryClient()
     if (!isCurrent()) return { status: 'superseded' }
-    const readSession = async (): Promise<Session | null> => {
-      try {
-        return await client.toSession()
-      } catch (failure) {
-        if (oryResponseStatus(failure) === 401) return null
-        throw failure
-      }
-    }
+    const readSession = () => readOrySession(client)
     const first = await readSession()
     if (!isCurrent()) return { status: 'superseded' }
     if (first && compareOryActivationSession(binding, first) !== 'match')

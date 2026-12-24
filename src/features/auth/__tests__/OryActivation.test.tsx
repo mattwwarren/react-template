@@ -1,6 +1,5 @@
 import { QueryClient } from '@tanstack/react-query'
 import { act, screen, waitFor } from '@testing-library/react'
-import type userEvent from '@testing-library/user-event'
 import { delay, HttpResponse, http } from 'msw'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { getSelectedOrganization, setSelectedOrganization } from '@/lib/organization'
@@ -15,13 +14,15 @@ import {
   SETTINGS_UPDATE,
   stubOryEnv,
 } from '@/test/ory'
+import {
+  ACTIVATION_PASSWORD,
+  CLEANUP_RETRY_PASSWORD,
+  RECOVERY_ID,
+  REPLACEMENT_PASSWORD,
+  redeemCode,
+  setPassword,
+} from '@/test/oryActivation'
 import { server } from '@/test/setup'
-
-const RECOVERY_ID = 'synthetic-recovery-flow-123'
-const RECOVERY_CODE = '123456'
-const ACTIVATION_PASSWORD = 'Synthetic-activation-password-6127'
-const REPLACEMENT_PASSWORD = 'Synthetic-activation-password-7182'
-const CLEANUP_RETRY_PASSWORD = 'Synthetic-activation-password-cleanup-4412'
 
 beforeEach(() => {
   stubOryEnv()
@@ -32,17 +33,6 @@ afterEach(() => {
   cleanupOry()
   window.history.replaceState(null, '', '/')
 })
-
-async function redeemCode(user: ReturnType<typeof userEvent.setup>) {
-  await user.type(await screen.findByLabelText(/recovery code/i), RECOVERY_CODE)
-  await user.click(screen.getByRole('button', { name: /continue/i }))
-  return screen.findByLabelText(/^password$/i)
-}
-
-async function setPassword(user: ReturnType<typeof userEvent.setup>, password: string) {
-  await user.type(await screen.findByLabelText(/^password$/i), password)
-  await user.click(screen.getByRole('button', { name: /set password/i }))
-}
 
 describe('Ory invite activation', () => {
   it('sets a password once, ends the temporary session, clears the original selection and returns to sign in', async () => {
