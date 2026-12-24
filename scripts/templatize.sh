@@ -24,25 +24,37 @@ NC='\033[0m' # No Color
 
 # Script directory (resolve symlinks)
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-PROJECT_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
+PROJECT_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd -P)"
 
 # Default output directory
-OUTPUT_DIR="${1:-.templatized}"
+OUTPUT_ROOT="${1:-.templatized}"
 
 # Convert to absolute path if relative
-if [[ ! "${OUTPUT_DIR}" = /* ]]; then
-    OUTPUT_DIR="${PROJECT_ROOT}/${OUTPUT_DIR}"
+if [[ ! "${OUTPUT_ROOT}" = /* ]]; then
+    OUTPUT_ROOT="${PROJECT_ROOT}/${OUTPUT_ROOT}"
+fi
+
+mkdir -p "$(dirname "${OUTPUT_ROOT}")"
+OUTPUT_ROOT="$(cd "$(dirname "${OUTPUT_ROOT}")" && pwd)/$(basename "${OUTPUT_ROOT}")"
+OUTPUT_DIR="${OUTPUT_ROOT}/demo"
+
+# The output directory is deleted below, so it must never be the source tree or
+# one of its ancestors. Resolve symlinks and dot segments before comparing.
+RESOLVED_OUTPUT="$(realpath -m -- "${OUTPUT_ROOT}")"
+if [[ "${PROJECT_ROOT}/" == "${RESOLVED_OUTPUT%/}/"* ]]; then
+    echo -e "${RED}ERROR: output directory cannot be the runnable source root or one of its parents${NC}" >&2
+    exit 1
 fi
 
 echo -e "${GREEN}=== React Template - Templatization Script ===${NC}"
 echo "Source: ${PROJECT_ROOT}"
-echo "Output: ${OUTPUT_DIR}"
+echo "Output: ${OUTPUT_ROOT}"
 echo ""
 
 # Clean output directory if it exists
-if [[ -d "${OUTPUT_DIR}" ]]; then
+if [[ -d "${OUTPUT_ROOT}" ]]; then
     echo -e "${YELLOW}Removing existing output directory...${NC}"
-    rm -rf "${OUTPUT_DIR}"
+    rm -rf "${OUTPUT_ROOT}"
 fi
 
 # Create output directory
@@ -73,24 +85,37 @@ EXCLUDE_PATTERNS=(
     ".claude/cw-context.json*"
     ".claude/review-verdict.*"
     ".claude/prep-pr-state.json*"
+    ".claude/settings.local.json"
     ".claude/commands/ship-it.md"
     "*.log"
     # Template infrastructure files (not for generated projects)
     ".github/workflows/publish-template.yml"
     ".github/workflows/validate-template.yml"
     "scripts/templatize.sh"
+    "scripts/templatize-profiles.sh"
     "scripts/templatize-deployment.sh"
     "scripts/templatize-markdown.sh"
+    "scripts/templatize-verify.sh"
+    "scripts/profiles"
+    "scripts/test/template-boot"
+    "scripts/test/template-output.mjs"
     "tests/test_tasks.py"
     "scripts/test/copier-update.sh"
+    "scripts/test/copier-update-profiles.sh"
+    "scripts/test/copier-answers.py"
     "scripts/test/ci-local.test.mjs"
     "scripts/test/ci-local-fixture.mjs"
-    ".cw"
     # cw dispatch/review scratch artifacts (headless workers must not templatize these)
     ".claude/cw-context.json*"
     ".claude/review-verdict.*"
     ".claude/prep-pr-state.json*"
 )
+
+# Anchored with a leading slash so an output name never excludes a same-named
+# source directory deeper in the tree.
+if [[ "${RESOLVED_OUTPUT}" == "${PROJECT_ROOT}/"* ]]; then
+    EXCLUDE_PATTERNS+=("/${RESOLVED_OUTPUT#"${PROJECT_ROOT}/"}")
+fi
 
 # Build rsync exclude arguments
 RSYNC_EXCLUDES=()
@@ -123,12 +148,10 @@ fi
 # Placeholder syntax for TSX files (avoids Jinja2 conflict with JSX)
 PLACEHOLDER_NAME="__PROJECT_NAME__"
 PLACEHOLDER_SLUG="__PROJECT_SLUG__"
-PLACEHOLDER_SLUG_UNDERSCORE="__PROJECT_SLUG_UNDERSCORE__"
 
 # Jinja2 syntax with hex codes to avoid brace interpretation in sed
 SED_SLUG='\x7B\x7B project_slug \x7D\x7D'
 SED_NAME='\x7B\x7B project_name \x7D\x7D'
-SED_SLUG_UNDERSCORE='\x7B\x7B project_slug_underscore \x7D\x7D'
 DEFAULT_PORT='5173'
 PORT_TEMPLATE='{{ port }}'
 
@@ -137,7 +160,7 @@ PORT_TEMPLATE='{{ port }}'
 # stop reaching generated output).
 assert_templated() {
     local file="$1" expected="$2"
-    if ! grep -qF "${expected}" "${file}"; then
+    if ! grep -qF -- "${expected}" "${file}"; then
         echo -e "${RED}ERROR: expected '${expected}' in ${file} after templating (source drifted?)${NC}"
         exit 1
     fi
@@ -147,6 +170,10 @@ assert_templated() {
 source "${SCRIPT_DIR}/templatize-deployment.sh"
 # shellcheck source=scripts/templatize-markdown.sh
 source "${SCRIPT_DIR}/templatize-markdown.sh"
+# shellcheck source=scripts/templatize-profiles.sh
+source "${SCRIPT_DIR}/templatize-profiles.sh"
+# shellcheck source=scripts/templatize-verify.sh
+source "${SCRIPT_DIR}/templatize-verify.sh"
 
 # Step 2: Replace references in config files that become .jinja templates
 echo -e "${GREEN}[2/7] Templating config files (.jinja)...${NC}"
@@ -161,6 +188,7 @@ JINJA_TEMPLATE_FILES=(
     "index.html"
     "playwright.config.ts"
     "playwright.integration.config.ts"
+    "tests/playwright-server.ts"
 )
 
 for file in "${JINJA_TEMPLATE_FILES[@]}"; do
@@ -172,7 +200,7 @@ for file in "${JINJA_TEMPLATE_FILES[@]}"; do
             sed -i "s/react-template/${SED_SLUG}/g" "${OUTPUT_DIR}/${file}"
         fi
         if grep -q "react_template" "${OUTPUT_DIR}/${file}" 2>/dev/null; then
-            sed -i "s/react_template/${SED_SLUG_UNDERSCORE}/g" "${OUTPUT_DIR}/${file}"
+            sed -i 's/react_template/{{ project_slug | replace("-", "_") }}/g' "${OUTPUT_DIR}/${file}"
         fi
         if grep -q "React Template" "${OUTPUT_DIR}/${file}" 2>/dev/null; then
             sed -i "s/React Template/${SED_NAME}/g" "${OUTPUT_DIR}/${file}"
@@ -180,22 +208,15 @@ for file in "${JINJA_TEMPLATE_FILES[@]}"; do
         if grep -q "A React frontend application" "${OUTPUT_DIR}/${file}" 2>/dev/null; then
             sed -i 's#"description": "A React frontend application"#"description": {{ description | tojson }}#g' "${OUTPUT_DIR}/${file}"
         fi
-        if [[ "${file}" == "devspace.yaml" ]]; then
-            # Wire k8s dev-container env defaults to the same copier answers as
-            # .env.development (ticket #14). Only the VITE_USE_MOCKS literal is
-            # handled here; the API_URL var default is targeted above. Its
-            # `value: ${API_URL}` is
-            # DevSpace runtime interpolation and API_URL keeps `source: env`,
-            # so an invocation-time env var still overrides the rendered default.
-            sed -i "s|value: \"false\"|value: \"{{ 'true' if use_mocks else 'false' }}\"|" "${OUTPUT_DIR}/${file}"
-            assert_templated "${OUTPUT_DIR}/${file}" "value: \"{{ 'true' if use_mocks else 'false' }}\""
-        fi
         if [[ "${file}" == "package.json" ]]; then
             assert_templated "${OUTPUT_DIR}/${file}" "\"description\": {{ description | tojson }}"
         fi
         # Rename to .jinja
         mv "${OUTPUT_DIR}/${file}" "${OUTPUT_DIR}/${file}.jinja"
         echo "  Templated: ${file} -> ${file}.jinja"
+    else
+        echo -e "${RED}ERROR: required template input missing: ${OUTPUT_DIR}/${file}${NC}" >&2
+        exit 1
     fi
 done
 
@@ -220,22 +241,24 @@ ENV_TEMPLATE_FILES=(
 
 for file in "${ENV_TEMPLATE_FILES[@]}"; do
     target="${OUTPUT_DIR}/${file}"
-    if [[ -f "${target}" ]]; then
-        sed -i \
-            -e "s|^VITE_API_URL=.*|VITE_API_URL={{ api_url }}|" \
-            -e "s|^VITE_WS_URL=.*|VITE_WS_URL={{ api_url }}|" \
-            -e "s|^VITE_USE_MOCKS=.*|VITE_USE_MOCKS={{ 'true' if use_mocks else 'false' }}|" \
-            -e "s|^VITE_AUTH_PROVIDER=.*|VITE_AUTH_PROVIDER={{ auth_provider if auth_enabled and auth_provider != 'none' else 'mock' }}|" \
-            -e "s|^VITE_ORY_HOSTED_UI=.*|VITE_ORY_HOSTED_UI={{ 'false' if auth_enabled and auth_provider == 'ory' and not ory_hosted_ui else 'true' }}|" \
-            "${target}"
-        assert_templated "${target}" "VITE_API_URL={{ api_url }}"
-        assert_templated "${target}" "VITE_WS_URL={{ api_url }}"
-        assert_templated "${target}" "VITE_USE_MOCKS={{ 'true' if use_mocks else 'false' }}"
-        assert_templated "${target}" "VITE_AUTH_PROVIDER={{ auth_provider if auth_enabled and auth_provider != 'none' else 'mock' }}"
-        assert_templated "${target}" "VITE_ORY_HOSTED_UI={{ 'false' if auth_enabled and auth_provider == 'ory' and not ory_hosted_ui else 'true' }}"
-        mv "${target}" "${target}.jinja"
-        echo "  Templated: ${file} -> ${file}.jinja"
+    if [[ ! -f "${target}" ]]; then
+        echo -e "${RED}ERROR: required environment template missing: ${target}${NC}"
+        exit 1
     fi
+    sed -i \
+        -e "s|^VITE_API_URL=.*|VITE_API_URL={{ api_url }}|" \
+        -e "s|^VITE_WS_URL=.*|VITE_WS_URL={{ api_url }}|" \
+        -e "s|^VITE_USE_MOCKS=.*|VITE_USE_MOCKS={{ 'true' if use_mocks else 'false' }}|" \
+        -e "s|^VITE_AUTH_PROVIDER=.*|VITE_AUTH_PROVIDER={{ auth_provider }}|" \
+        -e "s|^VITE_ORY_HOSTED_UI=.*|VITE_ORY_HOSTED_UI={{ 'false' if auth_provider == 'ory' and not ory_hosted_ui else 'true' }}|" \
+        "${target}"
+    assert_templated "${target}" "VITE_API_URL={{ api_url }}"
+    assert_templated "${target}" "VITE_WS_URL={{ api_url }}"
+    assert_templated "${target}" "VITE_USE_MOCKS={{ 'true' if use_mocks else 'false' }}"
+    assert_templated "${target}" "VITE_AUTH_PROVIDER={{ auth_provider }}"
+    assert_templated "${target}" "VITE_ORY_HOSTED_UI={{ 'false' if auth_provider == 'ory' and not ory_hosted_ui else 'true' }}"
+    mv "${target}" "${target}.jinja"
+    echo "  Templated: ${file} -> ${file}.jinja"
 done
 
 # vite.config.ts: dev-server port only. The proxy reads VITE_API_URL through
@@ -246,6 +269,12 @@ if [[ -f "${OUTPUT_DIR}/vite.config.ts" ]]; then
     mv "${OUTPUT_DIR}/vite.config.ts" "${OUTPUT_DIR}/vite.config.ts.jinja"
     echo "  Templated: vite.config.ts -> vite.config.ts.jinja"
 fi
+[[ -f "${OUTPUT_DIR}/vite.config.ts.jinja" ]] || {
+    echo -e "${RED}ERROR: required Vite config template missing${NC}"
+    exit 1
+}
+
+template_demo_optional_auth_sdk_fallback "${OUTPUT_DIR}/vite.config.ts.jinja"
 
 # Step 4: Replace references in TSX files with placeholders
 echo -e "${GREEN}[4/7] Adding placeholders to TSX files...${NC}"
@@ -271,7 +300,7 @@ echo -e "${GREEN}[5/7] Templating markdown and config files (.jinja)...${NC}"
 template_documentation "${OUTPUT_DIR}" "${SED_SLUG}" "${SED_NAME}"
 
 # Kubernetes manifest rendering is part of the deployment templating helper.
-template_deployment_manifests "${OUTPUT_DIR}" "${SED_SLUG}" "${SED_SLUG_UNDERSCORE}"
+template_deployment_manifests "${OUTPUT_DIR}" "${SED_SLUG}" '{{ project_slug | replace("-", "_") }}'
 
 # tests/ directory - test files that reference project name.
 # Only .ts/.js: these get real Jinja + a .jinja rename. .tsx is excluded because
@@ -289,86 +318,24 @@ if [[ -d "${OUTPUT_DIR}/tests" ]]; then
     echo "  Templated ${TEST_COUNT} test files (.jinja)"
 fi
 
-# Step 6: Verify output
-echo -e "${GREEN}[6/7] Verifying output...${NC}"
+verify_demo_output "${PROJECT_ROOT}" "${OUTPUT_DIR}" "${PLACEHOLDER_NAME}"
 
-# Check .jinja files exist
-JINJA_COUNT=$(find "${OUTPUT_DIR}" -name "*.jinja" | wc -l)
-echo "  Created ${JINJA_COUNT} .jinja template files"
-
-# Check placeholders in TSX files
-PLACEHOLDER_COUNT=$(grep -r "${PLACEHOLDER_NAME}" "${OUTPUT_DIR}/src" 2>/dev/null | wc -l || echo 0)
-echo "  Added ${PLACEHOLDER_COUNT} placeholder references in TSX files"
-
-# Verify copier source files are preserved for Copier to read and execute
-if [[ -f "${OUTPUT_DIR}/copier.yaml" ]]; then
-    echo "  Preserved: copier.yaml"
-else
-    echo -e "${RED}  ERROR: copier.yaml not found${NC}"
-    exit 1
-fi
-
-# Verify _post_copy.py preserved
-[[ -f "${OUTPUT_DIR}/_post_copy.py" ]] || { echo -e "${RED}  ERROR: _post_copy.py not found${NC}"; exit 1; }
-echo "  Preserved: _post_copy.py"
-
-# Verify Copier's remembered answers are serialized into generated projects.
-assert_templated "${OUTPUT_DIR}/{{ _copier_conf.answers_file }}.jinja" "{{ _copier_answers | to_nice_yaml -}}"
-
-# Verify the harness UI files survive templatizing byte-for-byte (not renamed to .jinja, not rewritten)
-HARNESS_PATHS=(.claude/skills/ui-change/SKILL.md .claude/agents/ux-reviewer.md UX-CONVENTIONS.md docs/ux-baseline.md harness.lock harness.config.json)
-HARNESS_FAILED=0
-for rel in "${HARNESS_PATHS[@]}"; do
-    if [[ -f "${OUTPUT_DIR}/${rel}" ]] && cmp -s "${PROJECT_ROOT}/${rel}" "${OUTPUT_DIR}/${rel}"; then
-        echo "  Preserved: ${rel}"
-    else
-        echo -e "${RED}  ERROR: ${rel} missing, renamed or altered in output${NC}"
-        HARNESS_FAILED=1
-    fi
-done
-if [[ "${HARNESS_FAILED}" -ne 0 ]]; then
-    exit 1
-fi
-
-# Step 7: Verify no remaining hardcoded references
-echo -e "${GREEN}[7/7] Checking for remaining react-template references...${NC}"
-
-# Search for remaining references in non-.jinja files (excluding expected placeholders)
-REMAINING_REFS=$(find "${OUTPUT_DIR}" -type f \
-    \( -name "*.ts" -o -name "*.tsx" -o -name "*.js" -o -name "*.jsx" \
-       -o -name "*.json" -o -name "*.yaml" -o -name "*.yml" \
-       -o -name "*.md" -o -name "*.html" -o -name "*.css" \) \
-    -not -name "*.jinja" \
-    -not -path "*/.git/*" \
-    -not -path "*/node_modules/*" \
-    -exec grep -l -E "react-template|react_template|React Template" {} \; 2>/dev/null || true)
-
-if [[ -n "${REMAINING_REFS}" ]]; then
-    echo -e "${RED}ERROR: Found remaining template references in:${NC}"
-    echo "${REMAINING_REFS}" | while read -r file; do
-        echo "  - ${file}"
-        # Show the lines with references
-        grep -n -E "react-template|react_template|React Template" "$file" 2>/dev/null | head -3 | sed 's/^/      /'
-    done
-    echo ""
-    echo -e "${YELLOW}These files may need to be added to templatize.sh${NC}"
-    exit 1
-else
-    echo "  No remaining hardcoded references found"
-fi
+# Build the minimal source from the explicit retained-file inventory.
+prepare_profile_root "${PROJECT_ROOT}" "${OUTPUT_ROOT}"
+template_minimal_profile "${PROJECT_ROOT}" "${OUTPUT_ROOT}"
 
 # Summary
 echo ""
 echo -e "${GREEN}=== Templatization Complete ===${NC}"
 echo ""
-echo "Output directory: ${OUTPUT_DIR}"
+echo "Output directory: ${OUTPUT_ROOT}"
 echo ""
 echo "Directory structure:"
-ls -la "${OUTPUT_DIR}/" | head -20
+ls -la "${OUTPUT_ROOT}/" | head -20
 
 echo ""
 echo "To test the template:"
-echo "  copier copy ${OUTPUT_DIR} /tmp/test-react-project \\"
+echo "  copier copy ${OUTPUT_ROOT} /tmp/test-react-project \\"
 echo "    --data project_name=\"My Dashboard\" \\"
 echo "    --data project_slug=\"my-dashboard\" \\"
 echo "    --defaults --trust"

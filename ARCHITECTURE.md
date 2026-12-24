@@ -5,48 +5,39 @@ rules, the data and auth flow, the mock/test strategy, and the invariants
 that keep projects consistent. It covers the reference frontend for the
 FastAPI backend.
 
+<!-- profile:demo -->
 Stack (as shipped in `package.json`): Vite 8, React 19, react-router-dom 7
 (declarative `<BrowserRouter>`/`<Routes>`), TanStack Query 5, Tailwind CSS 4
 + shadcn/ui, react-hook-form + zod, socket.io-client, MSW 2, Biome
 (lint + format — there is no ESLint), Vitest + Playwright.
+<!-- profile:minimal
+Stack (as shipped in `package.json`): Vite 8, React 19, react-router-dom 7
+(declarative `<BrowserRouter>`/`<Routes>`), TanStack Query 5, Tailwind CSS 4
++ shadcn/ui, MSW 2, Biome (lint + format — there is no ESLint), Vitest +
+Playwright.
+-->
+<!-- profile:end -->
 
 <!-- template-only:start -->
-## The template model: runnable-first
+## Template generation
 
-The repository is a **directly runnable app** on `main`. There are no
-`.jinja` files in the working tree; `scripts/templatize.sh` converts the
-repo to a Copier template for publication (name/slug substitutions plus
-`__PROJECT_NAME__` placeholders in the layout components, resolved by
-`_post_copy.py` after generation). `publish-template.yml` validates every push to
-`main` before updating the `copier` branch; published releases also add their
-version tag.
+The working tree is the runnable demo application. `scripts/templatize.sh`
+stages the Copier source into nested `demo/` and `minimal/` trees. The
+published `copier` branch is validated before publication. Generate from that
+branch or from a fresh `.templatized/` output, not from the raw checkout.
 
-> **Known gap (narrowed):** identity vars (`project_name`/`project_slug`)
-> continue to shape generated code, unchanged.
->
-> - `use_mocks`/`api_url`/`auth_enabled`/`auth_provider` now also shape
->   generated `.env.development`/`.env.example` (`VITE_USE_MOCKS`,
->   `VITE_API_URL`, `VITE_WS_URL`, `VITE_AUTH_PROVIDER`); `port` shapes
->   `vite.config.ts`'s dev-server port; `description` shapes generated
->   `package.json`'s `"description"` field. `validate-template.yml`'s CI
->   matrix asserts each differs per answer.
-> - `use_mocks`/`api_url` also shape `devspace.yaml`'s k8s dev-container env
->   defaults (`VITE_USE_MOCKS` value, `API_URL` var default). `API_URL` keeps
->   `source: env`, so a meta-workspace/dependency deployment can still
->   override it at `devspace` invocation time regardless of the
->   copier-rendered default.
-> - By design, every generated project still ships all auth-provider modules
->   and the full MSW mock layer regardless of the answers — this is a
->   **runtime env-var switch** (`VITE_AUTH_PROVIDER`, `VITE_USE_MOCKS`), not
->   conditional codegen, keeping the template a working demonstration of
->   every supported pattern. Remaining, narrower gaps: production Docker /
->   nginx ports, DevSpace/Docker/Playwright development port references, and
->   documentation examples remain fixed.
+The default demo profile keeps all protected routes, auth providers, seeded
+MSW CRUD, realtime and deployment files. The minimal profile selects a public
+home page and omits auth, demo features, realtime and deployment assets. Its
+shared UI, query/router, proxy, empty MSW support, offline API types and full
+quality harness remain. `profile`, `auth_provider`, `use_mocks`, `api_url`,
+`port`, project identity and description are checked in the generation matrix.
 
 <!-- template-only:end -->
 
 ## Layering
 
+<!-- profile:demo -->
 ```
 Route (app shell)
     │
@@ -67,11 +58,31 @@ FastAPI backend (or MSW, when VITE_USE_MOCKS=true)
 ```
 
 The diagram shows request flow; the import-order layers the gate enforces (`lib < auth < generated < realtime < api < hooks < components < features`) are described in [The gates](#the-gates).
+<!-- profile:minimal
+```
+main.tsx      starts the empty MSW worker only when VITE_USE_MOCKS=true
+    │
+    ▼
+App.tsx       ErrorBoundary → QueryClientProvider → BrowserRouter → one
+    │         token-styled main heading
+    ▼
+components/   shadcn/ui primitives and the shared ErrorBoundary
+    │
+    ▼
+lib/          shared utilities and pagination
+```
+
+The app makes no API or socket requests and holds no auth state. The
+import-order layers the gate enforces are described in [The gates](#the-gates);
+add new code in the lowest layer that can own it.
+-->
+<!-- profile:end -->
 
 ### Component placement rule
 
 - `src/components/ui/` — shadcn/ui primitives, unmodified apart from the recorded token-role edits listed in §7.3 and marked type-only patches (Invariant 5). No business
   logic; excluded from coverage.
+<!-- profile:demo -->
 - `src/components/layout/` — app chrome (Header, Sidebar, MobileSidebar,
   Layout, navigation).
 - `src/components/shared/` — cross-feature composed components with app
@@ -80,9 +91,17 @@ The diagram shows request flow; the import-order layers the gate enforces (`lib 
 - `src/features/<domain>/` — everything owned by one route/domain,
   including its page, forms, dialogs, and tests. If only one feature uses
   it, it lives in that feature.
+<!-- profile:minimal
+- `src/components/shared/` — cross-feature composed components with app
+  logic (ErrorBoundary).
+- `src/features/<domain>/` — create it when you add a domain: its page, forms,
+  dialogs and tests live together.
+-->
+<!-- profile:end -->
 
 ### Types are generated, not written
 
+<!-- profile:demo -->
 `src/api/types.ts` aliases types out of `src/api/generated/types.ts`, which
 is a tracked snapshot generated by `npm run generate:types` from the bundled
 `tests/fixtures/openapi-stub.json`. That fixture is a verified subset of the
@@ -103,7 +122,16 @@ generated schemas. The bundled OpenAPI subset includes the event schemas from
 the verified backend export; update that subset deliberately, regenerate the
 tracked snapshot with the default command, and keep the compile-time consumer
 spec in the default TypeScript project. Routine generation and CI stay offline.
+<!-- profile:minimal
+`src/api/generated/types.ts` is a tracked snapshot generated by
+`npm run generate:types` from the bundled `tests/fixtures/openapi-stub.json`.
+`npm run check:types` compares generated bytes without changing it. A local
+backend export can be selected with `OPENAPI_FILE`. Hand-writing API types is a
+convention violation.
+-->
+<!-- profile:end -->
 
+<!-- profile:demo -->
 ## App shell and routing
 
 Provider nesting (outer → inner): `ErrorBoundary` → `QueryClientProvider` →
@@ -203,11 +231,13 @@ reconnection with capped backoff) and tears it down on logout.
 backend/worker (`task_status_changed`, `task_progress`, `task_completed`,
 `task_failed`) and folds server push back into client state by invalidating
 the relevant TanStack Query keys.
+<!-- profile:end -->
 
 ## Mocks
 
 MSW is the single mock layer, used identically in the browser and in tests:
 
+<!-- profile:demo -->
 - `src/mocks/factories/` — faker factories seeded with `faker.seed(12345)`,
   plus a pre-generated linked dataset.
 - `src/mocks/handlers/` — one module per resource holding **mutable
@@ -216,11 +246,24 @@ MSW is the single mock layer, used identically in the browser and in tests:
 - Browser: `main.tsx` starts the service worker only when
   `VITE_USE_MOCKS === 'true'` (`npm run dev:mock`). Tests: `msw/node`
   server in `src/test/setup.ts`, reset after each test.
+<!-- profile:minimal
+- `src/mocks/handlers/index.ts` — an empty typed handler list;
+  `resetAllHandlers()` restores it. Add one module per resource.
+- Browser: `main.tsx` starts the service worker only when
+  `VITE_USE_MOCKS === 'true'` (`npm run dev:mock`). Tests: `msw/node`
+  server in `src/test/setup.ts`, reset after each test.
+-->
+<!-- profile:end -->
 
 ## Testing architecture
 
+<!-- profile:demo -->
 Three tiers with an important asymmetry — "e2e" does not mean "real
 backend":
+<!-- profile:minimal
+Two tiers, both mock-backed:
+-->
+<!-- profile:end -->
 
 - **Unit/component** (`vitest.config.ts`) — jsdom + Testing Library + MSW.
   Coverage thresholds 80/80/80/80, excluding shadcn `ui/` and mocks. The
@@ -245,10 +288,12 @@ backend":
   retries, and caps Playwright at 30 minutes. `scripts/ci-local.sh` prints E2E
   elapsed seconds; the CI gate job caps the full gate at 45 minutes. Those are
   limits, not measured runtime claims.
+<!-- profile:demo -->
 - **Integration** (`tests/integration/`,
   `playwright.integration.config.ts`) — the only tier that hits a real
   backend: DevSpace port-forwards the deployed frontend in k3d
   (`devspace run integration-tests`), serial workers, no `webServer`.
+<!-- profile:end -->
 
 ## The gates
 
@@ -345,6 +390,7 @@ higher than the code's real count.
   own work, and a local run then compares the files with themselves. The CI run on a fresh checkout
   (`fetch-depth: 0`) is the authoritative check.
 
+<!-- profile:demo -->
 ## Deployment
 
 - Multi-stage Dockerfile: `dev` target runs Vite; `prod` target is
@@ -357,6 +403,7 @@ higher than the code's real count.
   let the repo deploy standalone or as part of the meta-workspace.
 - `deployment/` holds only a PodDisruptionBudget; Deployment/Service objects
   are DevSpace-generated.
+<!-- profile:end -->
 
 ## Invariants (the short list)
 
@@ -364,11 +411,22 @@ The rationale behind each of these, and the failure modes they exist to prevent,
 
 1. Server state lives in TanStack Query; no hand-rolled fetch/useEffect.
 2. API types come from a generated, tracked snapshot of a verified backend
+<!-- profile:demo -->
    OpenAPI subset; `api/` modules stay thin wrappers over `fetchApi()`.
+<!-- profile:minimal
+   OpenAPI subset; never hand-write them.
+-->
+<!-- profile:end -->
+<!-- profile:demo -->
 3. Auth is cookie-based; provider choice is a runtime env switch with a
    safe mock fallback; no client-held tokens or refresh logic.
 4. Tenancy is explicit: validated `X-Selected-Org` header, cleared on
    logout/403.
+<!-- profile:minimal
+3. There is no auth state; adding it is an architectural change.
+4. There is no tenancy state.
+-->
+<!-- profile:end -->
 5. shadcn primitives in `ui/` stay unmodified apart from the recorded token-role
    edits listed in §7.3 and marked type-only patches; feature-owned code lives in
    its feature directory. Refresh primitives with
@@ -387,25 +445,65 @@ The rationale behind each of these, and the failure modes they exist to prevent,
    type-only line edit. Prefix each such line immediately with
    `// shadcn-patch(exactOptionalPropertyTypes): <why>`; the parity test permits
    only the exact marked edits in `src/components/ui/__tests__/shadcn-patch-markers.test.ts`.
+<!-- profile:demo -->
 6. MSW is the only mock layer; factories are seeded and deterministic.
+<!-- profile:minimal
+6. MSW is the only mock layer.
+-->
+<!-- profile:end -->
+<!-- profile:demo -->
 7. Only the integration Playwright tier talks to a real backend.
+<!-- profile:minimal
+7. No test tier talks to a real backend.
+-->
+<!-- profile:end -->
 8. Biome is the lint/format authority (pinned exact; enforced by lint-staged
    and a Claude PostToolUse hook).
 
 ## 7. Principles
 
+<!-- profile:demo -->
 1. **Server state ownership** — TanStack Query owns all server state (caching, invalidation, retries) so no feature reinvents that machinery via hand-rolled `useEffect`+`fetch`. Governs `src/hooks/*.ts`, `src/features/**`. Cross-refs Invariant 1.
+<!-- profile:minimal
+1. **Server state ownership** — TanStack Query owns all server state (caching, invalidation, retries) so no feature reinvents that machinery via hand-rolled `useEffect`+`fetch`. Governs server data added under `src/`. Cross-refs Invariant 1.
+-->
+<!-- profile:end -->
+<!-- profile:demo -->
 2. **Generated contracts** — `src/api/types.ts` only ever aliases `src/api/generated/types.ts`, a tracked snapshot generated from the bundled subset verified against the backend's OpenAPI wire shapes. The backend remains the contract authority; `OPENAPI_FILE` selects a local export, while `npm run check:types` checks the chosen spec without changing the snapshot. Governs `src/api/generated/`, `src/api/types.ts` and `tests/fixtures/openapi-stub.json`. Cross-refs Invariant 2 and §8.1.
+<!-- profile:minimal
+2. **Generated contracts** — `src/api/generated/types.ts` is a tracked snapshot generated from the bundled subset verified against the backend's OpenAPI wire shapes. The backend remains the contract authority; `OPENAPI_FILE` selects a local export, while `npm run check:types` checks the chosen spec without changing the snapshot. Governs `src/api/generated/` and `tests/fixtures/openapi-stub.json`. Cross-refs Invariant 2 and §8.1.
+-->
+<!-- profile:end -->
+<!-- profile:demo -->
 3. **CLI-refreshed primitives** — shadcn/ui primitives are added/upgraded through the CLI, followed by the pinned Biome pass; review the complete output because registry refreshes can change behavior as well as styling. Other direct edits are forbidden except two recorded form colour-role substitutions and minimal type-only lines prefixed immediately by `// shadcn-patch(exactOptionalPropertyTypes): <why>` (Invariant 5). The parity test hashes clean CLI output and permits only these exact exceptions; renew hashes from unpatched CLI output after a deliberate refresh. Recorded token-role edits: `src/components/ui/form.tsx` (`FormLabel`, `FormMessage`; guarded by the dark `users-create-dialog-errors` scan). Governs `src/components/ui/`. Cross-refs Invariant 5 and §8.2.
+<!-- profile:minimal
+3. **CLI-refreshed primitives** — shadcn/ui primitives are added/upgraded through the CLI, followed by the pinned Biome pass; review the complete output because registry refreshes can change behavior as well as styling. Other direct edits are forbidden except two recorded form colour-role substitutions and minimal type-only lines prefixed immediately by `// shadcn-patch(exactOptionalPropertyTypes): <why>` (Invariant 5). The parity test hashes clean CLI output and permits only these exact exceptions; renew hashes from unpatched CLI output after a deliberate refresh. Recorded token-role edits: `src/components/ui/form.tsx` (`FormLabel`, `FormMessage`). Governs `src/components/ui/`. Cross-refs Invariant 5 and §8.2.
+-->
+<!-- profile:end -->
 4. **Deliberate tooling bumps** — Biome is pinned exact and bumped only in a change that also fixes whatever the new default ruleset newly flags, so a minor release can't fail CI on an unrelated PR days later. Governs `package.json` (`"//biome"` comment), `biome.json`; precedent `d333fa9` (#7/#27). Cross-refs Invariant 8 and §8.3.
+<!-- profile:demo -->
 5. **Single mock layer** — MSW is the only mock implementation, shared byte-for-byte between the browser (`main.tsx`, gated on `VITE_USE_MOCKS`) and tests (`src/test/setup.ts`), seeded via `faker.seed(12345)`, so dev and test data can't silently diverge. Governs `src/mocks/factories/`, `src/mocks/handlers/`. Cross-refs Invariant 6 and §8.4.
+<!-- profile:minimal
+5. **Single mock layer** — MSW is the only mock implementation, shared byte-for-byte between the browser (`main.tsx`, gated on `VITE_USE_MOCKS`) and tests (`src/test/setup.ts`), so dev and test behavior can't silently diverge. Governs `src/mocks/`. Cross-refs Invariant 6 and §8.4.
+-->
+<!-- profile:end -->
 
 ## 8. Anti-patterns
 
+<!-- profile:demo -->
 1. **Hand-written types duplicating a generated contract** — do not define another payload shape for an event schema in the tracked generated snapshot. Realtime consumers alias those generated entries; update the reviewed OpenAPI subset and regenerate its snapshot when the backend contract changes (see "Types are generated, not written"). Governs `src/api/generated/` and `src/realtime/useTaskEvents.ts`.
+<!-- profile:minimal
+1. **Hand-written types duplicating a generated contract** — do not define a payload shape that the tracked generated snapshot already holds; update the reviewed OpenAPI subset and regenerate. Governs `src/api/generated/`.
+-->
+<!-- profile:end -->
 2. **Hand-edited shadcn primitives** — editing a file under `src/components/ui/` directly (business logic, prop renames, style overrides) instead of composing around it from `src/components/shared/` or a feature directory. Neither a recorded token-role edit listed in §7.3 nor a minimal type-only line with its required adjacent marker and parity-test coverage (Invariant 5) is this anti-pattern. Governs `src/components/ui/`.
 3. **Undeliberate pinned-dependency bumps** — bumping Biome (or any future pinned-exact tool) in a commit that doesn't also resolve what the new version newly flags, deferring fallout to an unrelated PR's CI run. Governs `package.json`, `biome.json`.
+<!-- profile:demo -->
 4. **A second mock/fixture mechanism** — per-test `fetch` mocks, a second faker seed, or any handler bypassing `src/mocks/handlers/`, because it immediately diverges from the dataset every other test and the dev-mode session share. Governs `src/mocks/`, `tests/`.
+<!-- profile:minimal
+4. **A second mock/fixture mechanism** — per-test `fetch` mocks or any handler bypassing `src/mocks/handlers/`, because it immediately diverges from the dataset every other test and the dev-mode session share. Governs `src/mocks/`, `tests/`.
+-->
+<!-- profile:end -->
 <!-- template-only:start -->
-5. **Template variables with no code branch** — a new Copier variable in `copier.yaml`/`_post_copy.py` that only branches documentation templating (Jinja in `QUICKSTART.md`) without a corresponding runtime env var or source-file branch, per the existing "Known gap" under "The template model: runnable-first" (today only `project_name`/`project_slug` shape generated code; `auth_enabled`, `auth_provider`, `use_mocks`, `port`, `api_url` do not). Governs `copier.yaml`, `_post_copy.py`, `QUICKSTART.md`.
+5. **A profile answer without a complete generated tree or gate** — adding or changing a profile requires a closed staging inventory, explicit absence checks, saved-answer coverage and a fresh full gate for every supported profile and relevant answer combination. Runtime switches alone do not remove code from generated output. Governs `copier.yaml`, `scripts/templatize-profiles.sh` and `.github/workflows/validate-template.yml`.
 <!-- template-only:end -->

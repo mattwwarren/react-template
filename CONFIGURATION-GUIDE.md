@@ -1,144 +1,103 @@
 # Configuration Guide
 
-Complete reference for all environment variables and feature configuration options.
+The development configuration comes from the saved Copier answers `port`, `api_url` and `use_mocks`.
 
----
+<!-- profile:demo -->
+The demo profile also uses `auth_provider` and, for `ory`, `ory_hosted_ui`.
+<!-- profile:end -->
 
-## Environment Variables Quick Reference
+Do not put credentials in Copier answers or committed env files.
 
-| Variable | Type | Default | Required | Purpose |
-|----------|------|---------|----------|---------|
-| `VITE_API_URL` | str | http://localhost:8000 in development; `/api` in production | ❌ | Development proxy upstream and production browser API base |
-| `VITE_USE_MOCKS` | bool | false | ❌ | Enable MSW mock handlers |
-| `VITE_AUTH_ENABLED` | bool | false | ❌ | Enable authentication UI |
-| `VITE_AUTH_PROVIDER` | str | mock | ❌ | Auth provider (mock, ory, auth0, keycloak, cognito) |
-| `VITE_ORY_SDK_URL` | str | - | ⚠️ If ory | Public browser URL for Kratos, including any path prefix |
-| `VITE_ORY_HOSTED_UI` | bool | true | ❌ | Keep Ory hosted UI or use local Kratos login and registration screens |
-| `VITE_AUTH0_DOMAIN` | str | - | ⚠️ If auth0 | Auth0 tenant domain |
-| `VITE_AUTH0_CLIENT_ID` | str | - | ⚠️ If auth0 | Auth0 application client ID |
-| `VITE_KEYCLOAK_URL` | str | - | ⚠️ If keycloak | Keycloak server URL |
-| `VITE_KEYCLOAK_REALM` | str | - | ⚠️ If keycloak | Keycloak realm name |
-| `VITE_KEYCLOAK_CLIENT_ID` | str | - | ⚠️ If keycloak | Keycloak client ID |
-| `VITE_COGNITO_USER_POOL_ID` | str | - | ⚠️ If cognito | AWS Cognito user pool ID |
-| `VITE_COGNITO_CLIENT_ID` | str | - | ⚠️ If cognito | AWS Cognito app client ID |
-| `VITE_COGNITO_REGION` | str | - | ⚠️ If cognito | AWS region |
+## Development Environment
 
----
+Vite loads environment files in this order, with higher entries taking precedence:
 
-## Development Configuration
+1. Shell variables supplied to the command
+2. `.env.development.local`
+3. `.env.development`
+4. `.env.local`
+5. `.env`
 
-### API Request Path and Overrides
+Use `.env.development.local` for machine-specific values. `_post_copy.py` creates it only when absent and never overwrites a local file. Restart Vite after changing environment values.
 
-The browser sends same-origin requests such as `GET /api/users?page=1&size=10`.
-Vite removes `/api` and forwards the request to absolute HTTP(S) `VITE_API_URL`;
-missing or invalid development targets stop startup with a clear error.
+| Variable | Default | Purpose |
+|----------|------------------------------|---------|
+| `VITE_API_URL` | `http://localhost:8000` | Development API target for the same-origin `/api` proxy |
+| `VITE_USE_MOCKS` | `true` | Start the MSW worker during plain `npm run dev` |
+| `VITE_WS_URL` | `http://localhost:8000` | Realtime websocket endpoint | <!-- demo-row -->
+| `VITE_AUTH_PROVIDER` | `mock` | Selects the demo's development sign-in provider | <!-- demo-row -->
+| `VITE_ORY_HOSTED_UI` | `true` | With Ory, `false` selects the local login and registration screens | <!-- demo-row -->
 
-Precedence is `.env` < `.env.local` < `.env.development` <
-`.env.development.local` < shell `VITE_API_URL`. Edit only the URL in the
-local file, preserve other values, and restart Vite.
+`npm run dev` uses the saved MSW default. `npm run dev:mock` always starts MSW. `VITE_USE_MOCKS=false npm run dev` runs without MSW and uses the configured API. The production env keeps mocks off.
 
-### Mock Mode (No Backend Required)
+## Changing Answers
 
-MSW intercepts the same same-origin `/api/...` request before Vite proxies it.
-Run the frontend standalone with mocks:
+Change a saved answer with `copier update`, for example:
 
 ```bash
-# Explicitly start with mocks; requests use same-origin /api and MSW handles them
-npm run dev:mock
+copier update --trust --data api_url=http://localhost:9000
+copier update --trust --data use_mocks=false
+copier update --trust --data port=5200
 ```
 
-**Behavior**:
-- All API calls intercepted by MSW handlers
-- Faker.js generates deterministic test data (seed: 12345)
-- Full CRUD operations supported (mutable mock state)
-- No backend needed
+<!-- profile:demo -->
+`copier update --trust --data auth_provider=ory` changes the development sign-in provider. Add `--data ory_hosted_ui=false` for the local Ory screens.
+<!-- profile:end -->
 
-**When to use**:
-- Frontend-only development
-- UI prototyping
-- Integration testing
-- Demo environments
+An update rewrites `.env.development` and `.env.example` but never `.env.development.local`, which was created from the first `.env.example` and takes precedence. After changing an answer, edit or remove the matching `VITE_*` keys in `.env.development.local`, or the app keeps the old value.
 
----
+Projects created before profiles existed update to `profile=demo`. The retired `auth_enabled` answer is dropped, a saved external `auth_provider` is kept, and a missing or `none` provider becomes `mock`.
 
-### Connected Mode (Real API)
+<!-- profile:demo -->
+Switching from `demo` to `minimal` (`copier update --trust --data profile=minimal`) deletes the demo and deployment files, including ones you edited. Commit first and review `git status` for deletions.
+<!-- profile:end -->
 
-Connect to a running FastAPI backend:
+Switching from `minimal` to `demo` (`copier update --trust --data profile=demo`) fails the size budget and import cycle gates in `scripts/ci-local.sh` and CI. The update adds demo's recorded entries to `scripts/size-budget.json` and `scripts/import-cycles.json`, and both gates reject entries that are not present at the merge base with `origin/main`. Instead, generate a new `demo` project and move your own code into it.
+
+## API Proxy
+
+Browser code calls same-origin `/api/...`. Vite removes `/api` and proxies the request to `VITE_API_URL`. For a local backend:
+
+```env
+VITE_API_URL=http://localhost:8000
+VITE_USE_MOCKS=false
+```
+
+Set the same values in the shell for a one-command override:
 
 ```bash
-VITE_USE_MOCKS=false npm run dev
+VITE_API_URL=http://localhost:8000 VITE_USE_MOCKS=false npm run dev
 ```
 
-**Prerequisites**:
-- FastAPI backend running at the configured URL
-- Types generated from shared OpenAPI spec
+<!-- profile:demo -->
+## Demo Sign-in Provider
 
----
+The default `auth_provider=mock` displays the local email sign-in form and keeps every demo route protected. Selecting an external provider changes the provider directly; there is no `auth_enabled` switch. Turning MSW off does not make demo routes public.
 
-## Authentication Configuration
+The Ory SDK (`@ory/client-fetch`) is a regular dependency. The other external SDKs are optional and are not installed by default. Install the SDK for the selected provider when needed, then add its public settings to `.env.development.local`:
 
-Choose an authentication provider or use mock auth for development.
-For cache cleanup after logout succeeds, see [session query cleanup in the auth
-architecture](ARCHITECTURE.md#session-query-cache-cleanup-on-logout).
+| Provider | SDK | Public configuration |
+|----------|--------------|----------------------|
+| Ory | `@ory/client-fetch` (installed) | `VITE_ORY_SDK_URL`, `VITE_ORY_HOSTED_UI` |
+| Auth0 | `@auth0/auth0-react` | `VITE_AUTH0_DOMAIN`, `VITE_AUTH0_CLIENT_ID`, optional `VITE_AUTH0_AUDIENCE` |
+| Keycloak | `keycloak-js` | `VITE_KEYCLOAK_URL`, `VITE_KEYCLOAK_REALM`, `VITE_KEYCLOAK_CLIENT_ID` |
+| Cognito | `aws-amplify` | `VITE_COGNITO_REGION`, `VITE_COGNITO_USER_POOL_ID`, `VITE_COGNITO_CLIENT_ID`, optional `VITE_COGNITO_DOMAIN` |
 
-### Option 1: Mock Auth (Development Only)
+These values are public browser configuration, not secrets. Production identity-provider setup, callback URLs, cookie policy and server-side integration must be configured separately for the deployment.
 
-For local development without real authentication:
+### Ory hosted and local screens
 
-```bash
-# .env.development
-VITE_AUTH_ENABLED=true
-VITE_AUTH_PROVIDER=mock
-```
+`VITE_ORY_SDK_URL` is the public browser URL for Kratos, including any path prefix. With `VITE_ORY_HOSTED_UI=true` (the default) sign-in redirects to Ory's hosted UI. With `VITE_ORY_HOSTED_UI=false` the app serves local `/login` and `/registration` screens. Set the Kratos login and registration UI URLs to the matching app paths, allow the app origin with credentialed CORS, and configure a same-site session cookie.
 
-**Behavior**:
-- Auto-logged in as test user
-- No login/logout UI needed
-- Useful for testing protected routes
-
----
-
-### Option 2: Ory
-
-Ory is an open-source identity platform, recommended for multi-tenant SaaS.
-
-```bash
-# .env.production
-VITE_AUTH_ENABLED=true
-VITE_AUTH_PROVIDER=ory
-VITE_ORY_SDK_URL=https://your-kratos-instance.example
-VITE_ORY_HOSTED_UI=true
-```
-
-**Prerequisites**:
-1. Create Ory project at https://console.ory.sh
-2. Configure allowed redirect URIs
-3. Set `VITE_ORY_SDK_URL` to the public browser URL for Kratos.
-
-Set `VITE_ORY_HOSTED_UI=false` to use local `/login` and `/registration`
-routes. Set Kratos login and registration UI URLs to the matching app paths,
-allow the app origin with credentialed CORS, and configure a same-site session
-cookie. Local screens support password flows, server-provided field labels and
-validation, and nested identity traits (text, number and checkbox). Other
-methods are explained as unavailable; the form is blocked only when the password
-step itself is incomplete. Registration without an active session ends with
-account-created confirmation and a sign-in link.
+The local screens support password flows, server-provided field labels and validation, and nested identity traits (text, number and checkbox). Other methods are explained as unavailable; the form is blocked only when the password step itself is incomplete. Registration without an active session ends with an account-created confirmation and a sign-in link.
 
 For local screens also:
 
-- Set `VITE_ORY_HOSTED_UI=false` in the production build (for example in
-  `.env.production`). Only the development env files carry the template answer.
-- Use one-step registration. Kratos 1.3 asks for the profile first by default,
-  which these screens do not support. On 1.3 set
-  `selfservice.flows.registration.enable_legacy_one_step: true`; for other
-  versions see the Kratos registration configuration.
-- With the production container, set `ORY_SDK_ORIGIN` at runtime to the Kratos
-  origin (for example `https://auth.example.com`) when it differs from the app
-  origin. It is added to the CSP `connect-src`; without it the browser blocks
-  every Kratos request. Hosted mode needs it too for the session check.
+- Set `VITE_ORY_HOSTED_UI=false` in the production build, for example in `.env.production`. Only the development env files carry the saved answer.
+- Use one-step registration. Kratos 1.3 asks for the profile first by default, which these screens do not support. On 1.3 set `selfservice.flows.registration.enable_legacy_one_step: true`; for other versions see the Kratos registration configuration.
+- With the production container, set `ORY_SDK_ORIGIN` at runtime to the Kratos origin (for example `https://auth.example.com`) when it differs from the app origin. It is added to the CSP `connect-src`; without it the browser blocks every Kratos request. Hosted mode needs it too for the session check.
 
-To use the Ory mock with `npm run dev:mock`, set these three values (for example
-in `.env.development.local`):
+To use the Ory mock with `npm run dev:mock`, set these values in `.env.development.local`:
 
 ```bash
 VITE_AUTH_PROVIDER=ory
@@ -146,129 +105,20 @@ VITE_ORY_HOSTED_UI=false
 VITE_ORY_SDK_URL=/api/__ory
 ```
 
-The mock handlers answer under `/__ory` on the development API base `/api`, so
-any other SDK URL is not mocked. The Ory mock accepts any credentials except the
-password `wrong-password` (rejected sign-in) and the email `taken@example.test`
-(rejected registration).
+The mock handlers answer under `/__ory` on the development API base `/api`, so no other SDK URL is mocked. The Ory mock accepts any credentials except the password `wrong-password` (rejected sign-in) and the email `taken@example.test` (rejected registration).
 
----
+## Production
 
-### Option 3: Auth0
+`npm run build` uses `.env.production`, which keeps MSW disabled. The Docker production image serves static assets through nginx on port 8080 and can proxy `/api` to runtime `API_URL`. The Copier `auth_provider` answer only selects development sign-in; it does not configure production authentication.
+<!-- profile:minimal
+## Minimal Profile
 
-Auth0 is a cloud identity provider with easy setup.
+The minimal profile opens a public home page without sign-in or backend requests. MSW is present with an empty handler list and starts only when `VITE_USE_MOCKS=true`. Add project handlers under `src/mocks/handlers/` when the project needs them.
 
-```bash
-# .env.production
-VITE_AUTH_ENABLED=true
-VITE_AUTH_PROVIDER=auth0
-VITE_AUTH0_DOMAIN=your-tenant.auth0.com
-VITE_AUTH0_CLIENT_ID=your-client-id
-```
+Minimal does not include auth provider modules, realtime sockets, CRUD handlers, Docker or DevSpace.
+-->
+<!-- profile:end -->
 
-**Prerequisites**:
-1. Create Auth0 application (Single Page Application type)
-2. Configure Allowed Callback URLs
-3. Configure Allowed Logout URLs
-4. Configure Allowed Web Origins
+## Type Generation
 
----
-
-### Option 4: Keycloak
-
-Keycloak is an open-source identity provider, good for self-hosted deployments.
-
-```bash
-# .env.production
-VITE_AUTH_ENABLED=true
-VITE_AUTH_PROVIDER=keycloak
-VITE_KEYCLOAK_URL=https://keycloak.example.com
-VITE_KEYCLOAK_REALM=your-realm
-VITE_KEYCLOAK_CLIENT_ID=your-client-id
-```
-
----
-
-### Option 5: AWS Cognito
-
-AWS Cognito integrates well with AWS-hosted applications.
-
-```bash
-# .env.production
-VITE_AUTH_ENABLED=true
-VITE_AUTH_PROVIDER=cognito
-VITE_COGNITO_USER_POOL_ID=us-east-1_xxxxx
-VITE_COGNITO_CLIENT_ID=your-app-client-id
-VITE_COGNITO_REGION=us-east-1
-```
-
----
-
-## Production Configuration
-
-```bash
-# .env.production
-VITE_USE_MOCKS=false
-VITE_API_URL=/api
-VITE_AUTH_ENABLED=true
-VITE_AUTH_PROVIDER=ory
-VITE_ORY_SDK_URL=https://your-kratos-instance.example
-VITE_ORY_HOSTED_UI=true
-```
-
-Production `/api` resolves to an absolute browser-origin URL; explicit
-`https://api.example.com/v1/` retains its path. Nginx runtime `API_URL` selects the upstream behind `/api`.
-
----
-
-## Docker Configuration
-
-### Development Image
-
-```bash
-# Uses development server with hot reload
-npm run docker:dev
-```
-
-### Production Image
-
-```bash
-# Static nginx build (no Node.js runtime)
-npm run docker:prod
-```
-
-`VITE_*` client settings are baked into static assets at `npm run build` time.
-The shipped nginx configuration keeps the browser base at `/api` and reads
-`API_URL` when the container starts, so the backend upstream can change
-without rebuilding the frontend.
-
----
-
-## DevSpace Configuration
-
-DevSpace supports both standalone frontend and full-stack development.
-
-### Frontend-Only Development
-
-```bash
-cd react-template
-devspace dev
-```
-
-Uses the local `devspace.yaml` to deploy just the frontend to k3d cluster.
-
-### Full-Stack Development
-
-```bash
-cd ..  # workspace root
-devspace dev
-```
-
-Uses workspace-level `devspace.yaml` to deploy both frontend and backend together.
-
----
-
-## Related Files
-
-- [CLAUDE.md](CLAUDE.md) - Development patterns and conventions
-- [AGENTS.md](AGENTS.md) - Quick reference for Claude agents
-- [TESTING_GUIDE.md](TESTING_GUIDE.md) - Testing patterns
+The project includes an offline OpenAPI snapshot. Run `npm run check:types` to verify it and `npm run generate:types` to regenerate from the bundled specification. For a local export, set the same `OPENAPI_FILE` for both commands and review the schema change before updating the tracked snapshot.

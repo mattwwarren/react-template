@@ -1,16 +1,14 @@
-import { clearSelectedOrganization, getSelectedOrganization } from '@/lib/organization'
+import {
+  clearSelectedOrganization,
+  getSelectedOrganization,
+  isValidOrgId,
+} from '@/lib/organization'
 
 export const API_BASE_URL = import.meta.env.DEV
   ? '/api'
   : new URL(import.meta.env.VITE_API_URL || '/api', window.location.origin)
       .toString()
       .replace(/\/+$/, '')
-
-/**
- * Branded type for UUID strings to prevent accidental mixing with regular strings.
- * Provides compile-time safety for UUID values.
- */
-type UUID = string & { readonly __brand: 'UUID' }
 
 /**
  * Type-safe error response interface.
@@ -20,18 +18,6 @@ interface ErrorResponse {
   detail?: string | string[]
   message?: string
   code?: string
-}
-
-/**
- * Validate organization ID format (UUID v4).
- * Ensures the organization ID matches the expected UUID v4 pattern.
- * Returns a branded UUID type for stronger type safety.
- */
-function isValidOrgId(value: unknown): value is UUID {
-  return (
-    typeof value === 'string' &&
-    /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value)
-  )
 }
 
 export class ApiError extends Error {
