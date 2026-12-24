@@ -146,4 +146,17 @@ describe('Ory routes in the real router', () => {
     )
     expect(screen.queryByLabelText(/new password/i)).not.toBeInTheDocument()
   })
+
+  it('shows a fixed message for the Kratos error redirect without reading its id', async () => {
+    window.history.pushState(null, '', '/error?id=synthetic-error-id')
+
+    render(<App />)
+
+    expect(await screen.findByRole('heading', { name: /sign-in problem/i })).toHaveFocus()
+    expect(screen.getByRole('link', { name: /return to sign in/i })).toHaveAttribute(
+      'href',
+      '/login'
+    )
+    expect(document.body).not.toHaveTextContent('synthetic-error-id')
+  })
 })

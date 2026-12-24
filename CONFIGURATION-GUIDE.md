@@ -103,6 +103,17 @@ These values are public browser configuration, not secrets. Production identity-
 
 `VITE_ORY_SDK_URL` is the public browser URL for Kratos, including any path prefix. The supported target is Kratos OSS v26.2.0. With `VITE_ORY_HOSTED_UI=true` (the default) sign-in redirects to Ory's hosted UI. With `VITE_ORY_HOSTED_UI=false` the app serves `/login`, `/recovery` and `/settings`; it serves `/registration` only when `VITE_ORY_REGISTRATION_ENABLED=true`. The default is invite-only. Existing local deployments wishing to retain signup must opt in explicitly. Set Kratos UI URLs to the matching app paths, allow only trusted app origins with credentialed CORS, and configure a same-site session cookie.
 
+Point Kratos at these app paths:
+
+- `selfservice.flows.login.ui_url`: `<app origin>/login`
+- `selfservice.flows.recovery.ui_url`: `<app origin>/recovery`
+- `selfservice.flows.settings.ui_url`: `<app origin>/settings`
+- `selfservice.flows.error.ui_url`: `<app origin>/error`
+
+Kratos redirects to `/error?id=` when, for example, a disabled identity follows
+a recovery link. The app shows a fixed message with a way back to `/login`; it
+never reads or displays the id or the server's detail.
+
 The operator-issued invitation handoff starts at `/recovery` with either a
 code or a Kratos link. The visitor redeems it, sets a password at `/settings`,
 and returns to `/login` signed out before making a fresh sign-in. Activation

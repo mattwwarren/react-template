@@ -1,11 +1,10 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { lazy, Suspense, useEffect, useMemo } from 'react'
-import { BrowserRouter, Link, Outlet, Route, Routes } from 'react-router-dom'
+import { BrowserRouter, Outlet, Route, Routes } from 'react-router-dom'
 import { AuthProvider } from '@/auth'
 import { isLocalOryMode, isLocalOryRegistrationEnabled } from '@/auth/oryConfig'
 import { Layout } from '@/components/layout'
 import { ErrorBoundary, LoadingSpinner } from '@/components/shared'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Toaster } from '@/components/ui/sonner'
 import { ProtectedRoute } from '@/features/auth'
 import { SocketProvider } from '@/realtime'
@@ -22,6 +21,7 @@ const LoginPage = lazy(() => import('@/features/auth/LoginPage'))
 const OryFlowPage = lazy(() => import('@/features/auth/OryFlowPage'))
 const AuthCallback = lazy(() => import('@/features/auth/AuthCallback'))
 const OryActivationPage = lazy(() => import('@/features/auth/OryActivationPage'))
+const OryNoticePage = lazy(() => import('@/features/auth/OryNoticePage'))
 
 function App(): React.ReactElement {
   // QueryClient created inside component with useMemo for React StrictMode safety.
@@ -82,7 +82,15 @@ function App(): React.ReactElement {
                       element={<OryFlowPage key="registration" mode="registration" />}
                     />
                   ) : isLocalOryMode() ? (
-                    <Route path="/registration" element={<RegistrationUnavailable />} />
+                    <Route
+                      path="/registration"
+                      element={
+                        <OryNoticePage
+                          title="Registration unavailable"
+                          message="This deployment accepts operator-issued invitations only."
+                        />
+                      }
+                    />
                   ) : null}
                   {isLocalOryMode() ? (
                     <>
@@ -93,6 +101,16 @@ function App(): React.ReactElement {
                       <Route
                         path="/settings"
                         element={<OryActivationPage operation="settings" />}
+                      />
+                      {/* Kratos's `?id=` names server detail that a visitor is not shown. */}
+                      <Route
+                        path="/error"
+                        element={
+                          <OryNoticePage
+                            title="Sign-in problem"
+                            message="We could not complete that request. Your account may be disabled. Contact your administrator for help."
+                          />
+                        }
                       />
                     </>
                   ) : null}
@@ -126,31 +144,6 @@ function App(): React.ReactElement {
         </AuthProvider>
       </QueryClientProvider>
     </ErrorBoundary>
-  )
-}
-
-function RegistrationUnavailable(): React.ReactElement {
-  return (
-    <main className="flex min-h-screen items-center justify-center bg-muted/40 p-4">
-      <Card className="w-full max-w-md">
-        <CardHeader className="text-center">
-          <CardTitle>
-            <h1>Registration unavailable</h1>
-          </CardTitle>
-          <CardDescription>
-            This deployment accepts operator-issued invitations only.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="text-center">
-          <Link
-            className="inline-flex min-h-11 items-center text-sm font-medium text-primary underline"
-            to="/login"
-          >
-            Return to sign in
-          </Link>
-        </CardContent>
-      </Card>
-    </main>
   )
 }
 

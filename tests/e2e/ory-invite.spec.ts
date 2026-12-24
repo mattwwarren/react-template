@@ -58,3 +58,15 @@ for (const { size, width, height } of VIEWPORTS) {
     expect(consoleCapture.hasOryMswGroup()).toBe(false)
   })
 }
+
+// Acceptance: Kratos's error redirect shows a safe message and a way back, never its id or detail.
+for (const { size, width, height } of VIEWPORTS) {
+  test(`the Kratos error redirect is safe at ${size} width`, async ({ page }, testInfo) => {
+    await page.setViewportSize({ width, height })
+    await page.goto('/error?id=synthetic-error-id')
+    await expect(page.getByRole('heading', { name: /sign-in problem/i })).toBeVisible()
+    await expect(page.getByRole('link', { name: /return to sign in/i })).toBeVisible()
+    await expect(page.getByText('synthetic-error-id')).toHaveCount(0)
+    await inspect(page, testInfo, `error-${size}`)
+  })
+}
