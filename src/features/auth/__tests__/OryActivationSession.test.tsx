@@ -10,6 +10,7 @@ import fixture from '@/mocks/fixtures/ory.json'
 import { getOryMockCounts, queueOrySessionIds } from '@/mocks/handlers/ory'
 import {
   cleanupOry,
+  FIRST_RENDER,
   LOGOUT_UPDATE,
   renderOryActivation,
   SDK_URL,
@@ -75,13 +76,14 @@ describe('Ory invite activation session binding', () => {
     }))
     window.history.pushState(null, '', `/recovery?flow=${RECOVERY_ID}`)
     const redeeming = render(<App />)
+    await screen.findByLabelText(/recovery code/i, {}, FIRST_RENDER)
     await redeemCode(userEvent.setup())
     redeeming.unmount()
     // A full load of /settings on the recovery session, as after a reload: the app is signed in.
     resetOryAuth()
     window.history.pushState(null, '', `/settings?flow=${SETTINGS_ID}`)
     render(<App />)
-    await screen.findByLabelText(/^password$/i)
+    await screen.findByLabelText(/^password$/i, {}, FIRST_RENDER)
     await act(async () => {
       await expect(recheckOrySession()).resolves.toMatchObject({ status: 'authenticated' })
     })
