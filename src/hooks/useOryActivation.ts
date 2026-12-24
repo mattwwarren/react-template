@@ -14,16 +14,13 @@ import {
   projectOryActivationFlow,
   settingsFlowIdentity,
 } from '@/auth/oryActivation'
-import {
-  cleanupOryActivation,
-  probeOryExit,
-  reconcileOryRecovery,
-} from '@/auth/oryActivationSession'
+import { cleanupOryActivation, reconcileOryRecovery } from '@/auth/oryActivationSession'
 import { getOryConfig } from '@/auth/oryConfig'
 import { writeOryPassword } from '@/auth/oryPasswordWrite'
+import { submitOryRecovery } from '@/auth/oryRecoverySubmit'
 import { oryResponseStatus } from '@/auth/oryResponse'
 import { createOryFrontendApi } from '@/auth/providers/ory'
-import { submitOryRecovery } from '@/hooks/useOryFlow'
+import { useOryExit } from '@/hooks/useOryExit'
 import { getSelectedOrganization, subscribeSelectedOrganization } from '@/lib/organization'
 
 interface FormHandle {
@@ -339,27 +336,17 @@ export function useOryActivation(
     !(queryError instanceof ActivationError) &&
     (queryStatus === undefined || queryStatus >= 500)
 
-  const exitQuery = useQuery({
-    queryKey: ['ory-activation-exit', operation, flowId ?? 'missing'],
+  const exit = useOryExit({
     enabled: fatalError !== null && phase === 'form',
-    queryFn: async () => {
-      const probe = await probeOryExit(binding.current, flowIdentity.current, generation.current)
-      if (probe.exit === 'end-recovery-session' && activeForm.current) {
-        binding.current = probe.binding
-        setBindingReady(true)
-      }
-      return probe.exit
-    },
-    networkMode: 'always',
-    retry: false,
-    refetchOnWindowFocus: false,
-    refetchOnReconnect: false,
-    gcTime: 0,
-    staleTime: 0,
+    operation,
+    flowId,
+    binding,
+    flowIdentity,
+    generation,
+    activeForm,
+    onRecoverySession: () => setBindingReady(true),
+    onSessionChanged: markSessionChanged,
   })
-  useEffect(() => {
-    if (exitQuery.data === 'session-changed') markSessionChanged()
-  }, [exitQuery.data, markSessionChanged])
 
   return {
     flow: data?.form ?? null,
@@ -369,8 +356,8 @@ export function useOryActivation(
     fatalError,
     canRetryLoad,
     retryLoad: () => void clientQuery.refetch(),
-    exit: exitQuery.isError ? ('unknown' as const) : (exitQuery.data ?? null),
-    retryExit: () => void exitQuery.refetch(),
+    exit: exit.exit,
+    retryExit: exit.retry,
     endSession: cleanup,
     phase,
     submit,

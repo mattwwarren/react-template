@@ -1,14 +1,6 @@
-import type { FrontendApi, LoginFlow, RecoveryFlow, RegistrationFlow } from '@ory/client-fetch'
+import type { LoginFlow, RegistrationFlow } from '@ory/client-fetch'
 import { onlineManager, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useRef, useState } from 'react'
-import {
-  activationSafeMessage,
-  buildOryRecoveryCodeBody,
-  type OryRecoverySubmitResult,
-  parseOryActivationFlow,
-  recoveryRedirectFlowId,
-  settingsTransitionFlowId,
-} from '@/auth/oryActivation'
 import { getOryConfig, OryConfigError } from '@/auth/oryConfig'
 import {
   buildOryUpdateBody,
@@ -72,83 +64,6 @@ async function validationFlow(
     return parseOryFlow(mode, await oryResponseBody(error))
   } catch {
     return null
-  }
-}
-
-export async function submitOryRecovery(
-  client: FrontendApi,
-  input: {
-    flowId: string
-    csrfToken: string
-    fields: OryFormFieldValue[]
-    isCurrent: () => boolean
-    reconcile: (
-      flowId: string
-    ) => Promise<{ kind: 'settings'; flowId: string } | { kind: 'flow'; flow: RecoveryFlow }>
-  }
-): Promise<OryRecoverySubmitResult> {
-  const { flowId, csrfToken, fields, isCurrent, reconcile } = input
-  try {
-    const response = await client.updateRecoveryFlowRaw({
-      flow: flowId,
-      updateRecoveryFlowBody: buildOryRecoveryCodeBody(fields, csrfToken),
-    })
-    const flow = parseOryActivationFlow('recovery', await response.raw.json()) as RecoveryFlow
-    if (!isCurrent()) return { kind: 'superseded' }
-    if (flow.state !== 'passed_challenge') {
-      return flow.ui.messages?.length
-        ? { kind: 'flow', flow }
-        : {
-            kind: 'flow',
-            flow,
-            message:
-              'The invitation could not be confirmed. Ask the operator for a new invitation.',
-          }
-    }
-    const transition = settingsTransitionFlowId(flow, window.location.origin)
-    if (transition) return { kind: 'settings', flowId: transition }
-    const outcome = await reconcile(flowId)
-    if (!isCurrent()) return { kind: 'superseded' }
-    return outcome.kind === 'settings'
-      ? outcome
-      : {
-          kind: 'flow',
-          flow: outcome.flow,
-          message: 'We could not confirm the code. Check the invitation before trying again.',
-        }
-  } catch (failure) {
-    const status = oryResponseStatus(failure)
-    if (status === 422) {
-      const flowIdFromRedirect = recoveryRedirectFlowId(
-        await oryResponseBody(failure),
-        window.location.origin
-      )
-      if (!isCurrent()) return { kind: 'superseded' }
-      if (flowIdFromRedirect) return { kind: 'settings', flowId: flowIdFromRedirect }
-    }
-    if (status === 400) {
-      try {
-        const flow = parseOryActivationFlow(
-          'recovery',
-          await oryResponseBody(failure)
-        ) as RecoveryFlow
-        return isCurrent() ? { kind: 'flow', flow } : { kind: 'superseded' }
-      } catch {
-        // Keep only the safe status message when Kratos did not return a usable flow.
-      }
-    }
-    if (isOryTransportFailure(failure)) {
-      const outcome = await reconcile(flowId)
-      if (!isCurrent()) return { kind: 'superseded' }
-      return outcome.kind === 'settings'
-        ? outcome
-        : {
-            kind: 'flow',
-            flow: outcome.flow,
-            message: 'We could not confirm the code. Check the invitation before trying again.',
-          }
-    }
-    return { kind: 'error', message: activationSafeMessage(status) }
   }
 }
 
