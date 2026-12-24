@@ -1,5 +1,5 @@
 import type { RecoveryFlow, SettingsFlow } from '@ory/client-fetch'
-import { onlineManager, useMutation } from '@tanstack/react-query'
+import { onlineManager } from '@tanstack/react-query'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   activationFormFields,
@@ -27,17 +27,13 @@ import {
 } from '@/auth/oryActivationSession'
 import { getOryConfig } from '@/auth/oryConfig'
 import { ORY_EARLIER_PASSWORD_SAVED, OryFormError } from '@/auth/oryForm'
-import {
-  createOrySettingsReplacement,
-  type OrySettingsReplacementOutcome,
-  type OrySettingsReplacementRetryInput,
-  writeOryPassword,
-} from '@/auth/oryPasswordWrite'
+import { writeOryPassword } from '@/auth/oryPasswordWrite'
 import { submitOryRecovery } from '@/auth/oryRecoverySubmit'
 import { oryResponseStatus } from '@/auth/oryResponse'
 import { createOryFrontendApi } from '@/auth/providers/ory'
 import { type OryActivationFormHandle, useOryActivationFlow } from '@/hooks/useOryActivationFlow'
 import { useOryExit } from '@/hooks/useOryExit'
+import { useOryReplacement } from '@/hooks/useOryReplacement'
 import { getSelectedOrganization, subscribeSelectedOrganization } from '@/lib/organization'
 
 type ActivationPhase = 'form' | 'cleanup' | 'complete' | 'session-changed'
@@ -106,17 +102,7 @@ export function useOryActivation(
   const queryError = activationFlow.error
   const setSafeFlow = activationFlow.setFlow
   const removeFlow = activationFlow.removeFlow
-  const [replacementUnavailable, setReplacementUnavailable] = useState(false)
   const sessionChangedMessage = activationSessionChangedMessage(saved.current)
-  const replacementMutation = useMutation<
-    OrySettingsReplacementOutcome,
-    Error,
-    OrySettingsReplacementRetryInput
-  >({
-    mutationFn: ({ client, binding: original, isCurrent }) =>
-      createOrySettingsReplacement(client, original, isCurrent),
-    retry: false,
-  })
   const markSessionChanged = useCallback((): void => {
     generation.current += 1
     binding.current = null
@@ -125,6 +111,19 @@ export function useOryActivation(
     formRef.current?.reset()
     removeFlow()
   }, [formRef, removeFlow])
+  const replacement = useOryReplacement({
+    binding,
+    generation,
+    activeForm,
+    inFlight,
+    setBusy,
+    setSignOutError,
+    setDeadForm,
+    markSessionChanged,
+    restartSettings,
+  })
+  const { unavailable: replacementUnavailable, setUnavailable: setReplacementUnavailable } =
+    replacement
   // Every answer to a submit gets a new revision, so the form focuses and announces it again.
   const installFlow = useCallback(
     (
@@ -264,46 +263,9 @@ export function useOryActivation(
     navigateToSettings,
     operation,
     restartSettings,
+    setReplacementUnavailable,
     setSafeFlow,
   ])
-  const retryReplacement = useCallback(async (): Promise<void> => {
-    const original = binding.current
-    if (inFlight.current || !replacementUnavailable) return
-    if (!original || original.generation !== generation.current) {
-      markSessionChanged()
-      return
-    }
-
-    inFlight.current = true
-    setBusy(true)
-    setSignOutError(null)
-    const requestGeneration = generation.current
-    const isCurrent = () => requestGeneration === generation.current && activeForm.current
-    try {
-      const client = await createOryFrontendApi()
-      if (!isCurrent()) return
-      const outcome = await replacementMutation.mutateAsync({
-        client,
-        binding: original,
-        isCurrent,
-      })
-      if (outcome.kind === 'superseded' || !isCurrent()) return
-      if (outcome.kind === 'restart') {
-        setReplacementUnavailable(false)
-        await restartSettings(outcome.flowId)
-      } else if (outcome.kind === 'session-changed') {
-        markSessionChanged()
-      } else if (outcome.kind === 'dead') {
-        setReplacementUnavailable(false)
-        setDeadForm(DEAD)
-      }
-    } catch {
-      if (isCurrent()) setReplacementUnavailable(true)
-    } finally {
-      inFlight.current = false
-      setBusy(false)
-    }
-  }, [markSessionChanged, replacementMutation, replacementUnavailable, restartSettings])
   const cleanup = useCallback(
     async (mode: 'automatic' | 'manual' = 'automatic'): Promise<void> => {
       const original = binding.current
@@ -386,7 +348,7 @@ export function useOryActivation(
     canRetryLoad,
     replacementUnavailable,
     retryLoad: () => void activationFlow.refetch(),
-    retryReplacement,
+    retryReplacement: replacement.retry,
     exit: exit.exit,
     retryExit: exit.retry,
     endSession,
