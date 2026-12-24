@@ -1,4 +1,4 @@
-import { waitFor } from '@testing-library/react'
+import { act, waitFor } from '@testing-library/react'
 import { HttpResponse, http } from 'msw'
 import { StrictMode } from 'react'
 import { Route, Routes } from 'react-router-dom'
@@ -24,6 +24,74 @@ beforeEach(stubOryEnv)
 afterEach(cleanupOry)
 
 describe('OryFlowPage', () => {
+  it('rechecks after a flow-shaped login 400 before showing its errors', async () => {
+    let sessionActive = false
+    let sessionChecks = 0
+    let releaseSessionCheck = () => {}
+    const pendingSessionCheck = new Promise<void>((resolve) => {
+      releaseSessionCheck = resolve
+    })
+    server.use(
+      http.get(WHOAMI, async () => {
+        sessionChecks += 1
+        if (sessionChecks > 1) await pendingSessionCheck
+        return sessionActive ? sessionResponse() : HttpResponse.json({}, { status: 401 })
+      }),
+      http.post(LOGIN_UPDATE, () => {
+        sessionActive = true
+        const flow = browserFlow('login', 'replacement-csrf')
+        return HttpResponse.json(
+          {
+            ...flow,
+            state: 'choose_method',
+            ui: {
+              ...flow.ui,
+              messages: [
+                {
+                  id: 4000001,
+                  type: 'error',
+                  text: 'A valid session was detected and thus login is not possible.',
+                },
+              ],
+            },
+          },
+          { status: 400 }
+        )
+      })
+    )
+
+    const user = (await import('@testing-library/user-event')).default.setup()
+    const view = renderWithProviders(
+      <Routes>
+        <Route path="/login" element={<OryFlowPage mode="login" />} />
+        <Route path="/users" element={<h1>Users</h1>} />
+      </Routes>,
+      {
+        routerProps: {
+          initialEntries: [{ pathname: '/login', state: { from: { pathname: '/users' } } }],
+        },
+      }
+    )
+
+    await user.type(await view.findByLabelText(/e-mail/i), 'person@example.test')
+    await user.type(view.getByLabelText(/password/i), 'synthetic-password')
+    await user.click(view.getByRole('button', { name: /sign in/i }))
+
+    await waitFor(() => expect(sessionChecks).toBe(2))
+    expect(
+      view.queryByText('A valid session was detected and thus login is not possible.')
+    ).not.toBeInTheDocument()
+    await act(async () => {
+      releaseSessionCheck()
+    })
+    expect(await view.findByRole('heading', { name: 'Users' })).toBeInTheDocument()
+    expect(sessionChecks).toBe(2)
+    expect(
+      view.queryByText('A valid session was detected and thus login is not possible.')
+    ).not.toBeInTheDocument()
+    view.unmount()
+  })
+
   it('renders flow nodes and keeps non-secret controls after a 400 before verifying login', async () => {
     let updateCount = 0
     let sessionActive = false

@@ -57,14 +57,22 @@ function OryFlowScreen({ mode }: OryFlowPageProps): React.ReactElement {
   // Latches: later rechecks set the store loading again and must not unmount the form.
   const [sessionChecked, setSessionChecked] = useState(false)
   if (!isCheckingSession && !sessionChecked) setSessionChecked(true)
-  const flow = useOryFlow(mode, flowId, formRef, sessionChecked && !isAuthenticated)
+  const [verifying, setVerifying] = useState(false)
+  const verifySession = useCallback(async () => {
+    setVerifying(true)
+    try {
+      return await recheckOrySession()
+    } finally {
+      setVerifying(false)
+    }
+  }, [])
+  const flow = useOryFlow(mode, flowId, formRef, sessionChecked && !isAuthenticated, verifySession)
   const mounted = useRef(false)
   const [complete, setComplete] = useState(false)
   const [completeMessage, setCompleteMessage] = useState<string | null>(null)
   const [verificationFailed, setVerificationFailed] = useState(false)
   const inFlight = useRef(false)
   const [busy, setBusy] = useState(false)
-  const [verifying, setVerifying] = useState(false)
   // Kratos refused a flow for a session that the check then could not find.
   const [sessionLost, setSessionLost] = useState(false)
   const sessionExists = flow.sessionExists
@@ -75,13 +83,6 @@ function OryFlowScreen({ mode }: OryFlowPageProps): React.ReactElement {
     return () => {
       mounted.current = false
     }
-  }, [])
-
-  const verifySession = useCallback(async () => {
-    setVerifying(true)
-    const session = await recheckOrySession()
-    setVerifying(false)
-    return session
   }, [])
 
   const settleExistingSession = useCallback((session: OrySessionCheckOutcome): void => {
@@ -113,6 +114,12 @@ function OryFlowScreen({ mode }: OryFlowPageProps): React.ReactElement {
     setCompleteMessage(null)
     const result = await flow.submit()
     if (!mounted.current) return
+    if (result.status === 'session-verified' || result.status === 'superseded') return
+    if (result.status === 'verification-failed') {
+      setVerificationFailed(true)
+      setCompleteMessage(result.message)
+      return
+    }
     if (result.status === 'unknown') {
       // An authenticated answer redirects on render.
       await verifySession()

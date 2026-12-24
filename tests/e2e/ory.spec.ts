@@ -72,6 +72,7 @@ function attachConsoleCapture(page: Page) {
 
 function trackOryRequests(page: Page) {
   const evidence = {
+    sessionChecks: 0,
     loginIdentifier: false,
     loginPassword: false,
     loginCsrf: new Set<string>(),
@@ -86,6 +87,7 @@ function trackOryRequests(page: Page) {
     const url = new URL(request.url())
     if (!url.pathname.startsWith('/api/__ory/')) return
 
+    if (url.pathname === '/api/__ory/sessions/whoami') evidence.sessionChecks += 1
     if (url.pathname.includes('/self-service/login')) evidence.loginFlowRequests += 1
     if (url.pathname.includes('/self-service/registration')) evidence.registrationFlowRequests += 1
     if (request.method() !== 'POST') return
@@ -342,6 +344,19 @@ for (const { size, width, height } of VIEWPORTS) {
     await tabTo(page, retry)
     await page.keyboard.press('Enter')
     await expect(page).toHaveURL('/')
+  })
+
+  test(`rechecks session after a login 400 at ${size} width`, async ({ page }) => {
+    await page.setViewportSize({ width, height })
+    const requests = trackOryRequests(page)
+
+    await page.goto('/login')
+    await expect(page.getByLabel(/e[-\s]?mail/i)).toBeVisible({ timeout: 20_000 })
+    const checksBeforeSubmit = requests.sessionChecks
+
+    await submitByKeyboard(page, SYNTHETIC.loginEmail, SYNTHETIC.rejectedPassword, /^sign in$/i)
+    await expect(page.getByRole('alert')).toContainText(/provided credentials are invalid/i)
+    await expect.poll(() => requests.sessionChecks).toBe(checksBeforeSubmit + 1)
   })
 
   for (const { mode, restart } of [

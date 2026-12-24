@@ -11,6 +11,7 @@ import {
   parseOryFlow,
   projectOryFlow,
 } from '@/auth/oryForm'
+import type { OrySessionCheckOutcome } from '@/auth/providers/ory'
 import { createOryFrontendApi } from '@/auth/providers/ory'
 
 export type OrySubmissionResult =
@@ -18,6 +19,9 @@ export type OrySubmissionResult =
   | { status: 'invalid' }
   | { status: 'expired' }
   | { status: 'unknown' }
+  | { status: 'session-verified' }
+  | { status: 'superseded' }
+  | { status: 'verification-failed'; message: string }
   | { status: 'failed'; message?: string }
 
 export interface OryFlowFormHandle {
@@ -121,7 +125,8 @@ export function useOryFlow(
   mode: OryFlowMode,
   flowId: string | null,
   form: OryFlowFormHandle,
-  enabled: boolean
+  enabled: boolean,
+  verifySession: () => Promise<OrySessionCheckOutcome>
 ) {
   const queryClient = useQueryClient()
   const revision = useRef(0)
@@ -189,11 +194,22 @@ export function useOryFlow(
         if (await isSessionAlreadyAvailable(error)) return { status: 'submitted' }
         if (status === 400) {
           const updatedFlow = await validationFlow(error, mode)
+          if (mode === 'login') {
+            if (!activeForm.isConnected) return { status: 'superseded' }
+            const session = await verifySession()
+            if (!activeForm.isConnected || session.status === 'superseded') {
+              return { status: 'superseded' }
+            }
+            if (session.status === 'authenticated') return { status: 'session-verified' }
+            if (session.status === 'failed') {
+              return { status: 'verification-failed', message: session.message }
+            }
+          }
           if (!updatedFlow) return { status: 'failed' }
           // A screen that was left takes its form out of the document. Its late answer is
           // dropped: a reopened screen may share this key, and writing a removed entry would
           // create it again with the app's default retention.
-          if (!activeForm.isConnected) return { status: 'invalid' }
+          if (!activeForm.isConnected) return { status: 'superseded' }
           try {
             revision.current += 1
             queryClient.setQueryData(queryKey, {
@@ -221,7 +237,9 @@ export function useOryFlow(
   const submit = useCallback(async (): Promise<OrySubmissionResult> => {
     setSubmissionMessage(null)
     const result = await mutation.mutateAsync()
-    if (result.status === 'unknown') {
+    if (result.status === 'verification-failed') {
+      setSubmissionMessage(null)
+    } else if (result.status === 'unknown') {
       setUnknownOutcome(true)
       setSubmissionMessage(
         'We could not confirm account creation. Sign in to check before trying again.'
