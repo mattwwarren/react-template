@@ -114,7 +114,11 @@ for (const { size, width, height } of VIEWPORTS) {
       )
       await expect(page.getByRole('button', { name: /retry cleanup/i })).toBeVisible()
       await page.reload()
-      await expect(page.getByRole('alert')).toContainText(/your password was saved/i)
+      await expect(
+        page.getByRole('status').filter({ hasText: /your password was saved/i })
+      ).toBeVisible()
+      await expect(page.getByRole('alert')).toHaveCount(0)
+      await expect(page.getByRole('heading', { name: 'Password saved' })).toBeVisible()
       await expect(page.getByRole('link', { name: /sign in/i })).toHaveCount(0)
       const signOut = page.getByRole('button', { name: /sign out and go to sign in/i })
       await expect(signOut).toBeVisible()

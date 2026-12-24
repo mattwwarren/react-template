@@ -87,11 +87,18 @@ function OryActivationScreen({ operation }: OryActivationPageProps): React.React
     }
   }, [location.pathname, location.search, location.state, navigate])
 
-  const title = operation === 'recovery' ? 'Redeem invitation' : 'Set your password'
-  const description =
+  const saved = activation.phase === 'form' && activation.isAlreadySaved
+  const isTerminal = activation.phase !== 'form' || activation.fatalError !== null
+  const title = saved
+    ? 'Password saved'
+    : operation === 'recovery'
+      ? 'Redeem invitation'
+      : 'Set your password'
+  const formDescription =
     operation === 'recovery'
       ? 'Enter the recovery code from the invitation issued by your operator.'
       : 'Choose a password for your account.'
+  const description = saved ? 'Your password is set.' : isTerminal ? null : formDescription
   const heading = useRef<HTMLHeadingElement>(null)
 
   useEffect(() => {
@@ -107,18 +114,25 @@ function OryActivationScreen({ operation }: OryActivationPageProps): React.React
               {activation.phase === 'cleanup' ? 'Finishing invitation setup' : title}
             </h1>
           </CardTitle>
-          <CardDescription>{description}</CardDescription>
+          {description ? <CardDescription>{description}</CardDescription> : null}
         </CardHeader>
-        <p className="sr-only" role="status" aria-live="polite">
+        {/* Mounted while empty so screen readers announce the text when it arrives. */}
+        <p
+          className={saved ? 'px-6 pb-6 text-center text-sm text-muted-foreground' : 'sr-only'}
+          role="status"
+          aria-live="polite"
+        >
           {activation.isLoading
             ? 'Loading invitation details…'
-            : activation.isSubmitting
-              ? activation.phase === 'cleanup'
-                ? 'Ending the temporary invitation session…'
-                : 'Working…'
-              : activation.phase === 'complete'
-                ? 'Invitation setup complete. Sign in with your new password.'
-                : ''}
+            : saved
+              ? activation.fatalError
+              : activation.isSubmitting
+                ? activation.phase === 'cleanup'
+                  ? 'Ending the temporary invitation session…'
+                  : 'Working…'
+                : activation.phase === 'complete'
+                  ? 'Invitation setup complete. Sign in with your new password.'
+                  : ''}
         </p>
         <CardContent className="space-y-5">
           {activation.isLoading ? (
@@ -155,9 +169,11 @@ function OryActivationScreen({ operation }: OryActivationPageProps): React.React
             </Button>
           ) : activation.fatalError ? (
             <div className="space-y-4">
-              <p className="text-sm text-destructive-text" role="alert">
-                {activation.fatalError}
-              </p>
+              {saved ? null : (
+                <p className="text-sm text-destructive-text" role="alert">
+                  {activation.fatalError}
+                </p>
+              )}
               {activation.canRetryLoad ? (
                 <Button className="min-h-11 w-full" onClick={activation.retryLoad}>
                   Try again

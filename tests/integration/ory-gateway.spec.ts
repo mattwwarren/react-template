@@ -172,7 +172,9 @@ test('Ory invite activation and selected-organization access through the shared 
     )
     await reloaded
     abandoned.release()
-    await expect(reloadedPage.getByRole('alert')).toContainText(/your password was saved/i)
+    await expect(
+      reloadedPage.getByRole('status').filter({ hasText: /your password was saved/i })
+    ).toBeVisible()
     expect(reloadedOperations.settingsWrites).toBe(1)
     expect(reloadedOperations.logoutFlowCreates).toBe(0)
     expect(reloadedOperations.logoutCompletions).toBe(0)

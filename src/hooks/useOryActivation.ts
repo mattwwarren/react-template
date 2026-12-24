@@ -38,6 +38,8 @@ type ActivationPhase = 'form' | 'cleanup' | 'complete' | 'session-changed'
 export type OrySavedPassword = 'current' | 'earlier' | null
 
 class ActivationError extends Error {}
+/** A dead screen that is good news: the password is already set. */
+class AlreadySavedError extends ActivationError {}
 
 const UNCONFIRMED =
   'We could not confirm whether the password changed. Review the current form and submit a new value only when ready.'
@@ -95,7 +97,7 @@ export function useOryActivation(
         flowIdentity.current = settingsFlowIdentity(flow as SettingsFlow)
         if (String(flow.state) === 'success') {
           saved.current = 'current'
-          throw new ActivationError(SAVED)
+          throw new AlreadySavedError(SAVED)
         }
       }
       const projected = projectOryActivationFlow(operation, flow, getOryConfig().sdkUrl)
@@ -367,6 +369,7 @@ export function useOryActivation(
     isSubmitting: busy,
     error,
     fatalError,
+    isAlreadySaved: queryError instanceof AlreadySavedError,
     canRetryLoad,
     retryLoad: () => void clientQuery.refetch(),
     exit: exit.exit,

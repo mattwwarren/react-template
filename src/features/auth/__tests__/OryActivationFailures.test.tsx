@@ -123,7 +123,11 @@ describe('Ory invite activation failures', () => {
 
     const view = renderOryActivation(`/settings?flow=${SETTINGS_ID}`)
 
-    expect(await screen.findByRole('alert')).toHaveTextContent(/your password was saved/i)
+    const saved = await screen.findByText(/your password was saved/i)
+    expect(saved).toHaveAttribute('role', 'status')
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Password saved' })).toBeInTheDocument()
+    expect(screen.queryByText(/choose a password/i)).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: /sign in/i })).not.toBeInTheDocument()
     await view.user.click(
       await screen.findByRole('button', { name: /sign out and go to sign in/i })
