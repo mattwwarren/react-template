@@ -1,6 +1,6 @@
 import type { RecoveryFlow, SettingsFlow } from '@ory/client-fetch'
 import { onlineManager, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   activationFormFields,
   activationSafeMessage,
@@ -75,10 +75,15 @@ export function useOryActivation(
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(initialError)
   const [deadForm, setDeadForm] = useState<string | null>(null)
-  const queryKey = ['ory-activation', operation, flowId ?? 'missing'] as const
+  // Stable, so callbacks built on it do not change on every render.
+  const queryKey = useMemo(
+    () => ['ory-activation', operation, flowId ?? 'missing'] as const,
+    [operation, flowId]
+  )
   const clientQuery = useQuery<ActivationData>({
     queryKey,
-    enabled: flowId !== null,
+    // Removing the query while it is observed would otherwise fetch it again.
+    enabled: flowId !== null && phase !== 'session-changed',
     queryFn: async () => {
       if (!flowId)
         throw new ActivationError('Use the invitation link from your operator to continue.')
@@ -368,7 +373,7 @@ export function useOryActivation(
 
   return {
     flow: data?.form ?? null,
-    isLoading: flowId !== null && clientQuery.isPending,
+    isLoading: flowId !== null && phase !== 'session-changed' && clientQuery.isPending,
     isSubmitting: busy,
     error,
     fatalError,

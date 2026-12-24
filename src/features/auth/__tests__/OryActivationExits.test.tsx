@@ -203,4 +203,37 @@ describe('Ory invite activation exits', () => {
     expect(await screen.findByRole('link', { name: /return to sign in/i })).toBeInTheDocument()
     expect(screen.queryByLabelText(/recovery code/i)).not.toBeInTheDocument()
   })
+
+  it('explains the interruption when the exit probe finds another session', async () => {
+    server.use(
+      http.post(SETTINGS_UPDATE, () =>
+        HttpResponse.json({ error: { id: 'self_service_flow_expired' } }, { status: 410 })
+      )
+    )
+    const view = await reachPassword()
+    let reads = 0
+    server.use(
+      // The pre-write and post-failure reads still match; the exit probe finds another sign-in.
+      http.get(WHOAMI, () => {
+        reads += 1
+        return reads < 3
+          ? undefined
+          : HttpResponse.json({
+              id: 'synthetic-other-session',
+              active: true,
+              identity: { id: 'synthetic-other-identity', traits: {} },
+              authentication_methods: [{ method: 'password' }],
+            })
+      })
+    )
+
+    await setPassword(view.user)
+
+    expect(await screen.findByText(/sign-in changed during activation/i)).toHaveAttribute(
+      'role',
+      'alert'
+    )
+    expect(screen.getByRole('link', { name: /go to sign in/i })).toBeInTheDocument()
+    expect(screen.queryByText(/loading invitation details/i)).not.toBeInTheDocument()
+  })
 })
