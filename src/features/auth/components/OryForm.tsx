@@ -1,11 +1,11 @@
 import { useEffect, useId, useRef } from 'react'
-import type { OryFlowView } from '@/auth/oryForm'
+import type { OryFormView } from '@/auth/oryForm'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 
 interface OryFormProps {
-  flow: OryFlowView
+  flow: OryFormView
   formRef: { current: HTMLFormElement | null }
   isSubmitting: boolean
   error: string | null
@@ -40,7 +40,7 @@ export function OryForm({
   onSubmit,
 }: OryFormProps): React.ReactElement {
   const idPrefix = useId()
-  const blocked = !flow.canSubmitPassword
+  const blocked = !flow.canSubmit
 
   const errorRef = useRef<HTMLParagraphElement>(null)
 

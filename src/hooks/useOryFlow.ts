@@ -1,6 +1,14 @@
-import type { LoginFlow, RegistrationFlow } from '@ory/client-fetch'
+import type { FrontendApi, LoginFlow, RecoveryFlow, RegistrationFlow } from '@ory/client-fetch'
 import { onlineManager, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useRef, useState } from 'react'
+import {
+  activationSafeMessage,
+  buildOryRecoveryCodeBody,
+  type OryRecoverySubmitResult,
+  parseOryActivationFlow,
+  recoveryRedirectFlowId,
+  settingsTransitionFlowId,
+} from '@/auth/oryActivation'
 import { getOryConfig, OryConfigError } from '@/auth/oryConfig'
 import {
   buildOryUpdateBody,
@@ -29,30 +37,29 @@ export interface OryFlowFormHandle {
   current: HTMLFormElement | null
 }
 
-function statusOf(error: unknown): number | undefined {
+export function oryResponseStatus(error: unknown): number | undefined {
   if (typeof error !== 'object' || error === null || !('response' in error)) return undefined
   const response = error.response
-  if (typeof response !== 'object' || response === null || !('status' in response)) return undefined
-  return typeof response.status === 'number' ? response.status : undefined
+  return typeof response === 'object' &&
+    response !== null &&
+    'status' in response &&
+    typeof response.status === 'number'
+    ? response.status
+    : undefined
 }
 
 class OrySessionExistsError extends Error {}
 
-class OryOfflineError extends Error {
-  constructor() {
-    super('Your device is offline. Reconnect and try again.')
-  }
-}
+class OryOfflineError extends Error {}
 
-/** No answer came back: the request failed in the browser. */
-function isTransportFailure(error: unknown): boolean {
+export function isOryTransportFailure(error: unknown): boolean {
   if (error instanceof TypeError) return true
   return (
     typeof error === 'object' && error !== null && 'name' in error && error.name === 'FetchError'
   )
 }
 
-async function errorBody(error: unknown): Promise<unknown> {
+export async function oryResponseBody(error: unknown): Promise<unknown> {
   if (typeof error !== 'object' || error === null || !('response' in error)) return null
   const response = error.response
   if (typeof response !== 'object' || response === null || !('clone' in response)) return null
@@ -66,9 +73,25 @@ async function errorBody(error: unknown): Promise<unknown> {
 }
 
 async function isSessionAlreadyAvailable(error: unknown): Promise<boolean> {
-  if (statusOf(error) !== 400) return false
-  const body = (await errorBody(error)) as { error?: { id?: unknown } } | null
+  if (oryResponseStatus(error) !== 400) return false
+  const body = (await oryResponseBody(error)) as { error?: { id?: unknown } } | null
   return body?.error?.id === 'session_already_available'
+}
+
+async function disabledAccountMessage(error: unknown): Promise<string | null> {
+  if (oryResponseStatus(error) !== 401) return null
+  const body = await oryResponseBody(error)
+  if (typeof body !== 'object' || body === null || !('error' in body)) return null
+  const envelope = body.error
+  if (
+    typeof envelope === 'object' &&
+    envelope !== null &&
+    'reason' in envelope &&
+    envelope.reason === 'This account was disabled.'
+  ) {
+    return 'This account is disabled. Contact your administrator for help.'
+  }
+  return null
 }
 
 async function validationFlow(
@@ -76,9 +99,86 @@ async function validationFlow(
   mode: OryFlowMode
 ): Promise<LoginFlow | RegistrationFlow | null> {
   try {
-    return parseOryFlow(mode, await errorBody(error))
+    return parseOryFlow(mode, await oryResponseBody(error))
   } catch {
     return null
+  }
+}
+
+export async function submitOryRecovery(
+  client: FrontendApi,
+  input: {
+    flowId: string
+    csrfToken: string
+    fields: OryFormFieldValue[]
+    isCurrent: () => boolean
+    reconcile: (
+      flowId: string
+    ) => Promise<{ kind: 'settings'; flowId: string } | { kind: 'flow'; flow: RecoveryFlow }>
+  }
+): Promise<OryRecoverySubmitResult> {
+  const { flowId, csrfToken, fields, isCurrent, reconcile } = input
+  try {
+    const response = await client.updateRecoveryFlowRaw({
+      flow: flowId,
+      updateRecoveryFlowBody: buildOryRecoveryCodeBody(fields, csrfToken),
+    })
+    const flow = parseOryActivationFlow('recovery', await response.raw.json()) as RecoveryFlow
+    if (!isCurrent()) return { kind: 'superseded' }
+    if (flow.state !== 'passed_challenge') {
+      return flow.ui.messages?.length
+        ? { kind: 'flow', flow }
+        : {
+            kind: 'flow',
+            flow,
+            message:
+              'The invitation could not be confirmed. Ask the operator for a new invitation.',
+          }
+    }
+    const transition = settingsTransitionFlowId(flow, window.location.origin)
+    if (transition) return { kind: 'settings', flowId: transition }
+    const outcome = await reconcile(flowId)
+    if (!isCurrent()) return { kind: 'superseded' }
+    return outcome.kind === 'settings'
+      ? outcome
+      : {
+          kind: 'flow',
+          flow: outcome.flow,
+          message: 'We could not confirm the code. Check the invitation before trying again.',
+        }
+  } catch (failure) {
+    const status = oryResponseStatus(failure)
+    if (status === 422) {
+      const flowIdFromRedirect = recoveryRedirectFlowId(
+        await oryResponseBody(failure),
+        window.location.origin
+      )
+      if (!isCurrent()) return { kind: 'superseded' }
+      if (flowIdFromRedirect) return { kind: 'settings', flowId: flowIdFromRedirect }
+    }
+    if (status === 400) {
+      try {
+        const flow = parseOryActivationFlow(
+          'recovery',
+          await oryResponseBody(failure)
+        ) as RecoveryFlow
+        return isCurrent() ? { kind: 'flow', flow } : { kind: 'superseded' }
+      } catch {
+        // Keep only the safe status message when Kratos did not return a usable flow.
+      }
+    }
+    if (isOryTransportFailure(failure)) {
+      const outcome = await reconcile(flowId)
+      if (!isCurrent()) return { kind: 'superseded' }
+      return outcome.kind === 'settings'
+        ? outcome
+        : {
+            kind: 'flow',
+            flow: outcome.flow,
+            message: 'We could not confirm the code. Check the invitation before trying again.',
+          }
+    }
+    return { kind: 'error', message: activationSafeMessage(status) }
   }
 }
 
@@ -143,7 +243,9 @@ export function useOryFlow(
     queryFn: async () => {
       // Read as the load fails, so the words do not change when the connection does.
       const response = await fetchFlow(mode, flowToResume).catch((error: unknown) => {
-        if (!onlineManager.isOnline() && isTransportFailure(error)) throw new OryOfflineError()
+        if (!onlineManager.isOnline() && isOryTransportFailure(error)) {
+          throw new OryOfflineError('Your device is offline. Reconnect and try again.')
+        }
         throw error
       })
       const rawFlow = parseOryFlow(mode, await response.raw.json())
@@ -191,8 +293,12 @@ export function useOryFlow(
         }
         return { status: 'submitted' }
       } catch (error) {
-        const status = statusOf(error)
+        const status = oryResponseStatus(error)
         if (await isSessionAlreadyAvailable(error)) return { status: 'submitted' }
+        if (mode === 'login') {
+          const disabledMessage = await disabledAccountMessage(error)
+          if (disabledMessage) return { status: 'failed', message: disabledMessage }
+        }
         if (status === 400) {
           const updatedFlow = await validationFlow(error, mode)
           let checkFailure: string | null = null
@@ -234,7 +340,7 @@ export function useOryFlow(
           }
         }
         if (status === 403 || status === 404 || status === 410) return { status: 'expired' }
-        if (mode === 'registration' && isTransportFailure(error)) return { status: 'unknown' }
+        if (mode === 'registration' && isOryTransportFailure(error)) return { status: 'unknown' }
         if (error instanceof OryFormError) return { status: 'failed', message: error.message }
         return { status: 'failed' }
       }
@@ -267,7 +373,7 @@ export function useOryFlow(
     setRestartNonce((nonce) => nonce + 1)
   }, [mutation])
 
-  const errorStatus = statusOf(query.error)
+  const errorStatus = oryResponseStatus(query.error)
   const expired =
     expiredOnSubmit || errorStatus === 403 || errorStatus === 404 || errorStatus === 410
   const failedToLoad = query.error !== null && !(query.error instanceof OrySessionExistsError)

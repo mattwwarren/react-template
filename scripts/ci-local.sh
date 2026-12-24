@@ -96,6 +96,10 @@ run() {
   fi
 }
 
+has_ory_sdk_dependency() {
+  node -e 'const p=require("./package.json");const has=o=>o&&Object.hasOwn(o,"@ory/client-fetch");if(!p.dependencies||!p.devDependencies){process.stderr.write("package.json must declare dependency objects for SDK resolution.\n");process.exit(2)}process.exit(has(p.dependencies)||has(p.devDependencies)?0:1)'
+}
+
 run_timed() {
   local name="$1"
   shift
@@ -129,6 +133,13 @@ run_lint() {
 run_type_checks() {
   run 'API type generation tests' node --test scripts/test/generate-types.test.mjs
   run 'API type snapshot drift (bundled spec)' env -u OPENAPI_FILE npm run check:types
+  if has_ory_sdk_dependency; then
+    run 'Ory SDK type snapshot and consumer contract' npm run check:ory-sdk-types
+  else
+    local status=$?
+    if ((status != 1)); then return "$status"; fi
+    printf '\n==> Ory SDK type snapshot and consumer contract (SDK-free profile; skipped)\n'
+  fi
 }
 
 run_types() {
@@ -150,11 +161,23 @@ run_e2e() {
   if [[ -n "$shard" ]]; then
     run_timed "e2e: playwright shard $shard" npm run test:e2e -- "--shard=$shard"
     if [[ "$shard" == 1/* ]]; then
-      run_timed 'e2e: playwright Ory flows' npm run test:e2e:ory
+      if has_ory_sdk_dependency; then
+        run_timed 'e2e: playwright Ory flows' npm run test:e2e:ory
+      else
+        local status=$?
+        if ((status != 1)); then return "$status"; fi
+        printf '\n==> e2e: playwright Ory flows (SDK-free profile; skipped)\n'
+      fi
     fi
   else
     run_timed 'e2e: playwright' npm run test:e2e
-    run_timed 'e2e: playwright Ory flows' npm run test:e2e:ory
+    if has_ory_sdk_dependency; then
+      run_timed 'e2e: playwright Ory flows' npm run test:e2e:ory
+    else
+      local status=$?
+      if ((status != 1)); then return "$status"; fi
+      printf '\n==> e2e: playwright Ory flows (SDK-free profile; skipped)\n'
+    fi
   fi
 }
 

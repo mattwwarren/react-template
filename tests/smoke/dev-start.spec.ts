@@ -1,4 +1,4 @@
-import { copyFile, mkdir, rm, writeFile } from 'node:fs/promises'
+import { copyFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { expect, test } from '@playwright/test'
@@ -44,7 +44,19 @@ test('Vite skips optional auth SDKs in development and externalizes them in buil
 
   expect(developmentConfig).not.toBeNull()
   expect(productionConfig).not.toBeNull()
-  const optionalAuthSdks = ['@auth0/auth0-react', 'keycloak-js', 'aws-amplify', 'aws-amplify/auth']
+  const packageJson = JSON.parse(
+    await readFile(new URL('../../package.json', import.meta.url), 'utf8')
+  ) as { dependencies?: Record<string, unknown>; devDependencies?: Record<string, unknown> }
+  const declaresOry =
+    Object.hasOwn(packageJson.dependencies ?? {}, '@ory/client-fetch') ||
+    Object.hasOwn(packageJson.devDependencies ?? {}, '@ory/client-fetch')
+  const optionalAuthSdks = [
+    '@auth0/auth0-react',
+    'keycloak-js',
+    'aws-amplify',
+    'aws-amplify/auth',
+    ...(!declaresOry ? ['@ory/client-fetch'] : []),
+  ]
   expect(productionConfig?.config.build?.rolldownOptions?.external).toEqual(optionalAuthSdks)
   expect(developmentConfig?.config.optimizeDeps?.exclude).toEqual(optionalAuthSdks)
 
@@ -91,7 +103,7 @@ test('Vite skips optional auth SDKs in development and externalizes them in buil
   const bundledOryModules = chunks.flatMap((chunk) =>
     Object.keys(chunk.modules).filter((moduleId) => isPackageModule(moduleId, '@ory/client-fetch'))
   )
-  expect(bundledOryModules.length).toBeGreaterThan(0)
+  expect(bundledOryModules.length > 0).toBe(declaresOry)
 })
 // demo-profile:end
 
@@ -194,6 +206,10 @@ test('Vite proxies the configured API URL only for the development server', asyn
 
   await mkdir(configDir, { recursive: true })
   await copyFile(sourceConfig, configPath)
+  await copyFile(
+    fileURLToPath(new URL('../../package.json', import.meta.url)),
+    join(configDir, 'package.json')
+  )
 
   const loadDevelopmentProxy = async () => {
     const loaded = await loadConfigFromFile(

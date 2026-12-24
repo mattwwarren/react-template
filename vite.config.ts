@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { realpathSync } from 'node:fs'
+import { readFileSync, realpathSync } from 'node:fs'
 import path from 'node:path'
 import babel from '@rolldown/plugin-babel'
 import react, { reactCompilerPreset } from '@vitejs/plugin-react'
@@ -40,7 +40,28 @@ function e2eIdentityPlugin(id: string, mock: boolean) {
 
 // These SDKs are installed only for the selected auth provider, so skip packages
 // that may be absent during Vite's dev dependency scan and keep them external in builds.
-const optionalAuthSdks = ['@auth0/auth0-react', 'keycloak-js', 'aws-amplify', 'aws-amplify/auth']
+const manifestValue: unknown = JSON.parse(
+  readFileSync(path.resolve(__dirname, 'package.json'), 'utf8')
+)
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+if (
+  !isRecord(manifestValue) ||
+  !isRecord(manifestValue.dependencies) ||
+  !isRecord(manifestValue.devDependencies)
+) {
+  throw new Error('package.json must declare dependency objects for SDK resolution.')
+}
+const declaresOry =
+  Object.hasOwn(manifestValue.dependencies, '@ory/client-fetch') ||
+  Object.hasOwn(manifestValue.devDependencies, '@ory/client-fetch')
+const optionalAuthSdks = [
+  '@auth0/auth0-react',
+  'keycloak-js',
+  'aws-amplify',
+  'aws-amplify/auth',
+  ...(!declaresOry ? ['@ory/client-fetch'] : []),
+]
 
 function getDevApiTarget(apiUrl: string | undefined): string {
   const errorMessage =

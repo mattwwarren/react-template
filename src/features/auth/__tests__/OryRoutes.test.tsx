@@ -3,12 +3,17 @@ import userEvent from '@testing-library/user-event'
 import { HttpResponse, http } from 'msw'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from '@/App'
+import observedFlows from '@/mocks/fixtures/ory.json'
 import {
+  browserFlow,
   cleanupOry,
   REGISTRATION_BROWSER,
   REGISTRATION_UPDATE,
+  SDK_URL,
+  SETTINGS_FLOW,
   stubOryEnv,
   useSignedOutKratos,
+  WHOAMI,
 } from '@/test/ory'
 import { server } from '@/test/setup'
 
@@ -32,6 +37,26 @@ afterEach(() => {
 })
 
 describe('Ory routes in the real router', () => {
+  it('restores the local registration flow only after the explicit opt-in', async () => {
+    vi.stubEnv('VITE_ORY_REGISTRATION_ENABLED', 'true')
+    let created = 0
+    server.use(
+      http.get(REGISTRATION_BROWSER, () => {
+        created += 1
+        return HttpResponse.json(browserFlow('registration'))
+      })
+    )
+    window.history.pushState(null, '', '/login')
+    render(<App />)
+    const user = userEvent.setup()
+
+    await user.click(await screen.findByRole('link', { name: /create account/i }))
+
+    expect(await screen.findByRole('heading', { name: /create account/i })).toBeInTheDocument()
+    expect(await screen.findByLabelText(/e-mail/i)).toBeInTheDocument()
+    expect(created).toBe(1)
+  })
+
   it('shows the sign-in fields after following "Sign in to check"', async () => {
     server.use(http.post(REGISTRATION_UPDATE, () => HttpResponse.error()))
     window.history.pushState(null, '', '/registration')
@@ -69,5 +94,56 @@ describe('Ory routes in the real router', () => {
     await waitFor(() => expect(document.body).toHaveTextContent(/sign in|not found/i))
     expect(screen.queryByRole('heading', { name: /create account/i })).not.toBeInTheDocument()
     expect(created).toBe(0)
+  })
+
+  it('blocks the registration route and signup prompt in the invite-only profile', async () => {
+    vi.stubEnv('VITE_ORY_REGISTRATION_ENABLED', 'false')
+    let created = 0
+    server.use(
+      http.get(REGISTRATION_BROWSER, () => {
+        created += 1
+        return new HttpResponse(null, { status: 500 })
+      })
+    )
+    window.history.pushState(null, '', '/registration?flow=synthetic-registration-flow')
+
+    render(<App />)
+
+    expect(
+      await screen.findByRole('heading', { name: /registration unavailable/i })
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /create account/i })).not.toBeInTheDocument()
+    expect(created).toBe(0)
+  })
+
+  it('loads local recovery while signed out and requires recovery evidence for settings', async () => {
+    window.history.pushState(null, '', '/recovery?flow=synthetic-recovery-flow-123')
+    const recovery = render(<App />)
+    expect(await screen.findByRole('heading', { name: /redeem invitation/i })).toBeInTheDocument()
+    expect(await screen.findByLabelText(/recovery code/i)).toBeInTheDocument()
+    recovery.unmount()
+
+    server.use(
+      http.get(SETTINGS_FLOW, () => {
+        const settings = structuredClone(observedFlows.settings)
+        settings.ui.action = `${SDK_URL}/self-service/settings?flow=${settings.id}`
+        return HttpResponse.json(settings)
+      }),
+      http.get(WHOAMI, () =>
+        HttpResponse.json({
+          id: 'synthetic-password-session',
+          active: true,
+          identity: { id: 'synthetic-identity-789', traits: { email: 'invitee@example.test' } },
+          authentication_methods: [{ method: 'password' }],
+        })
+      )
+    )
+    window.history.pushState(null, '', '/settings?flow=synthetic-settings-flow-456')
+    render(<App />)
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      /use the operator-issued invitation/i
+    )
+    expect(screen.queryByLabelText(/new password/i)).not.toBeInTheDocument()
   })
 })

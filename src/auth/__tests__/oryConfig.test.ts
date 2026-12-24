@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { getOryConfig, isLocalOryMode, OryConfigError } from '../oryConfig'
+import {
+  getOryConfig,
+  isLocalOryMode,
+  isLocalOryRegistrationEnabled,
+  OryConfigError,
+} from '../oryConfig'
 
 function configured(url: string): string {
   vi.stubEnv('VITE_ORY_SDK_URL', url)
@@ -40,5 +45,21 @@ describe('getOryConfig', () => {
     expect(isLocalOryMode()).toBe(true)
     vi.stubEnv('VITE_AUTH_PROVIDER', 'mock')
     expect(isLocalOryMode()).toBe(false)
+  })
+
+  it('enables public registration only for local Ory with the exact opt-in value', () => {
+    vi.stubEnv('VITE_AUTH_PROVIDER', 'ory')
+    vi.stubEnv('VITE_ORY_HOSTED_UI', 'false')
+    vi.stubEnv('VITE_ORY_REGISTRATION_ENABLED', '')
+    expect(isLocalOryRegistrationEnabled()).toBe(false)
+    vi.stubEnv('VITE_ORY_REGISTRATION_ENABLED', 'True')
+    expect(isLocalOryRegistrationEnabled()).toBe(false)
+    vi.stubEnv('VITE_ORY_REGISTRATION_ENABLED', 'true')
+    expect(isLocalOryRegistrationEnabled()).toBe(true)
+    vi.stubEnv('VITE_ORY_HOSTED_UI', 'true')
+    expect(isLocalOryRegistrationEnabled()).toBe(false)
+    vi.stubEnv('VITE_ORY_HOSTED_UI', 'false')
+    vi.stubEnv('VITE_AUTH_PROVIDER', 'keycloak')
+    expect(isLocalOryRegistrationEnabled()).toBe(false)
   })
 })

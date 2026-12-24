@@ -4,6 +4,8 @@ The development configuration comes from the saved Copier answers `port`, `api_u
 
 <!-- profile:demo -->
 The demo profile also uses `auth_provider` and, for `ory`, `ory_hosted_ui`.
+Local Ory projects also have `ory_registration_enabled`, which defaults to
+`false` so new deployments start invite-only.
 <!-- profile:end -->
 
 Do not put credentials in Copier answers or committed env files.
@@ -27,6 +29,7 @@ Use `.env.development.local` for machine-specific values. `_post_copy.py` create
 | `VITE_WS_URL` | `http://localhost:8000` | Realtime websocket endpoint | <!-- demo-row -->
 | `VITE_AUTH_PROVIDER` | `mock` | Selects the demo's development sign-in provider | <!-- demo-row -->
 | `VITE_ORY_HOSTED_UI` | `true` | With Ory, `false` selects the local login and registration screens | <!-- demo-row -->
+| `VITE_ORY_REGISTRATION_ENABLED` | `false` | Exact `true` enables public registration on local Ory screens | <!-- demo-row -->
 
 `npm run dev` uses the saved MSW default. `npm run dev:mock` always starts MSW. `VITE_USE_MOCKS=false npm run dev` runs without MSW and uses the configured API. The production env keeps mocks off.
 
@@ -41,7 +44,7 @@ copier update --trust --data port=5200
 ```
 
 <!-- profile:demo -->
-`copier update --trust --data auth_provider=ory` changes the development sign-in provider. Add `--data ory_hosted_ui=false` for the local Ory screens.
+`copier update --trust --data auth_provider=ory` changes the development sign-in provider. Add `--data ory_hosted_ui=false` for the local Ory screens and `--data ory_registration_enabled=true` only when public signup is wanted.
 <!-- profile:end -->
 
 An update rewrites `.env.development` and `.env.example` but never `.env.development.local`, which was created from the first `.env.example` and takes precedence. After changing an answer, edit or remove the matching `VITE_*` keys in `.env.development.local`, or the app keeps the old value.
@@ -74,11 +77,22 @@ VITE_API_URL=http://localhost:8000 VITE_USE_MOCKS=false npm run dev
 
 The default `auth_provider=mock` displays the local email sign-in form and keeps every demo route protected. Selecting an external provider changes the provider directly; there is no `auth_enabled` switch. Turning MSW off does not make demo routes public.
 
-The Ory SDK (`@ory/client-fetch`) is a regular dependency. The other external SDKs are optional and are not installed by default. Install the SDK for the selected provider when needed, then add its public settings to `.env.development.local`:
+The reference checkout pins the Ory SDK for its Ory tests. Generated demo
+projects install `@ory/client-fetch` only when `auth_provider=ory`; generated
+non-Ory projects do not acquire or bundle it. Add Ory to an existing generated
+project with the exact version:
+
+```bash
+npm install --save-exact @ory/client-fetch@1.22.66
+```
+
+Regenerate and check the type-only browser SDK surface with
+`npm run generate:ory-sdk-types` and `npm run check:ory-sdk-types`. Other
+external SDKs remain optional. Add public settings to `.env.development.local`:
 
 | Provider | SDK | Public configuration |
 |----------|--------------|----------------------|
-| Ory | `@ory/client-fetch` (installed) | `VITE_ORY_SDK_URL`, `VITE_ORY_HOSTED_UI` |
+| Ory | `@ory/client-fetch@1.22.66` (generated only for Ory) | `VITE_ORY_SDK_URL`, `VITE_ORY_HOSTED_UI`, `VITE_ORY_REGISTRATION_ENABLED` |
 | Auth0 | `@auth0/auth0-react` | `VITE_AUTH0_DOMAIN`, `VITE_AUTH0_CLIENT_ID`, optional `VITE_AUTH0_AUDIENCE` |
 | Keycloak | `keycloak-js` | `VITE_KEYCLOAK_URL`, `VITE_KEYCLOAK_REALM`, `VITE_KEYCLOAK_CLIENT_ID` |
 | Cognito | `aws-amplify` | `VITE_COGNITO_REGION`, `VITE_COGNITO_USER_POOL_ID`, `VITE_COGNITO_CLIENT_ID`, optional `VITE_COGNITO_DOMAIN` |
@@ -87,15 +101,40 @@ These values are public browser configuration, not secrets. Production identity-
 
 ### Ory hosted and local screens
 
-`VITE_ORY_SDK_URL` is the public browser URL for Kratos, including any path prefix. With `VITE_ORY_HOSTED_UI=true` (the default) sign-in redirects to Ory's hosted UI. With `VITE_ORY_HOSTED_UI=false` the app serves local `/login` and `/registration` screens. Set the Kratos login and registration UI URLs to the matching app paths, allow the app origin with credentialed CORS, and configure a same-site session cookie.
+`VITE_ORY_SDK_URL` is the public browser URL for Kratos, including any path prefix. The supported target is Kratos OSS v26.2.0. With `VITE_ORY_HOSTED_UI=true` (the default) sign-in redirects to Ory's hosted UI. With `VITE_ORY_HOSTED_UI=false` the app serves `/login`, `/recovery` and `/settings`; it serves `/registration` only when `VITE_ORY_REGISTRATION_ENABLED=true`. The default is invite-only. Existing local deployments wishing to retain signup must opt in explicitly. Set Kratos UI URLs to the matching app paths, allow only trusted app origins with credentialed CORS, and configure a same-site session cookie.
+
+The operator-issued invitation handoff starts at `/recovery` with either a
+code or a Kratos link. The visitor redeems it, sets a password at `/settings`,
+and returns to `/login` signed out before making a fresh sign-in. Activation
+stops if another tab replaces the temporary recovery session. The visitor can
+keep using that current sign-in or ask the operator for a new invitation; a
+cleanup retry checks the original session first and cannot sign out its
+replacement. Password setup is not replayed during cleanup retry. Invitation
+issuance stays in the private FastAPI #157 operator flow.
 
 The local screens support password flows, server-provided field labels and validation, and nested identity traits (text, number and checkbox). Other methods are explained as unavailable; the form is blocked only when the password step itself is incomplete. Registration without an active session ends with an account-created confirmation and a sign-in link.
 
 For local screens also:
 
 - Set `VITE_ORY_HOSTED_UI=false` in the production build, for example in `.env.production`. Only the development env files carry the saved answer.
-- Use one-step registration. Kratos 1.3 asks for the profile first by default, which these screens do not support. On 1.3 set `selfservice.flows.registration.enable_legacy_one_step: true`; for other versions see the Kratos registration configuration.
+- For registration compatibility use the unified password flow and the pinned
+  [Kratos v26.2.0 configuration schema](https://github.com/ory/kratos/blob/v26.2.0/embedx/config.schema.json#L1297-L1309):
+  `selfservice.flows.registration.style: unified`.
 - With the production container, set `ORY_SDK_ORIGIN` at runtime to the Kratos origin (for example `https://auth.example.com`) when it differs from the app origin. It is added to the CSP `connect-src`; without it the browser blocks every Kratos request. Hosted mode needs it too for the session check.
+- Build with the intended `VITE_API_URL`, `VITE_WS_URL`,
+  `VITE_ORY_SDK_URL`, `VITE_ORY_HOSTED_UI` and
+  `VITE_ORY_REGISTRATION_ENABLED` values. `VITE_API_URL` selects the gateway's
+  HTTP origin and `VITE_WS_URL` selects its Socket.IO origin; the HTTP and
+  socket paths must reach the same trusted gateway. For nginx, set runtime
+  `API_URL` and `ORY_SDK_ORIGIN` to the corresponding API and Kratos origins.
+- Use HTTPS trusted origins, explicit credentialed CORS with an exact origin
+  allowlist, and explicit Kratos allowed return URLs. Keep the session cookie
+  host-only and narrow in `Path` where possible; a shared cookie domain trusts
+  every sibling subdomain that can receive it. See [Ory cookie settings](https://www.ory.com/docs/kratos/guides/configuring-cookies).
+- Set CSP `connect-src` for only the app, gateway and Kratos origins. Use a
+  strict referrer policy, and redact invitation links, recovery codes,
+  passwords, CSRF values, cookies, session IDs, organization UUIDs and raw
+  socket frames from browser, proxy and application logs.
 
 To use the Ory mock with `npm run dev:mock`, set these values in `.env.development.local`:
 

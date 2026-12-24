@@ -182,13 +182,19 @@ Cookie/session-based, provider-pluggable:
   module (ory / auth0 / keycloak / cognito), **falling back to mock** if the
   SDK isn't installed. Mock loads synchronously to avoid a loading flash;
   real providers load async.
-- Ory requires `VITE_ORY_SDK_URL`, the public browser URL for Kratos. With
-  `VITE_ORY_HOSTED_UI=true` it keeps the hosted redirect; with the exact value
-  `false` it uses local login and registration pages that create or resume
-  password browser flows, project returned fields before caching, and verify
-  the session cookie before navigation. Local Ory forms require Kratos UI URLs
-  for `/login` and `/registration`, credentialed CORS for the app origin, and
-  a same-site session cookie. Ory, Auth0, Keycloak, and Cognito share a
+- Ory requires the exact `@ory/client-fetch@1.22.66` SDK and
+  `VITE_ORY_SDK_URL`, the public browser URL for Kratos. Copier installs the
+  SDK only for demo projects whose selected provider is Ory; the runnable
+  reference checkout pins it for its own Ory tests. With
+  `VITE_ORY_HOSTED_UI=true` the app keeps the hosted redirect; with the exact
+  value `false` it uses local login, recovery, settings and optional
+  registration pages. Recovery and settings are limited to operator-issued
+  invitation activation. Signup is hidden unless
+  `VITE_ORY_REGISTRATION_ENABLED=true`. Forms validate browser flow actions,
+  project returned fields before caching, and verify the session cookie before
+  navigation. Local Ory forms require Kratos UI URLs for `/login`, `/recovery`
+  and `/settings`, credentialed CORS for the trusted app origin, and narrowly
+  scoped cookies. Ory, Auth0, Keycloak, and Cognito share a
   `useSyncExternalStore` external-store factory (`createExternalStore.ts`).
 - There is deliberately no client-side token refresh — session lifetime is
   the IdP/backend's problem, carried by the httpOnly cookie.

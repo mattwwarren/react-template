@@ -1,5 +1,253 @@
 {
-  "provenance": "Field names, node ordering, message nullability, labels, and UI action shape were observed in Ory Kratos login/registration and UI-node documentation on 2026-12-23. Flow IDs, hosts, dates, identities, and CSRF values are redacted or synthetic. loginValidation, registrationValidation (sent in ui.messages) and sessionAlreadyAvailable were captured from a disposable Ory Kratos v1.3.1.",
+  "provenance": "Login, registration, activation flow shapes and response transitions were captured from a disposable Ory Kratos OSS v26.2.0 deployment on 2026-12-24. Flow IDs, hosts, dates, identities, recovery material, passwords, and CSRF values are synthetic or redacted. Existing loginValidation, registrationValidation, and sessionAlreadyAvailable retain their earlier captured v1.3.1 provenance.",
+  "testScenario": {
+    "loginCsrf": "synthetic-login-csrf-initial-11",
+    "loginCsrfRefreshed": "synthetic-login-csrf-replacement-22",
+    "registrationCsrf": "synthetic-registration-csrf-initial-33",
+    "registrationCsrfRefreshed": "synthetic-registration-csrf-replacement-44",
+    "wrongPassword": "wrong-password",
+    "takenEmail": "taken@example.test",
+    "interruptedEmail": "ambiguous.person@example.test",
+    "serverErrorEmail": "server-error@example.test",
+    "unverifiedEmail": "unverified.person@example.test",
+    "longFlowId": "ory-long-flow",
+    "sessionExistsFlowId": "ory-existing-session-flow",
+    "sessionCheckingFlowId": "ory-existing-session-checking-flow",
+    "recoveryCode": "123456",
+    "settingsCsrf": "synthetic-settings-csrf-333",
+    "logoutToken": "synthetic-logout-token-555",
+    "replacementPassword": "Synthetic-activation-password-7182",
+    "cleanupRetryPassword": "Synthetic-activation-password-cleanup-4412",
+    "disabledEmail": "disabled.person@example.test",
+    "recoveryLink": "synthetic-link-token",
+    "longLabels": {
+      "traits.email": "Work electronic mail address issued by your organisation or its identity team",
+      "password": "Passphrase that you have not used for any other service, account or device",
+      "method": "Create the account and continue to the organisation workspace selection"
+    }
+  },
+  "recoveryCode": {
+    "id": "synthetic-recovery-flow-123",
+    "type": "browser",
+    "expires_at": "2099-04-27T16:11:52.449Z",
+    "issued_at": "2099-04-27T16:01:52.449Z",
+    "request_url": "https://kratos.example.test/admin/recovery/code",
+    "active": "code",
+    "state": "sent_email",
+    "ui": {
+      "action": "https://kratos.example.test/self-service/recovery?flow=synthetic-recovery-flow-123",
+      "method": "POST",
+      "nodes": [
+        {
+          "type": "input",
+          "group": "code",
+          "attributes": {
+            "name": "code",
+            "type": "text",
+            "required": true,
+            "pattern": "[0-9]+",
+            "disabled": false,
+            "maxlength": 6,
+            "node_type": "input"
+          },
+          "messages": [],
+          "meta": { "label": { "id": 1070010, "text": "Recovery code", "type": "info" } }
+        },
+        {
+          "type": "input",
+          "group": "code",
+          "attributes": {
+            "name": "method",
+            "type": "submit",
+            "value": "code",
+            "disabled": false,
+            "node_type": "input"
+          },
+          "messages": [],
+          "meta": { "label": { "id": 1070009, "text": "Continue", "type": "info" } }
+        }
+      ]
+    }
+  },
+  "recoveryCodeRejected": {
+    "id": "synthetic-recovery-flow-123",
+    "type": "browser",
+    "expires_at": "2099-04-27T16:11:52.449Z",
+    "issued_at": "2099-04-27T16:01:52.449Z",
+    "request_url": "https://kratos.example.test/admin/recovery/code",
+    "active": "code",
+    "state": "sent_email",
+    "ui": {
+      "action": "https://kratos.example.test/self-service/recovery?flow=synthetic-recovery-flow-123",
+      "method": "POST",
+      "messages": [{ "id": 4060006, "text": "The recovery code is invalid.", "type": "error" }],
+      "nodes": [
+        {
+          "type": "input",
+          "group": "code",
+          "attributes": {
+            "name": "code",
+            "type": "text",
+            "required": true,
+            "pattern": "[0-9]+",
+            "disabled": false,
+            "maxlength": 6,
+            "node_type": "input"
+          },
+          "messages": [],
+          "meta": { "label": { "id": 1070010, "text": "Recovery code", "type": "info" } }
+        },
+        {
+          "type": "input",
+          "group": "code",
+          "attributes": {
+            "name": "method",
+            "type": "submit",
+            "value": "code",
+            "disabled": false,
+            "node_type": "input"
+          },
+          "messages": [],
+          "meta": { "label": { "id": 1070009, "text": "Continue", "type": "info" } }
+        }
+      ]
+    }
+  },
+  "settings": {
+    "id": "synthetic-settings-flow-456",
+    "type": "browser",
+    "expires_at": "2099-04-27T16:11:52.449Z",
+    "issued_at": "2099-04-27T16:01:52.449Z",
+    "request_url": "https://kratos.example.test/self-service/recovery?flow=synthetic-recovery-flow-123&token=synthetic-link-token",
+    "state": "show_form",
+    "identity": { "id": "synthetic-identity-789", "traits": { "email": "invitee@example.test" } },
+    "ui": {
+      "action": "https://kratos.example.test/self-service/settings?flow=synthetic-settings-flow-456",
+      "method": "POST",
+      "nodes": [
+        {
+          "type": "input",
+          "group": "default",
+          "attributes": {
+            "name": "csrf_token",
+            "type": "hidden",
+            "value": "synthetic-settings-csrf-333",
+            "required": true,
+            "disabled": false,
+            "node_type": "input"
+          },
+          "messages": [],
+          "meta": {}
+        },
+        {
+          "type": "input",
+          "group": "profile",
+          "attributes": {
+            "name": "traits.email",
+            "type": "email",
+            "value": "invitee@example.test",
+            "required": true,
+            "disabled": false,
+            "node_type": "input"
+          },
+          "messages": [],
+          "meta": { "label": { "id": 1070002, "text": "E-Mail", "type": "info" } }
+        },
+        {
+          "type": "input",
+          "group": "profile",
+          "attributes": {
+            "name": "method",
+            "type": "submit",
+            "value": "profile",
+            "disabled": false,
+            "node_type": "input"
+          },
+          "messages": [],
+          "meta": { "label": { "id": 1070003, "text": "Save", "type": "info" } }
+        },
+        {
+          "type": "input",
+          "group": "password",
+          "attributes": {
+            "name": "password",
+            "type": "password",
+            "required": true,
+            "autocomplete": "new-password",
+            "disabled": false,
+            "node_type": "input"
+          },
+          "messages": [],
+          "meta": { "label": { "id": 1070001, "text": "Password", "type": "info" } }
+        },
+        {
+          "type": "input",
+          "group": "password",
+          "attributes": {
+            "name": "method",
+            "type": "submit",
+            "value": "password",
+            "disabled": false,
+            "node_type": "input"
+          },
+          "messages": [],
+          "meta": { "label": { "id": 1070003, "text": "Set password", "type": "info" } }
+        }
+      ]
+    }
+  },
+  "settingsSuccess": {
+    "id": "synthetic-settings-flow-456",
+    "type": "browser",
+    "expires_at": "2099-04-27T16:11:52.449Z",
+    "issued_at": "2099-04-27T16:01:52.449Z",
+    "request_url": "https://kratos.example.test/self-service/recovery?flow=synthetic-recovery-flow-123&token=synthetic-link-token",
+    "state": "success",
+    "identity": { "id": "synthetic-identity-789", "traits": { "email": "invitee@example.test" } },
+    "ui": {
+      "action": "https://kratos.example.test/self-service/settings?flow=synthetic-settings-success-next",
+      "method": "POST",
+      "messages": [{ "id": 1050001, "text": "Your changes have been saved!", "type": "success" }],
+      "nodes": [
+        {
+          "type": "input",
+          "group": "default",
+          "attributes": {
+            "name": "csrf_token",
+            "type": "hidden",
+            "value": "synthetic-settings-csrf-333",
+            "required": true,
+            "disabled": false,
+            "node_type": "input"
+          },
+          "messages": [],
+          "meta": {}
+        },
+        {
+          "type": "input",
+          "group": "password",
+          "attributes": {
+            "name": "method",
+            "type": "submit",
+            "value": "password",
+            "disabled": false,
+            "node_type": "input"
+          },
+          "messages": [],
+          "meta": { "label": { "id": 1070003, "text": "Save", "type": "info" } }
+        }
+      ]
+    }
+  },
+  "disabledIdentity": {
+    "error": {
+      "code": 401,
+      "status": "Unauthorized",
+      "reason": "This account was disabled.",
+      "details": { "identity_id": "synthetic-disabled-identity" },
+      "message": "identity is disabled"
+    }
+  },
   "login": {
     "id": "redacted-login-flow-id",
     "organization_id": null,

@@ -9,6 +9,24 @@ const optionalAuthSdkIds = new Set([
   'keycloak-js',
   'aws-amplify',
   'aws-amplify/auth',
+  await (async () => {
+    const manifestValue: unknown = JSON.parse(
+      (await import('node:fs')).readFileSync(path.resolve(__dirname, 'package.json'), 'utf8')
+    )
+    const isRecord = (value: unknown): value is Record<string, unknown> =>
+      typeof value === 'object' && value !== null && !Array.isArray(value)
+    if (
+      !isRecord(manifestValue) ||
+      !isRecord(manifestValue.dependencies) ||
+      !isRecord(manifestValue.devDependencies)
+    ) {
+      throw new Error('package.json must declare dependency objects for SDK resolution.')
+    }
+    return Object.hasOwn(manifestValue.dependencies, '@ory/client-fetch') ||
+      Object.hasOwn(manifestValue.devDependencies, '@ory/client-fetch')
+      ? ''
+      : '@ory/client-fetch'
+  })(),
 ])
 const optionalAuthSdkPrefix = '\0optional-auth-sdk:'
 
