@@ -256,8 +256,8 @@ vite_text, count = re.subn(r"^\s*optionalAuthSdkFallback,\n", "", vite_text, cou
 if count != 1:
     raise SystemExit("expected optional auth SDK dev fallback plugin entry")
 vite_text, count = re.subn(
-    r"// These SDKs are installed only for the selected auth provider, so skip packages\n"
-    r"// that may be absent during Vite's dev dependency scan and keep them external in builds\.\n"
+    r"// Optional auth SDKs may be absent\. Resolve installed packages and fail only when a\n"
+    r"// missing SDK is used\.\n"
     r"(?:const manifestValue: .*?\n)?const optionalAuthSdks = \[.*?\n\]\n\n",
     "",
     vite_text,
@@ -266,13 +266,10 @@ vite_text, count = re.subn(
 )
 if count != 1:
     raise SystemExit("expected optional auth SDK Vite declaration")
-for old in (
-    "    optimizeDeps: {\n      exclude: optionalAuthSdks,\n    },\n",
-    "        external: optionalAuthSdks,\n",
-):
-    if vite_text.count(old) != 1:
-        raise SystemExit(f"expected optional auth SDK Vite config: {old!r}")
-    vite_text = vite_text.replace(old, "")
+old = "    optimizeDeps: {\n      exclude: optionalAuthSdks,\n    },\n"
+if vite_text.count(old) != 1:
+    raise SystemExit(f"expected optional auth SDK Vite config: {old!r}")
+vite_text = vite_text.replace(old, "")
 manifest_import = "import { readFileSync, realpathSync } from 'node:fs'\n"
 if vite_text.count(manifest_import) != 1:
     raise SystemExit("expected the Vite manifest reader import")

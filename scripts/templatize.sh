@@ -96,7 +96,6 @@ EXCLUDE_PATTERNS=(
     "scripts/templatize-deployment.sh"
     "scripts/templatize-markdown.sh"
     "scripts/templatize-verify.sh"
-    "scripts/templatize-vite.sh"
     "scripts/profiles"
     "scripts/test/template-boot"
     "scripts/test/template-output.mjs"
@@ -176,8 +175,6 @@ source "${SCRIPT_DIR}/templatize-markdown.sh"
 source "${SCRIPT_DIR}/templatize-profiles.sh"
 # shellcheck source=scripts/templatize-verify.sh
 source "${SCRIPT_DIR}/templatize-verify.sh"
-# shellcheck source=scripts/templatize-vite.sh
-source "${SCRIPT_DIR}/templatize-vite.sh"
 
 # Step 2: Replace references in config files that become .jinja templates
 echo -e "${GREEN}[2/7] Templating config files (.jinja)...${NC}"
@@ -297,8 +294,6 @@ fi
     echo -e "${RED}ERROR: required Vite config template missing${NC}"
     exit 1
 }
-
-template_demo_optional_auth_sdk_fallback "${OUTPUT_DIR}/vite.config.ts.jinja"
 
 # Step 4: Replace references in TSX files with placeholders
 echo -e "${GREEN}[4/7] Adding placeholders to TSX files...${NC}"
