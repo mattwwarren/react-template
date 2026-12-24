@@ -55,6 +55,9 @@ function initialState() {
   return {
     currentUser: null as MockSession | null,
     failNextSessionCheck: false,
+    /** Session checks still answered before one fails; null when none will. */
+    sessionChecksBeforeFailure: null as number | null,
+    recoveryLoadFailed: false,
     holdNextSessionCheck: false,
     sessionSequence: [] as Array<MockSession | null | number>,
     recoverySubmissions: 0,

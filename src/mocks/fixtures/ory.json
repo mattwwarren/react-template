@@ -22,6 +22,11 @@
     "cleanupRetryPassword": "Synthetic-activation-password-cleanup-4412",
     "disabledEmail": "disabled.person@example.test",
     "recoveryLink": "synthetic-link-token",
+    "flakyRecoveryFlowId": "synthetic-flaky-recovery-flow",
+    "csrfRotatedPassword": "Synthetic-activation-password-csrf-5503",
+    "lostWritePassword": "Synthetic-activation-password-lost-6614",
+    "deadWritePassword": "Synthetic-activation-password-dead-7725",
+    "deadUncheckedPassword": "Synthetic-activation-password-unchecked-8836",
     "longLabels": {
       "traits.email": "Work electronic mail address issued by your organisation or its identity team",
       "password": "Passphrase that you have not used for any other service, account or device",

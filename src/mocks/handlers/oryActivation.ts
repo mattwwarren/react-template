@@ -52,11 +52,27 @@ function usedRecoveryFlow(): MockFlow {
   value.ui.nodes = structuredClone(fixture.recoveryUsedNodes) as unknown as MockFlow['ui']['nodes']
   return value
 }
+/** Writes that do not land, chosen by the password typed. */
+function refusedWrite(password: unknown): Response | null {
+  if (password === scenario.lostWritePassword) return HttpResponse.error()
+  if (password === scenario.csrfRotatedPassword)
+    return HttpResponse.json({ error: { id: 'security_csrf_violation' } }, { status: 403 })
+  if (password !== scenario.deadWritePassword && password !== scenario.deadUncheckedPassword)
+    return null
+  // Lets the check right after the write pass, so the one that fails is the exit's.
+  if (password === scenario.deadUncheckedPassword) state.sessionChecksBeforeFailure = 1
+  return HttpResponse.json({ error: { id: 'self_service_flow_expired' } }, { status: 410 })
+}
 export const oryActivationHandlers = [
   http.get(apiUrl('/__ory/self-service/recovery/flows'), ({ request }) => {
     const id = new URL(request.url).searchParams.get('id')
     if (id === 'synthetic-delayed-recovery-flow') {
       return delay(50).then(() => HttpResponse.json(activationFlow('recovery')))
+    }
+    if (id === scenario.flakyRecoveryFlowId) {
+      if (state.recoveryLoadFailed) return HttpResponse.json(activationFlow('recovery'))
+      state.recoveryLoadFailed = true
+      return new HttpResponse(null, { status: 500 })
     }
     if (id !== fixture.recoveryCode.id) {
       return HttpResponse.json({ error: { id: 'self_service_flow_expired' } }, { status: 410 })
@@ -168,7 +184,7 @@ export const oryActivationHandlers = [
     if (!state.currentUser)
       return HttpResponse.json({ error: { id: 'session_inactive' } }, { status: 401 })
     if (
-      flowId !== fixture.settings.id ||
+      (flowId !== fixture.settings.id && flowId !== scenario.restartedSettingsId) ||
       !body ||
       body.method !== 'password' ||
       body.csrf_token !== scenario.settingsCsrf
@@ -180,6 +196,8 @@ export const oryActivationHandlers = [
       rejected.ui.messages = [{ id: 4000001, text: 'Use a stronger password.', type: 'error' }]
       return HttpResponse.json(rejected, { status: 400 })
     }
+    const refused = refusedWrite(body.password)
+    if (refused) return refused
     if (body.password === scenario.replacementPassword) {
       setMockSession(
         makeSession(

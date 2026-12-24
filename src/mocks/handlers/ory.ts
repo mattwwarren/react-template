@@ -114,6 +114,10 @@ export const oryHandlers = [
       return new HttpResponse(null, { status: 500 })
     }
     if (state.holdNextSessionCheck) await delay('infinite')
+    if (state.sessionChecksBeforeFailure !== null && state.sessionChecksBeforeFailure-- === 0) {
+      state.sessionChecksBeforeFailure = null
+      return new HttpResponse(null, { status: 500 })
+    }
     if (state.failNextSessionCheck) {
       state.failNextSessionCheck = false
       return new HttpResponse(null, { status: 500 })

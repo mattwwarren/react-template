@@ -15,6 +15,10 @@ import {
 // Acceptance: a used or expired invitation says to ask for a new one and offers the way back.
 // Acceptance: a failed sign-out can be retried; a reload after the save signs out only on request.
 // Acceptance: a direct or unauthorized /settings visit never offers the password form.
+// Acceptance: a failed load or session check is retried from the keyboard.
+// Acceptance: an out-of-date or unconfirmed write says so, and can be submitted again.
+// Acceptance: a refused write leaves no form and one way out.
+// Acceptance: going back after activation offers no password or code form and no dashboard.
 
 async function submitValue(page: Page, label: RegExp, value: string, button: RegExp) {
   await typeAt(page, page.getByLabel(label), value)
@@ -141,6 +145,76 @@ for (const { size, width, height } of VIEWPORTS) {
       await expect(page.getByRole('alert')).toContainText(/invitation session has ended/i)
       await expect(page.getByLabel(/^password$/i)).toHaveCount(0)
       await inspect(page, testInfo, `activation-settings-unauthorized-${size}`)
+    })
+
+    test('a failed load is retried', async ({ page }, testInfo) => {
+      await page.goto('/recovery?flow=synthetic-flaky-recovery-flow')
+      const again = page.getByRole('button', { name: /try again/i })
+      await expect(again).toBeVisible()
+      await inspect(page, testInfo, `activation-load-failed-${size}`)
+      await tabTo(page, again)
+      await page.keyboard.press('Enter')
+      await expect(page.getByLabel(/recovery code/i)).toBeVisible()
+    })
+
+    for (const [state, password, notice] of [
+      ['csrf-restart', SYNTHETIC.activationPasswordCsrfRotated, /nothing was changed/i],
+      ['unconfirmed', SYNTHETIC.activationPasswordLost, /could not confirm whether/i],
+    ] as const) {
+      test(`a ${state} write is announced and submitted again`, async ({ page }, testInfo) => {
+        await reachPassword(page)
+        await submitValue(page, /^password$/i, password, /set password/i)
+        await expect(page.getByText(notice)).toBeFocused()
+        await expect(page.getByLabel(/^password$/i)).toHaveValue('')
+        await inspect(page, testInfo, `activation-${state}-${size}`)
+        await submitValue(page, /^password$/i, SYNTHETIC.activationPassword, /set password/i)
+        await expect(page).toHaveURL('/login')
+      })
+    }
+
+    test('a refused write leaves only the way out', async ({ page }, testInfo) => {
+      await reachPassword(page)
+      await submitValue(page, /^password$/i, SYNTHETIC.activationPasswordDead, /set password/i)
+      await expect(page.getByRole('alert')).toContainText(/password was not changed/i)
+      await expect(page.getByLabel(/^password$/i)).toHaveCount(0)
+      const signOut = page.getByRole('button', { name: /sign out and go to sign in/i })
+      await expect(signOut).toBeVisible()
+      await inspect(page, testInfo, `activation-write-refused-${size}`)
+      await tabTo(page, signOut)
+      await page.keyboard.press('Enter')
+      await expect(page).toHaveURL('/login')
+    })
+
+    test('a failed session check on a dead form is repeated', async ({ page }, testInfo) => {
+      await reachPassword(page)
+      await submitValue(
+        page,
+        /^password$/i,
+        SYNTHETIC.activationPasswordDeadUnchecked,
+        /set password/i
+      )
+      const check = page.getByRole('button', { name: /check again/i })
+      await expect(check).toBeVisible()
+      await inspect(page, testInfo, `activation-check-failed-${size}`)
+      await tabTo(page, check)
+      await page.keyboard.press('Enter')
+      await expect(page.getByRole('button', { name: /sign out and go to sign in/i })).toBeVisible()
+    })
+
+    test('going back after activation offers nothing to resubmit', async ({ page }, testInfo) => {
+      const requests = trackOryRequests(page)
+      await page.goto('/login')
+      await expect(page.getByRole('heading', { name: /sign in/i })).toBeVisible()
+      await reachPassword(page)
+      await submitValue(page, /^password$/i, SYNTHETIC.activationPassword, /set password/i)
+      await expect(page).toHaveURL('/login')
+      await page.goBack()
+      await expect(page.getByRole('heading', { name: /sign in/i })).toBeVisible()
+      await expect(page.getByRole('button', { name: /set password|continue/i })).toHaveCount(0)
+      await expect(page.getByLabel(/recovery code/i)).toHaveCount(0)
+      await expect(page.getByRole('heading', { name: /dashboard/i })).toHaveCount(0)
+      await inspect(page, testInfo, `activation-back-${size}`)
+      expect(requests.settingsSubmissions).toBe(1)
     })
   })
 }

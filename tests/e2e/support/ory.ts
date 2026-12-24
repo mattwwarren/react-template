@@ -24,6 +24,10 @@ export const SYNTHETIC = {
   activationPasswordReplacement: 'Synthetic-activation-password-7182',
   activationPasswordCleanupRetry: 'Synthetic-activation-password-cleanup-4412',
   settingsCsrf: 'synthetic-settings-csrf-333',
+  activationPasswordCsrfRotated: 'Synthetic-activation-password-csrf-5503',
+  activationPasswordLost: 'Synthetic-activation-password-lost-6614',
+  activationPasswordDead: 'Synthetic-activation-password-dead-7725',
+  activationPasswordDeadUnchecked: 'Synthetic-activation-password-unchecked-8836',
 }
 
 export const RECOVERY_FLOW_ID = 'synthetic-recovery-flow-123'
