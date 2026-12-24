@@ -116,4 +116,9 @@ Minimal keeps `src/main.tsx`, `src/App.tsx`, tokens and UI components, `ErrorBou
 
 ## Testing
 
+<!-- profile:demo -->
 `npm run test:e2e` uses deterministic mock auth and MSW. It does not test the saved plain `npm run dev` settings. The full CI gate runs unit coverage, type generation checks, lint, E2E and the remaining harness checks for the selected profile.
+<!-- profile:minimal
+`npm run test:e2e` starts `npm run dev:mock`. It does not test the saved plain `npm run dev` settings. The full CI gate runs unit coverage, type generation checks, lint, E2E and the remaining harness checks for the selected profile.
+-->
+<!-- profile:end -->

@@ -73,9 +73,10 @@ for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
 
 if state is not None:
     fail("end", "unterminated profile block")
-if pending:
-    output.append(pending)
-path.write_text("\n".join(output) + "\n", encoding="utf-8")
+
+# When a block ends the file, its closing tag follows the last newline, so
+# neither profile renders an extra blank line.
+path.write_text("\n".join(output) + "\n" + pending, encoding="utf-8")
 PY
 }
 

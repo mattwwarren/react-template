@@ -205,6 +205,14 @@ function assertMinimal(root, mocks, port = 5174) {
   assert.ok(files.includes('.husky/pre-commit'), 'minimal lost the pre-commit hook')
   assert.match(text(join(root, 'src/mocks/handlers/index.ts')), /RequestHandler\[\]\s*=\s*\[\]/)
   assert.match(text(join(root, 'README.md')), /Minimal React project/)
+  // Root guides must not describe auth, demo data or modules this profile does not ship.
+  // UX-CONVENTIONS.md is a harness file that both profiles keep byte-for-byte.
+  const guides = files.filter((file) => !file.includes('/') && file.endsWith('.md') && file !== 'UX-CONVENTIONS.md')
+  for (const path of guides) {
+    assert.doesNotMatch(text(join(root, path)),
+      /mock auth|mock sign-in|demo auth|faker|seeded|demo data with|src\/api\/types\.ts|fetchApi|src\/hooks|src\/mocks\/factories|src\/features\/(?:\*|users|organizations)|DeleteConfirmDialog|DataTable|UploadDialog|users-create|tests\/e2e\/(?:users|accessibility)\.spec/i,
+      `demo-only statement in minimal ${path}`)
+  }
   assert.match(text(join(root, 'src/App.tsx')), /<main[\s\S]*<h1[\s\S]*document\.title/)
   assert.doesNotMatch(text(join(root, 'src/App.tsx')), /AuthProvider|SocketProvider|fetch\(|<nav/i)
   assert.doesNotMatch(text(join(root, 'vite.config.ts')), /optionalAuthSdkFallback|optional-auth-sdk-fallback/)

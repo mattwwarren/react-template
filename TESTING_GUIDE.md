@@ -5,7 +5,12 @@ This project uses Vitest, Testing Library, MSW, Playwright and the shared qualit
 ## Test Architecture
 
 - **Unit and component tests** use Vitest and Testing Library. The setup starts the MSW Node server and resets mutable handlers between tests.
+<!-- profile:demo -->
 - **Browser E2E** uses Playwright and the development server with `dev:mock`. Demo auth is forced to deterministic mock sign-in for this suite, independent of the selected development provider.
+<!-- profile:minimal
+- **Browser E2E** uses Playwright and the development server with `dev:mock`.
+-->
+<!-- profile:end -->
 <!-- template-only:start -->
 - **Plain development boot** is checked separately with `npm run dev`. That probe clears inherited `VITE_*` and E2E variables so it can verify the generated `port`, `api_url` and `use_mocks` answers without forcing them.
 <!-- template-only:end -->

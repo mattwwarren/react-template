@@ -52,9 +52,19 @@ tests/e2e/               Public home accessibility and reflow checks
 - Never hand-write generated API types. Use the bundled OpenAPI snapshot or the same explicit `OPENAPI_FILE` for generation and checking.
 - Use shadcn/ui and design tokens; do not add raw colors, one-off controls or suppression comments.
 - Use TanStack Query for server data in profiles that include data features.
+<!-- profile:demo -->
 - MSW is the shared mock system. Seed demo factories with `faker.seed(12345)` and keep browser and unit handler state resettable.
+<!-- profile:minimal
+- MSW is the shared mock system. Add one handler module per resource and keep browser and unit handler state resettable.
+-->
+<!-- profile:end -->
 - Use strict TypeScript and preserve the existing compiler and coverage thresholds.
+<!-- profile:demo -->
 - Run `scripts/ci-local.sh` for the full gate. Ordinary Playwright runs use mock auth and `dev:mock`.
+<!-- profile:minimal
+- Run `scripts/ci-local.sh` for the full gate. Ordinary Playwright runs use `dev:mock`.
+-->
+<!-- profile:end -->
 <!-- template-only:start -->
 - Template boot checks exercise plain `npm run dev` separately.
 <!-- template-only:end -->

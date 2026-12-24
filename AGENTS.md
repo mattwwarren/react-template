@@ -52,8 +52,18 @@
 - Never hand-write API types; use the bundled OpenAPI snapshot or one matching `OPENAPI_FILE` for generation and checking.
 - Use shadcn/ui components and design tokens. Do not suppress checks, add axe allowlist entries, or raise ratchets.
 - Use TanStack Query for server data where the selected profile includes data features; do not add manual fetch/useEffect data paths.
+<!-- profile:demo -->
 - MSW is the only mock system. Keep the handler list resettable and seed demo data with 12345.
+<!-- profile:minimal
+- MSW is the only mock system. Keep the handler list resettable and add one handler module per resource.
+-->
+<!-- profile:end -->
+<!-- profile:demo -->
 - E2E runs with deterministic mock auth and MSW.
+<!-- profile:minimal
+- E2E runs against `dev:mock`; MSW starts with no handlers.
+-->
+<!-- profile:end -->
 <!-- template-only:start -->
 - The separate generated boot check uses plain `npm run dev` without overriding profile answers.
 <!-- template-only:end -->

@@ -406,7 +406,12 @@ The rationale behind each of these, and the failure modes they exist to prevent,
 
 1. Server state lives in TanStack Query; no hand-rolled fetch/useEffect.
 2. API types come from a generated, tracked snapshot of a verified backend
+<!-- profile:demo -->
    OpenAPI subset; `api/` modules stay thin wrappers over `fetchApi()`.
+<!-- profile:minimal
+   OpenAPI subset; never hand-write them.
+-->
+<!-- profile:end -->
 <!-- profile:demo -->
 3. Auth is cookie-based; provider choice is a runtime env switch with a
    safe mock fallback; no client-held tokens or refresh logic.
@@ -435,7 +440,12 @@ The rationale behind each of these, and the failure modes they exist to prevent,
    type-only line edit. Prefix each such line immediately with
    `// shadcn-patch(exactOptionalPropertyTypes): <why>`; the parity test permits
    only the exact marked edits in `src/components/ui/__tests__/shadcn-patch-markers.test.ts`.
+<!-- profile:demo -->
 6. MSW is the only mock layer; factories are seeded and deterministic.
+<!-- profile:minimal
+6. MSW is the only mock layer.
+-->
+<!-- profile:end -->
 <!-- profile:demo -->
 7. Only the integration Playwright tier talks to a real backend.
 <!-- profile:minimal
@@ -447,11 +457,31 @@ The rationale behind each of these, and the failure modes they exist to prevent,
 
 ## 7. Principles
 
+<!-- profile:demo -->
 1. **Server state ownership** — TanStack Query owns all server state (caching, invalidation, retries) so no feature reinvents that machinery via hand-rolled `useEffect`+`fetch`. Governs `src/hooks/*.ts`, `src/features/**`. Cross-refs Invariant 1.
+<!-- profile:minimal
+1. **Server state ownership** — TanStack Query owns all server state (caching, invalidation, retries) so no feature reinvents that machinery via hand-rolled `useEffect`+`fetch`. Governs server data added under `src/`. Cross-refs Invariant 1.
+-->
+<!-- profile:end -->
+<!-- profile:demo -->
 2. **Generated contracts** — `src/api/types.ts` only ever aliases `src/api/generated/types.ts`, a tracked snapshot generated from the bundled subset verified against the backend's OpenAPI wire shapes. The backend remains the contract authority; `OPENAPI_FILE` selects a local export, while `npm run check:types` checks the chosen spec without changing the snapshot. Governs `src/api/generated/`, `src/api/types.ts` and `tests/fixtures/openapi-stub.json`. Cross-refs Invariant 2 and §8.1.
+<!-- profile:minimal
+2. **Generated contracts** — `src/api/generated/types.ts` is a tracked snapshot generated from the bundled subset verified against the backend's OpenAPI wire shapes. The backend remains the contract authority; `OPENAPI_FILE` selects a local export, while `npm run check:types` checks the chosen spec without changing the snapshot. Governs `src/api/generated/` and `tests/fixtures/openapi-stub.json`. Cross-refs Invariant 2 and §8.1.
+-->
+<!-- profile:end -->
+<!-- profile:demo -->
 3. **CLI-refreshed primitives** — shadcn/ui primitives are added/upgraded through the CLI, followed by the pinned Biome pass; review the complete output because registry refreshes can change behavior as well as styling. Other direct edits are forbidden except two recorded form colour-role substitutions and minimal type-only lines prefixed immediately by `// shadcn-patch(exactOptionalPropertyTypes): <why>` (Invariant 5). The parity test hashes clean CLI output and permits only these exact exceptions; renew hashes from unpatched CLI output after a deliberate refresh. Recorded token-role edits: `src/components/ui/form.tsx` (`FormLabel`, `FormMessage`; guarded by the dark `users-create-dialog-errors` scan). Governs `src/components/ui/`. Cross-refs Invariant 5 and §8.2.
+<!-- profile:minimal
+3. **CLI-refreshed primitives** — shadcn/ui primitives are added/upgraded through the CLI, followed by the pinned Biome pass; review the complete output because registry refreshes can change behavior as well as styling. Other direct edits are forbidden except two recorded form colour-role substitutions and minimal type-only lines prefixed immediately by `// shadcn-patch(exactOptionalPropertyTypes): <why>` (Invariant 5). The parity test hashes clean CLI output and permits only these exact exceptions; renew hashes from unpatched CLI output after a deliberate refresh. Recorded token-role edits: `src/components/ui/form.tsx` (`FormLabel`, `FormMessage`). Governs `src/components/ui/`. Cross-refs Invariant 5 and §8.2.
+-->
+<!-- profile:end -->
 4. **Deliberate tooling bumps** — Biome is pinned exact and bumped only in a change that also fixes whatever the new default ruleset newly flags, so a minor release can't fail CI on an unrelated PR days later. Governs `package.json` (`"//biome"` comment), `biome.json`; precedent `d333fa9` (#7/#27). Cross-refs Invariant 8 and §8.3.
+<!-- profile:demo -->
 5. **Single mock layer** — MSW is the only mock implementation, shared byte-for-byte between the browser (`main.tsx`, gated on `VITE_USE_MOCKS`) and tests (`src/test/setup.ts`), seeded via `faker.seed(12345)`, so dev and test data can't silently diverge. Governs `src/mocks/factories/`, `src/mocks/handlers/`. Cross-refs Invariant 6 and §8.4.
+<!-- profile:minimal
+5. **Single mock layer** — MSW is the only mock implementation, shared byte-for-byte between the browser (`main.tsx`, gated on `VITE_USE_MOCKS`) and tests (`src/test/setup.ts`), so dev and test behavior can't silently diverge. Governs `src/mocks/`. Cross-refs Invariant 6 and §8.4.
+-->
+<!-- profile:end -->
 
 ## 8. Anti-patterns
 
@@ -463,7 +493,12 @@ The rationale behind each of these, and the failure modes they exist to prevent,
 <!-- profile:end -->
 2. **Hand-edited shadcn primitives** — editing a file under `src/components/ui/` directly (business logic, prop renames, style overrides) instead of composing around it from `src/components/shared/` or a feature directory. Neither a recorded token-role edit listed in §7.3 nor a minimal type-only line with its required adjacent marker and parity-test coverage (Invariant 5) is this anti-pattern. Governs `src/components/ui/`.
 3. **Undeliberate pinned-dependency bumps** — bumping Biome (or any future pinned-exact tool) in a commit that doesn't also resolve what the new version newly flags, deferring fallout to an unrelated PR's CI run. Governs `package.json`, `biome.json`.
+<!-- profile:demo -->
 4. **A second mock/fixture mechanism** — per-test `fetch` mocks, a second faker seed, or any handler bypassing `src/mocks/handlers/`, because it immediately diverges from the dataset every other test and the dev-mode session share. Governs `src/mocks/`, `tests/`.
+<!-- profile:minimal
+4. **A second mock/fixture mechanism** — per-test `fetch` mocks or any handler bypassing `src/mocks/handlers/`, because it immediately diverges from the dataset every other test and the dev-mode session share. Governs `src/mocks/`, `tests/`.
+-->
+<!-- profile:end -->
 <!-- template-only:start -->
 5. **A profile answer without a complete generated tree or gate** — adding or changing a profile requires a closed staging inventory, explicit absence checks, saved-answer coverage and a fresh full gate for every supported profile and relevant answer combination. Runtime switches alone do not remove code from generated output. Governs `copier.yaml`, `scripts/templatize-profiles.sh` and `.github/workflows/validate-template.yml`.
 <!-- template-only:end -->
