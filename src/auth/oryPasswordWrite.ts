@@ -15,8 +15,8 @@ import { oryResponseBody, oryResponseStatus } from './oryResponse'
 export type OryPasswordOutcome =
   | { kind: 'saved' }
   | { kind: 'flow'; flow: SettingsFlow; unconfirmed: boolean }
-  /** Kratos refuses this form for good. */
-  | { kind: 'dead' }
+  /** No write can come from this form again; an earlier one may still be unconfirmed. */
+  | { kind: 'dead'; unconfirmed?: boolean }
   /** The CSRF cookie rotated: only a new settings flow can take a write. */
   | { kind: 'restart'; flowId: string }
   | { kind: 'unconfirmed' }
@@ -46,7 +46,8 @@ async function isCsrfViolation(failure: unknown): Promise<boolean> {
 
 export async function writeOryPassword(input: OryPasswordWrite): Promise<OryPasswordOutcome> {
   const { client, flowId, csrfToken, fields, binding, isCurrent, reconcileFirst } = input
-  const current = await (await createUncachedOryClient()).toSession()
+  const current = await readOrySession(await createUncachedOryClient())
+  if (!current) return { kind: 'dead', unconfirmed: reconcileFirst }
   if (compareOryActivationSession(binding, current) !== 'match') return { kind: 'session-changed' }
   if (reconcileFirst) {
     const latest = await readSettingsFlow(client, flowId).catch(() => null)

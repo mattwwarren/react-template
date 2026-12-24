@@ -37,6 +37,8 @@ const UNCONFIRMED =
 const SAVED = 'Your password was saved. Sign in with your new password.'
 const DEAD =
   'Your password was not changed and this form can no longer be used. Ask the operator for a new invitation.'
+const DEAD_UNCONFIRMED =
+  'We could not confirm whether your password changed, and this form can no longer be used. Try signing in with the new password, or ask the operator for a new invitation.'
 const USED_UP =
   'This invitation can no longer be used: it was already used, has expired or was tried too many times. Ask the operator for a new invitation.'
 
@@ -245,7 +247,7 @@ export function useOryActivation(
         inFlight.current = false
         await cleanupRef.current()
       } else if (outcome.kind === 'dead') {
-        setDeadForm(DEAD)
+        setDeadForm(outcome.unconfirmed ? DEAD_UNCONFIRMED : DEAD)
       } else if (outcome.kind === 'unconfirmed') {
         unconfirmed.current = true
         repeat(UNCONFIRMED)
