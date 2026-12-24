@@ -58,6 +58,7 @@ function initialState() {
     /** Session checks still answered before one fails; null when none will. */
     sessionChecksBeforeFailure: null as number | null,
     recoveryLoadFailed: false,
+    failNextSettingsRead: false,
     holdNextSessionCheck: false,
     sessionSequence: [] as Array<MockSession | null | number>,
     recoverySubmissions: 0,

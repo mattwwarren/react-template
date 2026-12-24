@@ -102,6 +102,10 @@ export const oryActivationHandlers = [
     const id = new URL(request.url).searchParams.get('id')
     if (!state.currentUser)
       return HttpResponse.json({ error: { id: 'session_inactive' } }, { status: 401 })
+    if (state.failNextSettingsRead) {
+      state.failNextSettingsRead = false
+      return HttpResponse.error()
+    }
     if (id !== fixture.settings.id && id !== scenario.restartedSettingsId) {
       return HttpResponse.json({ error: { id: 'self_service_flow_expired' } }, { status: 410 })
     }
@@ -195,6 +199,13 @@ export const oryActivationHandlers = [
       const rejected = activationFlow('settings')
       rejected.ui.messages = [{ id: 4000001, text: 'Use a stronger password.', type: 'error' }]
       return HttpResponse.json(rejected, { status: 400 })
+    }
+    // The write lands, but its answer and the read after it are lost, and the first sign-out fails.
+    if (body.password === scenario.landedLostPassword) {
+      setMockPasswordSaved()
+      state.failNextSettingsRead = true
+      state.failNextLogoutCompletion = true
+      return HttpResponse.error()
     }
     const refused = refusedWrite(body.password)
     if (refused) return refused

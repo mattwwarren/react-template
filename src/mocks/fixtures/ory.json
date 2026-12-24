@@ -27,6 +27,7 @@
     "lostWritePassword": "Synthetic-activation-password-lost-6614",
     "deadWritePassword": "Synthetic-activation-password-dead-7725",
     "deadUncheckedPassword": "Synthetic-activation-password-unchecked-8836",
+    "landedLostPassword": "Synthetic-activation-password-landed-9947",
     "longLabels": {
       "traits.email": "Work electronic mail address issued by your organisation or its identity team",
       "password": "Passphrase that you have not used for any other service, account or device",

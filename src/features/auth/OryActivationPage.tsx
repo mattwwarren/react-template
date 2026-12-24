@@ -144,7 +144,7 @@ function OryActivationScreen({ operation }: OryActivationPageProps): React.React
           ) : activation.phase === 'session-changed' ? (
             <div className="space-y-4">
               <p className="text-sm text-destructive-text" role="alert">
-                {SESSION_CHANGED}
+                {[activation.savedNotice, SESSION_CHANGED].filter(Boolean).join(' ')}
               </p>
               <Link
                 className="inline-flex min-h-11 items-center text-sm font-medium text-primary underline"
@@ -156,7 +156,9 @@ function OryActivationScreen({ operation }: OryActivationPageProps): React.React
           ) : activation.phase === 'cleanup' ? (
             <div className="space-y-4">
               <p className="text-sm text-muted-foreground" role="status">
-                {activation.signOutError ?? 'Ending the temporary invitation session.'}
+                {activation.savedNotice}{' '}
+                {activation.signOutError ??
+                  'Ending the temporary invitation session before sign-in.'}
               </p>
               {activation.signOutError && !activation.isSubmitting ? (
                 <Button className="min-h-11 w-full" onClick={() => void activation.retryCleanup()}>

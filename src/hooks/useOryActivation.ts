@@ -67,6 +67,8 @@ export function useOryActivation(
   // Separate channels, so what one view says never leaks into another.
   const [formError, setFormError] = useState<string | null>(initialError)
   const [signOutError, setSignOutError] = useState<string | null>(null)
+  // Which password Kratos holds, kept for every view that follows the write.
+  const [savedNotice, setSavedNotice] = useState<string | null>(null)
   const [deadForm, setDeadForm] = useState<string | null>(null)
   // Stable, so callbacks built on it do not change on every render.
   const queryKey = useMemo(
@@ -254,8 +256,7 @@ export function useOryActivation(
         const earlier = outcome.kind === 'saved-earlier'
         saved.current = earlier ? 'earlier' : 'current'
         setPhase('cleanup')
-        const result = earlier ? ORY_EARLIER_PASSWORD_SAVED : 'Password set.'
-        setFormError(`${result} Ending the temporary invitation session before sign-in.`)
+        setSavedNotice(earlier ? ORY_EARLIER_PASSWORD_SAVED : 'Password set.')
         inFlight.current = false
         await cleanupRef.current()
       } else if (outcome.kind === 'dead') {
@@ -366,6 +367,7 @@ export function useOryActivation(
     isSubmitting: busy,
     formError,
     signOutError,
+    savedNotice,
     fatalError,
     isAlreadySaved: queryError instanceof AlreadySavedError,
     canRetryLoad,

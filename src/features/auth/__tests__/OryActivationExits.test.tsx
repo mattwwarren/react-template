@@ -265,4 +265,47 @@ describe('Ory invite activation exits', () => {
     expect(screen.getAllByRole('alert')).toHaveLength(1)
     expect(screen.queryByText(/nothing was changed/i)).not.toBeInTheDocument()
   })
+
+  async function saveEarlierThen(password: string) {
+    const view = await reachPassword()
+    server.use(
+      http.post(SETTINGS_UPDATE, () => HttpResponse.error()),
+      http.get(SETTINGS_FLOW, () => HttpResponse.error(), { once: true })
+    )
+    await setPassword(view.user)
+    await screen.findByText(/could not confirm whether the password/i)
+    const saved = structuredClone(fixture.settingsSuccess)
+    saved.ui.action = `${SDK_URL}/self-service/settings?flow=next`
+    server.use(http.get(SETTINGS_FLOW, () => HttpResponse.json(saved)))
+    await setPassword(view.user, password)
+    return view
+  }
+
+  const notApplied = /earlier attempt was saved\. the one you just entered was not applied/i
+
+  it('keeps saying the earlier password was saved after sign-out fails', async () => {
+    server.use(http.get(LOGOUT_UPDATE, () => new HttpResponse(null, { status: 500 })))
+
+    await saveEarlierThen(REPLACEMENT_PASSWORD)
+
+    expect(await screen.findByRole('button', { name: /retry cleanup/i })).toBeInTheDocument()
+    expect(screen.getByText(notApplied)).toHaveTextContent(/sign-out could not be verified/i)
+  })
+
+  it('keeps saying the earlier password was saved when the sign-in changed', async () => {
+    server.use(
+      http.get(LOGOUT_UPDATE, () => {
+        setMockSession(
+          makeSession('other@example.test', 'synthetic-other-session', 'synthetic-other-identity')
+        )
+        return new HttpResponse(null, { status: 500 })
+      })
+    )
+
+    await saveEarlierThen(REPLACEMENT_PASSWORD)
+
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent(/sign-in changed during activation/i)
+    expect(alert).toHaveTextContent(notApplied)
+  })
 })

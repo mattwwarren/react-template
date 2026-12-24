@@ -28,6 +28,7 @@ export const SYNTHETIC = {
   activationPasswordLost: 'Synthetic-activation-password-lost-6614',
   activationPasswordDead: 'Synthetic-activation-password-dead-7725',
   activationPasswordDeadUnchecked: 'Synthetic-activation-password-unchecked-8836',
+  activationPasswordLandedLost: 'Synthetic-activation-password-landed-9947',
 }
 
 export const RECOVERY_FLOW_ID = 'synthetic-recovery-flow-123'

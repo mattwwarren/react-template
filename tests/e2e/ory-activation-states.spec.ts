@@ -19,6 +19,7 @@ import {
 // Acceptance: an out-of-date or unconfirmed write says so, and can be submitted again.
 // Acceptance: a refused write leaves no form and one way out.
 // Acceptance: going back after activation offers no password or code form and no dashboard.
+// Acceptance: a password saved by an earlier attempt is said so, even when sign-out then fails.
 
 async function submitValue(page: Page, label: RegExp, value: string, button: RegExp) {
   await typeAt(page, page.getByLabel(label), value)
@@ -199,6 +200,36 @@ for (const { size, width, height } of VIEWPORTS) {
       await tabTo(page, check)
       await page.keyboard.press('Enter')
       await expect(page.getByRole('button', { name: /sign out and go to sign in/i })).toBeVisible()
+    })
+
+    test('an earlier saved password stays explained through a failed sign-out', async ({
+      page,
+    }, testInfo) => {
+      await reachPassword(page)
+      await submitValue(
+        page,
+        /^password$/i,
+        SYNTHETIC.activationPasswordLandedLost,
+        /set password/i
+      )
+      await expect(page.getByText(/could not confirm whether/i)).toBeFocused()
+      await submitValue(
+        page,
+        /^password$/i,
+        SYNTHETIC.activationPasswordReplacement,
+        /set password/i
+      )
+      const retry = page.getByRole('button', { name: /retry cleanup/i })
+      await expect(retry).toBeVisible()
+      await expect(
+        page.getByRole('status').filter({ hasText: /earlier attempt was saved.*not applied/i })
+      ).toBeVisible()
+      await expectNoHorizontalOverflow(page)
+      await inspect(page, testInfo, `activation-saved-earlier-cleanup-failed-${size}`)
+      await tabTo(page, retry)
+      await page.keyboard.press('Enter')
+      await expect(page).toHaveURL('/login')
+      await expect(page.getByText(/sign in with the earlier password/i)).toBeVisible()
     })
 
     test('going back after activation offers nothing to resubmit', async ({ page }, testInfo) => {
