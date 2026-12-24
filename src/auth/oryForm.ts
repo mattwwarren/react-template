@@ -60,11 +60,9 @@ export interface OryFlowView extends OryFormView {
   expiresAt: number
 }
 
-/** A form problem whose message is safe to show to the user. */
+/** A form problem whose message is safe to show to the user; `field` names its control, if any. */
 export class OryFormError extends Error {
-  /** The control the message is about, when it is about one. */
   readonly field: 'code' | 'password' | undefined
-
   constructor(message: string, field?: 'code' | 'password') {
     super(message)
     this.field = field
