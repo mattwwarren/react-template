@@ -36,7 +36,7 @@ jobs:
             project_name: Test Project
             slug: test-project
             provider_arg: '--data auth_provider=mock'
-          - name: auth-ory-hosted
+          - name: auth-ory
             profile: demo
             provider: ory
             ory_hosted_ui: 'true'
