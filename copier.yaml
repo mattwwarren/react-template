@@ -26,6 +26,7 @@ _exclude:
   - "scripts/templatize-deployment.sh"
   - "scripts/templatize-markdown.sh"
   - "scripts/templatize-verify.sh"
+  - "scripts/templatize-vite.sh"
   - "scripts/test/copier-update-profiles.sh"
   - "scripts/test/copier-answers.py"
   - "scripts/test/copier-update.sh"
