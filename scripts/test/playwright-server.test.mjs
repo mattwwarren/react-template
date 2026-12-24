@@ -95,6 +95,7 @@ test("shared config enforces ownership, identity and bounded CI policy", {
   assert.doesNotMatch(local.webServer.command, /--strictPort/);
   assert.equal(local.webServer.wait.stdout.source, "E2E_SERVER_READY port=(?<boundPort>\\d+)\\n");
   assert.equal(local.metadata.e2eServer.mock, true);
+  assert.equal(local.webServer.env.VITE_AUTH_PROVIDER, "mock");
   assert.match(local.metadata.e2eServer.id, /^[0-9a-f-]{36}$/);
   assert.equal(local.metadata.e2eServer.rootSha256, identity(root, "fresh-id").rootSha256);
   assert.equal(REUSABLE_ID, "e2e-reusable-mock");
@@ -126,6 +127,7 @@ test("shared config enforces ownership, identity and bounded CI policy", {
   assert.equal(smoke.webServer.reuseExistingServer, false);
   assert.equal(smoke.retries, 0);
   assert.equal(smoke.webServer.env.VITE_USE_MOCKS, "false");
+  assert.equal(smoke.webServer.env.VITE_AUTH_PROVIDER, "mock");
 });
 
 test("CI retries keep the verified origin stable across workers", { timeout: 60000 }, async () => {

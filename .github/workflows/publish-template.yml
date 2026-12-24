@@ -116,10 +116,23 @@ jobs:
         run: |
           VERSION="${{ github.ref_name }}"
           VERSION="${VERSION#v}"  # Strip 'v' prefix if present
+          python3 - "$VERSION" <<'PY'
+          import re
+          import sys
+          from pathlib import Path
 
-          cd .templatized
-          npm version "$VERSION" --no-git-tag-version --allow-same-version
-          echo "Updated version to $VERSION"
+          version = sys.argv[1]
+          if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?", version):
+              raise SystemExit(f"Invalid release version: {version!r}")
+          for profile in ("demo", "minimal"):
+              path = Path(".templatized") / profile / "package.json.jinja"
+              text = path.read_text(encoding="utf-8")
+              updated, count = re.subn(r'(?m)^  "version": "[^"]+",$', f'  "version": "{version}",', text)
+              if count != 1:
+                  raise SystemExit(f"Expected one package version in {path}, found {count}")
+              path.write_text(updated, encoding="utf-8")
+          print(f"Updated demo and minimal package versions to {version}")
+          PY
 
       - name: Verify templatization output
         run: |
@@ -131,21 +144,24 @@ jobs:
             exit 1
           fi
 
-          # Check for Jinja2 syntax in key files (react-template uses .jinja suffix)
-          if ! grep -q "{{ project_slug }}" ".templatized/package.json.jinja"; then
-            echo "ERROR: package.json.jinja missing template variables"
+          for profile in demo minimal; do
+            package=".templatized/$profile/package.json.jinja"
+            index=".templatized/$profile/index.html.jinja"
+            if ! grep -q '"name": "{{ project_slug }}"' "$package"; then
+              echo "ERROR: $package missing project_slug"
+              exit 1
+            fi
+            if ! grep -qF '<title>{{ project_name }}</title>' "$index"; then
+              echo "ERROR: $index missing project_name title"
+              exit 1
+            fi
+          done
+          if ! grep -qF 'containerPort: {{ port }}' ".templatized/demo/devspace.yaml.jinja"; then
+            echo "ERROR: demo DevSpace file missing port template"
             exit 1
           fi
-
-          # Verify devspace.yaml was templatized
-          if ! grep -q "{{ project_slug }}" ".templatized/devspace.yaml.jinja"; then
-            echo "ERROR: devspace.yaml.jinja missing template variables"
-            exit 1
-          fi
-
-          # Verify index.html title uses project_name
-          if ! grep -qF '<title>{{ project_name }}</title>' ".templatized/index.html.jinja"; then
-            echo "ERROR: index.html.jinja missing project_name title variable"
+          if [[ -e ".templatized/minimal/devspace.yaml.jinja" || -e ".templatized/minimal/docker/Dockerfile.jinja" ]]; then
+            echo "ERROR: deployment assets leaked into minimal profile"
             exit 1
           fi
 
@@ -173,19 +189,26 @@ jobs:
           Create a new project from this template:
 
           ```bash
-          copier copy gh:mattwwarren/react-template --vcs-ref copier --trust my-new-project \
-            --data project_name="My Project"
+          copier copy gh:mattwwarren/react-template --vcs-ref copier --trust my-demo-project \
+            --data project_name="My Demo Project" --data profile=demo
+          ```
+
+          Choose the public minimal profile explicitly:
+
+          ```bash
+          copier copy gh:mattwwarren/react-template --vcs-ref copier --trust my-minimal-project \
+            --data project_name="My Minimal Project" --data profile=minimal
           ```
 
           `--trust` allows the reviewed template's post-copy setup code to run.
-          Use it only with a template revision you trust.
+          Use it only with a template revision you trust. The runnable main checkout
+          is not a Copier source; stage a local source with `./scripts/templatize.sh`.
 
-          Or with specific options:
+          For a protected demo with an external development provider:
 
           ```bash
-          copier copy gh:mattwwarren/react-template --vcs-ref copier --trust my-new-project \
-            --data project_name="My Dashboard" \
-            --data auth_enabled=true \
+          copier copy gh:mattwwarren/react-template --vcs-ref copier --trust my-demo-project \
+            --data project_name="My Dashboard" --data profile=demo \
             --data auth_provider=ory
           ```
 
