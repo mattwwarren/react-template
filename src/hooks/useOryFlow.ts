@@ -21,7 +21,8 @@ export type OrySubmissionResult =
   | { status: 'unknown' }
   | { status: 'session-verified' }
   | { status: 'superseded' }
-  | { status: 'verification-failed'; message: string }
+  /** `rejectionKept`: the form behind the retry already holds Kratos's rejection. */
+  | { status: 'verification-failed'; message: string; rejectionKept: boolean }
   | { status: 'failed'; message?: string }
 
 export interface OryFlowFormHandle {
@@ -194,6 +195,7 @@ export function useOryFlow(
         if (await isSessionAlreadyAvailable(error)) return { status: 'submitted' }
         if (status === 400) {
           const updatedFlow = await validationFlow(error, mode)
+          let checkFailure: string | null = null
           if (mode === 'login') {
             if (!activeForm.isConnected) return { status: 'superseded' }
             const session = await verifySession()
@@ -201,11 +203,18 @@ export function useOryFlow(
               return { status: 'superseded' }
             }
             if (session.status === 'authenticated') return { status: 'session-verified' }
-            if (session.status === 'failed') {
-              return { status: 'verification-failed', message: session.message }
-            }
+            if (session.status === 'failed') checkFailure = session.message
           }
-          if (!updatedFlow) return { status: 'failed' }
+          // A failed check still keeps the rejected flow; the retry view hides it until then.
+          const settle = (status: 'invalid' | 'failed'): OrySubmissionResult =>
+            checkFailure === null
+              ? { status }
+              : {
+                  status: 'verification-failed',
+                  message: checkFailure,
+                  rejectionKept: status === 'invalid',
+                }
+          if (!updatedFlow) return settle('failed')
           // A screen that was left takes its form out of the document. Its late answer is
           // dropped: a reopened screen may share this key, and writing a removed entry would
           // create it again with the app's default retention.
@@ -219,9 +228,9 @@ export function useOryFlow(
                 revision: revision.current,
               },
             })
-            return { status: 'invalid' }
+            return settle('invalid')
           } catch {
-            return { status: 'failed' }
+            return settle('failed')
           }
         }
         if (status === 403 || status === 404 || status === 410) return { status: 'expired' }
@@ -237,9 +246,7 @@ export function useOryFlow(
   const submit = useCallback(async (): Promise<OrySubmissionResult> => {
     setSubmissionMessage(null)
     const result = await mutation.mutateAsync()
-    if (result.status === 'verification-failed') {
-      setSubmissionMessage(null)
-    } else if (result.status === 'unknown') {
+    if (result.status === 'unknown') {
       setUnknownOutcome(true)
       setSubmissionMessage(
         'We could not confirm account creation. Sign in to check before trying again.'

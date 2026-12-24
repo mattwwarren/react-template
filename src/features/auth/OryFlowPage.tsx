@@ -71,6 +71,8 @@ function OryFlowScreen({ mode }: OryFlowPageProps): React.ReactElement {
   const [complete, setComplete] = useState(false)
   const [completeMessage, setCompleteMessage] = useState<string | null>(null)
   const [verificationFailed, setVerificationFailed] = useState(false)
+  // A retry that finds no session then has Kratos's own errors to show.
+  const rejectionKept = useRef(false)
   const inFlight = useRef(false)
   const [busy, setBusy] = useState(false)
   // Kratos refused a flow for a session that the check then could not find.
@@ -112,10 +114,12 @@ function OryFlowScreen({ mode }: OryFlowPageProps): React.ReactElement {
 
   async function finishSubmission(): Promise<void> {
     setCompleteMessage(null)
+    rejectionKept.current = false
     const result = await flow.submit()
     if (!mounted.current) return
     if (result.status === 'session-verified' || result.status === 'superseded') return
     if (result.status === 'verification-failed') {
+      rejectionKept.current = result.rejectionKept
       setVerificationFailed(true)
       setCompleteMessage(result.message)
       return
@@ -141,7 +145,7 @@ function OryFlowScreen({ mode }: OryFlowPageProps): React.ReactElement {
     } else if (mode === 'registration') {
       setComplete(true)
       setCompleteMessage('Account created. Sign in to continue.')
-    } else {
+    } else if (!rejectionKept.current) {
       setCompleteMessage('Your sign-in could not be confirmed. Try again.')
     }
   }

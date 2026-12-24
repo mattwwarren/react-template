@@ -7,12 +7,15 @@ import observedFlows from '@/mocks/fixtures/ory.json'
 import {
   browserFlow,
   cleanupOry,
+  fillCredentials,
   LOGIN_BROWSER,
   LOGIN_FLOWS,
   LOGIN_UPDATE,
   REGISTRATION_BROWSER,
   REGISTRATION_UPDATE,
+  renderOry,
   sessionResponse,
+  signedOut,
   stubOryEnv,
   WHOAMI,
 } from '@/test/ory'
@@ -146,6 +149,36 @@ describe('OryFlowPage', () => {
     await waitFor(() => expect(updateCount).toBe(2))
     expect(await view.findByRole('heading', { name: 'Users' })).toBeTruthy()
     view.unmount()
+  })
+
+  it('keeps the rejected flow while its session check is retried', async () => {
+    const answers = [signedOut(), new HttpResponse(null, { status: 500 }), signedOut()]
+    server.use(
+      http.get(WHOAMI, () => answers.shift() ?? signedOut()),
+      http.get(LOGIN_BROWSER, () => HttpResponse.json(browserFlow('login'))),
+      http.post(LOGIN_UPDATE, () => {
+        const flow = browserFlow('login', 'replacement-csrf')
+        for (const node of flow.ui.nodes) {
+          if (node.type === 'input' && node.attributes.name === 'identifier') {
+            node.attributes.value = 'returned@example.test'
+          }
+        }
+        const messages = [observedFlows.loginValidation.error]
+        return HttpResponse.json({ ...flow, ui: { ...flow.ui, messages } }, { status: 400 })
+      })
+    )
+    const view = renderOry('/login')
+    await fillCredentials(view)
+
+    await view.user.click(view.getByRole('button', { name: /sign in/i }))
+
+    const retry = await view.findByRole('button', { name: /retry verification/i })
+    expect(view.queryByText(/credentials are invalid/i)).not.toBeInTheDocument()
+    await view.user.click(retry)
+    expect(await view.findByRole('alert')).toHaveTextContent(/credentials are invalid/i)
+    expect(view.getByRole('alert')).toHaveFocus()
+    expect(view.getByLabelText(/e-mail/i)).toHaveValue('returned@example.test')
+    expect(view.queryByText(/could not be confirmed/i)).not.toBeInTheDocument()
   })
 
   it('resumes a flow from its URL and offers a restart after expiry', async () => {

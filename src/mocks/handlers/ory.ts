@@ -34,7 +34,7 @@ const WRONG_PASSWORD = 'wrong-password'
 const TAKEN_EMAIL = 'taken@example.test'
 const INTERRUPTED_EMAIL = 'ambiguous.person@example.test'
 const SERVER_ERROR_EMAIL = 'server-error@example.test'
-// Signs in, then the first session check fails.
+// Signs in, or is rejected for the wrong password; the session check that follows fails once.
 const UNVERIFIED_EMAIL = 'unverified.person@example.test'
 // A registration flow with text long enough to test wrapping.
 const LONG_FLOW_ID = 'ory-long-flow'
@@ -73,6 +73,14 @@ function validationFlow(mode: OryMode) {
   const flow = browserFlow(mode, refreshedCsrf(mode))
   const { error } = mode === 'login' ? fixture.loginValidation : fixture.registrationValidation
   flow.ui.messages = [error]
+  return flow
+}
+
+/** Kratos returns the identifier of a rejected login, never the password. */
+function rejectedLoginFlow(identifier: string) {
+  const flow = validationFlow('login')
+  const node = flow.ui.nodes.find((candidate) => candidate.attributes.name === 'identifier')
+  if (node) node.attributes.value = identifier
   return flow
 }
 
@@ -195,7 +203,8 @@ export const oryHandlers = [
     const password = body.password
     if (!email || typeof password !== 'string') return bodyError()
     if (password === WRONG_PASSWORD) {
-      return HttpResponse.json(validationFlow('login'), { status: 400 })
+      failNextSessionCheck = email === UNVERIFIED_EMAIL
+      return HttpResponse.json(rejectedLoginFlow(email), { status: 400 })
     }
     if (email === SERVER_ERROR_EMAIL) return new HttpResponse(null, { status: 500 })
     currentUser = makeSession(email)
