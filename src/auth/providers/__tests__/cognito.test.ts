@@ -179,6 +179,21 @@ describe('Cognito provider', () => {
     providerModule.resetCognitoAuth()
   })
 
+  it('leaves no listener registered when unmounted before the utils import settles', async () => {
+    const providerModule = await import('../cognito')
+    const provider = providerModule.createCognitoProvider()
+    renderHook(provider.useAuthState).unmount()
+
+    // A second mount registers only after the first mount's import has settled.
+    const { unmount } = renderHook(provider.useAuthState)
+    await waitFor(() => expect(sdk.listen).toHaveBeenCalled())
+    unmount()
+
+    expect(sdk.listen).toHaveBeenCalledOnce()
+    expect(sdk.unsubscribe).toHaveBeenCalledOnce()
+    providerModule.resetCognitoAuth()
+  })
+
   it('treats no current user as signed out, surfaces errors, then recovers and handles session loss', async () => {
     sdk.fetchAuthSession
       .mockRejectedValueOnce(new Error('No current user'))
