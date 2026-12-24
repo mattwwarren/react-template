@@ -186,7 +186,6 @@ describe('Ory invite activation exits', () => {
     ['a flow is gone', 404, { code: 404 }],
     ['a flow is 410', 410, { id: 'self_service_flow_expired' }],
     // Observed shapes, without a flow body.
-    ['the identity is disabled', 401, { code: 401, reason: 'This account was disabled.' }],
     [
       'the code is used up with continue_with on',
       400,
@@ -390,5 +389,25 @@ describe('Ory invite activation exits', () => {
       /could not confirm whether your password changed.*try signing in with the new password/i
     )
     later.mockRestore()
+  })
+
+  it('tells a disabled account apart from a dead invitation', async () => {
+    server.use(
+      http.post(RECOVERY_UPDATE, () =>
+        HttpResponse.json(
+          { error: { code: 401, reason: 'This account was disabled.' } },
+          { status: 401 }
+        )
+      )
+    )
+    const view = renderOryActivation(`/recovery?flow=${RECOVERY_ID}`)
+
+    await submitCode(view.user)
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'This account is disabled. Contact your administrator for help.'
+    )
+    expect(await screen.findByRole('link', { name: /return to sign in/i })).toBeInTheDocument()
+    expect(screen.queryByLabelText(/recovery code/i)).not.toBeInTheDocument()
   })
 })

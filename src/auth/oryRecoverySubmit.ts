@@ -9,7 +9,12 @@ import {
   settingsTransitionFlowId,
 } from './oryActivation'
 import type { OryFormFieldValue } from './oryForm'
-import { isOryTransportFailure, oryResponseBody, oryResponseStatus } from './oryResponse'
+import {
+  disabledAccountMessage,
+  isOryTransportFailure,
+  oryResponseBody,
+  oryResponseStatus,
+} from './oryResponse'
 
 export async function submitOryRecovery(
   client: FrontendApi,
@@ -84,7 +89,9 @@ export async function submitOryRecovery(
             message: 'We could not confirm the code. Check the invitation before trying again.',
           }
     }
-    // Refusals without a flow to render: a disabled identity, a spent code, a flow that is gone.
+    const disabled = await disabledAccountMessage(failure)
+    if (disabled) return isCurrent() ? { kind: 'dead', message: disabled } : { kind: 'superseded' }
+    // Refusals without a flow to render: a spent code, a flow that is gone.
     if (status && [400, 401, 403, 404, 410].includes(status))
       return { kind: 'dead', message: activationSafeMessage(410) }
     return { kind: 'error', message: activationSafeMessage(status) }

@@ -11,7 +11,12 @@ import {
   parseOryFlow,
   projectOryFlow,
 } from '@/auth/oryForm'
-import { isOryTransportFailure, oryResponseBody, oryResponseStatus } from '@/auth/oryResponse'
+import {
+  disabledAccountMessage,
+  isOryTransportFailure,
+  oryResponseBody,
+  oryResponseStatus,
+} from '@/auth/oryResponse'
 import type { OrySessionCheckOutcome } from '@/auth/providers/ory'
 import { createOryFrontendApi } from '@/auth/providers/ory'
 
@@ -38,22 +43,6 @@ async function isSessionAlreadyAvailable(error: unknown): Promise<boolean> {
   if (oryResponseStatus(error) !== 400) return false
   const body = (await oryResponseBody(error)) as { error?: { id?: unknown } } | null
   return body?.error?.id === 'session_already_available'
-}
-
-async function disabledAccountMessage(error: unknown): Promise<string | null> {
-  if (oryResponseStatus(error) !== 401) return null
-  const body = await oryResponseBody(error)
-  if (typeof body !== 'object' || body === null || !('error' in body)) return null
-  const envelope = body.error
-  if (
-    typeof envelope === 'object' &&
-    envelope !== null &&
-    'reason' in envelope &&
-    envelope.reason === 'This account was disabled.'
-  ) {
-    return 'This account is disabled. Contact your administrator for help.'
-  }
-  return null
 }
 
 async function validationFlow(
