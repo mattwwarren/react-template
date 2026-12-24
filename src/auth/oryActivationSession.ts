@@ -41,7 +41,12 @@ export async function probeOryExit(
   generation: number
 ): Promise<{ exit: OryExit; binding: OryActivationBinding | null }> {
   const session = await readOrySession(await createUncachedOryClient())
-  if (!session) return { exit: 'sign-in', binding: bound }
+  if (!session) {
+    // The auth store may still hold the ended session, and /login redirects on it.
+    const ordered = await recheckOrySession()
+    if (ordered.status !== 'signed-out') throw new Error('Sign-out could not be verified.')
+    return { exit: 'sign-in', binding: bound }
+  }
   if (bound && compareOryActivationSession(bound, session) !== 'match')
     return { exit: 'session-changed', binding: null }
   const owner = identityId ?? session.identity?.id ?? null
