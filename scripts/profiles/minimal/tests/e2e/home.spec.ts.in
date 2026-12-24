@@ -1,0 +1,57 @@
+import { expect, test } from '@playwright/test'
+import { assertAccessible } from './support/axe.mjs'
+import { contrastRatio } from './support/contrast'
+
+const projectName = 'A Long Project Name For Minimal Profile Reflow Checks'
+
+test('minimal home stays readable across viewports and color schemes', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await page.goto('/')
+  await expect(page).toHaveTitle(projectName)
+  const main = page.getByRole('main')
+  await expect(main).toHaveCount(1)
+  await expect(main.getByRole('heading', { level: 1, name: projectName })).toBeVisible()
+  await expect(page.getByRole('navigation')).toHaveCount(0)
+  await expect(page.locator('body')).not.toContainText(/sign in|dashboard|users|organizations/i)
+
+  const foreground = await main.evaluate((element) => getComputedStyle(element).color)
+  const background = await main.evaluate((element) => getComputedStyle(element).backgroundColor)
+  expect(contrastRatio(foreground, background)).toBeGreaterThanOrEqual(4.5)
+  await assertAccessible(page, 'minimal-home')
+  await page.screenshot({ path: 'test-results/minimal-home/desktop-light.png', fullPage: true })
+
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await page.locator('html').evaluate((element) => element.classList.add('dark'))
+  const darkForeground = await main.evaluate((element) => getComputedStyle(element).color)
+  const darkBackground = await main.evaluate((element) => getComputedStyle(element).backgroundColor)
+  expect(darkBackground).not.toBe(background)
+  expect(contrastRatio(darkForeground, darkBackground)).toBeGreaterThanOrEqual(4.5)
+  await assertAccessible(page, 'minimal-home-dark')
+  await page.screenshot({ path: 'test-results/minimal-home/desktop-dark.png', fullPage: true })
+
+  await page.emulateMedia({ colorScheme: 'light' })
+  await page.setViewportSize({ width: 375, height: 812 })
+  await page.reload()
+  await expect(page.getByRole('heading', { level: 1, name: projectName })).toBeVisible()
+  const dimensions = await page.evaluate(() => ({
+    documentWidth: document.documentElement.scrollWidth,
+    viewportWidth: window.innerWidth,
+    headingLeft: document.querySelector('h1')?.getBoundingClientRect().left ?? 0,
+    headingRight: document.querySelector('h1')?.getBoundingClientRect().right ?? 0,
+  }))
+  expect(dimensions.documentWidth).toBeLessThanOrEqual(dimensions.viewportWidth)
+  expect(dimensions.headingLeft).toBeGreaterThanOrEqual(0)
+  expect(dimensions.headingRight).toBeLessThanOrEqual(dimensions.viewportWidth)
+  await page.screenshot({ path: 'test-results/minimal-home/phone-light.png', fullPage: true })
+
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await page.reload()
+  await page.locator('html').evaluate((element) => element.classList.add('dark'))
+  const darkColors = await page.getByRole('main').evaluate((element) => ({
+    foreground: getComputedStyle(element).color,
+    background: getComputedStyle(element).backgroundColor,
+  }))
+  expect(contrastRatio(darkColors.foreground, darkColors.background)).toBeGreaterThanOrEqual(4.5)
+  await assertAccessible(page, 'minimal-home-dark')
+  await page.screenshot({ path: 'test-results/minimal-home/phone-dark.png', fullPage: true })
+})

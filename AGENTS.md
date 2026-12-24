@@ -1,43 +1,58 @@
 # AGENTS
 
 ## Project summary
-- React 19 frontend with TypeScript strict mode and Vite 8 (version authority: `package.json`; see ARCHITECTURE.md)
-- TanStack Query for server state management
-- MSW 2.x for mock API handlers (seeded Faker data)
-- Tailwind CSS + shadcn/ui component library
-- Vitest for unit tests, Playwright for E2E
+
+- React 19 frontend with TypeScript strict mode and Vite 8
+- TanStack Query, shadcn/ui, Tailwind tokens, Vitest and Playwright
+- Generated project profile: `{{ profile }}`
+{% if profile == 'demo' %}
+- Protected dashboard, login/callback, user, organization, membership and document flows
+- Directly selected development auth provider, realtime, seeded mutable MSW handlers, Docker and DevSpace
+{% else %}
+- Public home page with no auth, demo CRUD, sockets or deployment files
+- Empty MSW handler list; shared API types, UI and full quality harness remain
+{% endif %}
 
 ## Key commands
-- Install deps: `npm install`
-- Run dev (mocks): `npm run dev:mock`
-- Run dev (real API): `npm run dev`
-- Run tests: `npm test`
-- Run E2E tests: `npm run test:e2e`
+
+- Install dependencies: `npm install`
+- Run development server: `npm run dev` (saved `use_mocks` answer, port `{{ port }}`)
+- Explicitly start MSW: `npm run dev:mock`
+- Run unit tests: `npm test`
+- Run deterministic mock-backed browser suite: `npm run test:e2e`
 - Generate types: `npm run generate:types`
-- Build production: `npm run build`
+- Build: `npm run build`
+- Full gate: `CI=1 scripts/ci-local.sh`
 
 ## Layout
+
+{% if profile == 'demo' %}
 - `src/api/` API client and generated types
-- `src/api/generated/` AUTO-GENERATED from OpenAPI (do not edit)
 - `src/auth/` Auth context and provider implementations
 - `src/components/ui/` shadcn/ui components
-- `src/components/` Layout, shared components
-- `src/features/` Feature-based organization (dashboard, users, etc.)
-- `src/hooks/` Custom React hooks
-- `src/lib/` Utilities (cn, formatters)
-- `src/mocks/factories/` Faker.js data factories
-- `src/mocks/handlers/` MSW request handlers
+- `src/components/` Layout and shared components
+- `src/features/` dashboard, users, organizations, documents and auth
+- `src/hooks/` TanStack Query hooks
+- `src/realtime/` Socket.IO and task-event handling
+- `src/mocks/factories/` seeded Faker.js data
+- `src/mocks/handlers/` mutable MSW CRUD handlers
+- `docker/`, `devspace.yaml`, `deployment/` development and production deployment
+{% else %}
+- `src/main.tsx`, `src/App.tsx`, `src/index.css` public application shell
+- `src/api/generated/` offline OpenAPI types; do not edit generated files
+- `src/components/ui/` shadcn/ui components and `src/components/shared/` ErrorBoundary
+- `src/lib/` shared utilities and pagination
+- `src/mocks/browser.ts` service worker with an empty typed `src/mocks/handlers/` list
+- `src/test/`, `tests/e2e/`, `scripts/` retained unit, browser and quality harness
+{% endif %}
 
 ## Conventions
-- Never hand-write API types - always generate from OpenAPI
-- Seed Faker with 12345 for reproducible mocks
-- Use shadcn/ui components - don't reinvent UI
-- TanStack Query for all API calls (no manual fetch/useEffect)
-- Zod schemas mirror backend Pydantic models
-- Path alias `@/` maps to `src/`
-- MSW handlers support full CRUD with mutable state
-- Test components with MSW mocks active
-- Run E2E tests against `dev:mock` for consistency
+
+- Never hand-write API types; use the bundled OpenAPI snapshot or one matching `OPENAPI_FILE` for generation and checking.
+- Use shadcn/ui components and design tokens. Do not suppress checks, add axe allowlist entries, or raise ratchets.
+- Use TanStack Query for server data where the selected profile includes data features; do not add manual fetch/useEffect data paths.
+- MSW is the only mock system. Keep the handler list resettable and seed demo data with 12345.
+- E2E runs with deterministic mock auth and MSW. The separate generated boot check uses plain `npm run dev` without overriding profile answers.
 
 ## Interface development and review
 

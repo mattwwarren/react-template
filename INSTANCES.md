@@ -1,205 +1,63 @@
-# React Project Deployment Guide
+# Demo Deployment and Template Updates
 
-Documentation for deploying this React application.
+This document applies to the protected demo profile. The minimal profile does not include Docker, DevSpace or this file.
 
 <!-- template-only:start -->
-## Overview: Runnable-First Template
 
-This template uses a **runnable-first** architecture:
+## Generate an Instance
 
-- **Main branch** contains runnable React code (`src/`)
-- **`copier` branch** contains the Copier template, refreshed after each push to `main` passes validation
-- Published releases also add a version tag to the template
-
-This approach provides several benefits:
-- Developers can work directly on main branch with full IDE support
-- No need to generate test instances during development
-- CI/CD runs against real TypeScript code
-- Template generation is automated and consistent
-
----
-
-## Deployment Workflow
-
-### For External Users (Recommended)
-
-Generate a new project from the latest validated `main` template:
+Create a project from the published `copier` branch or from a local staged source. The runnable checkout itself is not a Copier source.
 
 ```bash
-# Create a new frontend from the template
+# Published Copier template
 copier copy gh:mattwwarren/react-template --vcs-ref copier --trust my-frontend \
-  --data project_name="My Frontend"
+  --data project_name="My Frontend" \
+  --data profile=demo
 
-# Answer the prompts for project configuration
-# Project name, auth provider, API URL, etc.
+# Local staged template
+./scripts/templatize.sh
+copier copy .templatized my-local-frontend --trust \
+  --data project_name="My Local Frontend" \
+  --data profile=demo
+```
 
-# Navigate to your new project
-cd my-frontend
+`--trust` allows the reviewed post-copy setup task to create an initial Git commit and install dependencies. The generated project saves its answers in `.copier-answers.yml`.
 
-# Install dependencies
+## Update an Instance
+
+From a generated project, run `copier update --trust` after choosing the intended template revision. Copier updates preserve local files and respect the saved profile answer. Keep local env overrides in `.env.development.local`; `_post_copy.py` never overwrites that file.
+
+<!-- template-only:end -->
+
+## DevSpace Deployment
+
+```bash
 npm install
+devspace dev
+```
 
-# Install Playwright browsers and run the generated project's full gate
+The local frontend forwards on `http://localhost:{{ port }}`. DevSpace keeps the Kubernetes service on port 80. `API_URL` and the mock setting are sourced from the selected environment, with DevSpace env overrides taking precedence.
+
+For the complete stack, start the backend in the shared cluster and set `API_URL` to its in-cluster service URL. Do not put credentials in Copier answers or committed `.env` files.
+
+## Docker Builds
+
+```bash
+# Development image uses the generated Vite port
+npm run docker:dev
+
+# Production image keeps nginx on container port 8080
+npm run docker:prod
+```
+
+Production keeps `/api` runtime proxy configuration and the `/health` probe. It does not enable MSW.
+
+## Verification Steps
+
+```bash
+npm install
 npx playwright install --with-deps
 CI=1 scripts/ci-local.sh
 ```
 
-`--vcs-ref copier` selects the published template. `--trust` permits the
-reviewed template's post-copy setup code to run; use it only with a revision
-you trust.
-
-### For Local Testing (Contributors)
-
-If you're contributing to the template and want to test generation locally:
-
-```bash
-# Step 1: Generate the template from runnable code
-cd /path/to/react-template
-./scripts/templatize.sh
-
-# Step 2: Generate a test project from the local template
-copier copy .templatized/ /path/to/test-frontend --trust \
-  --data project_name="Test Frontend"
-
-# Step 3: Verify the generated project
-cd /path/to/test-frontend
-npm install
-npm run typecheck
-npm run lint
-npm test
-```
-
----
-
-## Template Variables
-
-When generating a new project, you'll be prompted for:
-
-| Variable | Description | Example |
-|----------|-------------|---------|
-| `project_name` | Display name for the project | "My Frontend" |
-| `project_slug` | Package name (hyphens) | "my-frontend" |
-| `port` | Development server port | 5173 |
-| `api_url` | Backend API URL | "http://localhost:8000" |
-| `auth_enabled` | Enable authentication UI | true |
-| `auth_provider` | Auth provider type | "ory" |
-<!-- template-only:end -->
-
----
-
-## DevSpace Deployment
-
-### Option A: Standalone Development
-
-Deploy just the frontend to a k3d cluster:
-
-```bash
-cd my-frontend
-devspace dev
-```
-
-This uses the local `devspace.yaml` which deploys:
-- Frontend application (hot reload enabled)
-- Nginx ingress for local access
-
-Frontend available at: `http://localhost:5173`
-
-### Option B: Full-Stack Development
-
-Deploy frontend + backend together:
-
-```bash
-# Clone both projects into workspace
-cd workspace/
-git clone ... my-frontend
-git clone ... my-backend
-
-# Use workspace-level devspace.yaml
-devspace dev
-```
-
-This deploys:
-- Frontend at `http://localhost:5173`
-- Backend at `http://localhost:8000`
-- PostgreSQL database
-- Shared networking
-
----
-
-## Docker Builds
-
-### Development Image
-
-Build with hot reload support:
-
-```bash
-npm run docker:dev
-# or
-docker build -t my-frontend:dev --target development .
-```
-
-Uses Vite dev server with hot module replacement.
-
-### Production Image
-
-Build static nginx image:
-
-```bash
-npm run docker:prod
-# or
-docker build -t my-frontend:prod --target production .
-```
-
-Produces a minimal nginx image serving static files. Environment variables must be set at build time.
-
----
-
-<!-- template-only:start -->
-## Updating Existing Instances
-
-To update a generated project with template changes:
-
-```bash
-cd my-frontend
-copier update --trust
-```
-
-Copier will:
-1. Show what files have changed
-2. Apply template updates
-3. Preserve your local modifications (if possible)
-
-**Note**: Review all changes before committing. Template updates may conflict with local customizations.
-<!-- template-only:end -->
-
----
-
-## Verification Steps
-
-Verify the project works:
-
-```bash
-# 1. Type checking
-npm run typecheck
-
-# 2. Linting
-npm run lint
-
-# 3. Unit tests
-npm test
-
-# 4. Build production
-npm run build
-
-# 5. E2E tests (optional)
-npm run test:e2e
-```
-
----
-
-## Related Files
-
-- [CLAUDE.md](CLAUDE.md) - Development patterns
-- [AGENTS.md](AGENTS.md) - Quick reference
-- [CONFIGURATION-GUIDE.md](CONFIGURATION-GUIDE.md) - Environment setup
-- [TESTING_GUIDE.md](TESTING_GUIDE.md) - Testing patterns
+The full gate checks the generated project's own inventory. Demo validation also builds the production image, checks Docker health, runs `nginx -t`, and probes `/health`.

@@ -35,9 +35,17 @@ template_documentation() {
         if [[ -f "$mdfile" ]]; then
             template_deployment_defaults "$(basename "$mdfile")" "$mdfile"
             # Check for any Jinja2 or project references
-            if grep -qE "react-template|React Template|\{\{|\{%" "$mdfile" 2>/dev/null; then
+            if grep -qE "react-template|React Template|5173|\{\{|\{%" "$mdfile" 2>/dev/null; then
                 sed -i "s/react-template/${SED_SLUG}/g" "$mdfile"
                 sed -i "s/React Template/${SED_NAME}/g" "$mdfile"
+                sed -i \
+                    -e 's@http://localhost:5173@http://localhost:{{ port }}@g' \
+                    -e 's@http://127.0.0.1:5173@http://127.0.0.1:{{ port }}@g' \
+                    -e 's@--port 5173@--port {{ port }}@g' \
+                    -e 's@-p 5173:5173@-p {{ port }}:{{ port }}@g' \
+                    -e 's@5173:80@{{ port }}:80@g' \
+                    -e 's@5173 for UI@{{ port }} for UI@g' \
+                    "$mdfile"
                 mv "$mdfile" "${mdfile}.jinja"
                 ((MD_COUNT++)) || true
                 echo "  Templated: $(basename "$mdfile") -> $(basename "$mdfile").jinja"
@@ -50,9 +58,15 @@ template_documentation() {
     if [[ -d "${OUTPUT_DIR}/.claude" ]]; then
         CLAUDE_COUNT=0
         while IFS= read -r -d '' file; do
-            if grep -qE "react-template|React Template" "$file" 2>/dev/null; then
+            if grep -qE "react-template|React Template|5173" "$file" 2>/dev/null; then
                 sed -i "s/react-template/${SED_SLUG}/g" "$file"
                 sed -i "s/React Template/${SED_NAME}/g" "$file"
+                sed -i \
+                    -e 's@http://localhost:5173@http://localhost:{{ port }}@g' \
+                    -e 's@http://127.0.0.1:5173@http://127.0.0.1:{{ port }}@g' \
+                    -e 's@--port 5173@--port {{ port }}@g' \
+                    -e 's@-p 5173:5173@-p {{ port }}:{{ port }}@g' \
+                    "$file"
                 mv "$file" "${file}.jinja"
                 ((CLAUDE_COUNT++)) || true
             fi

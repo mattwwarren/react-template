@@ -1,235 +1,71 @@
 # Configuration Guide
 
-Complete reference for all environment variables and feature configuration options.
+Generated projects use the Copier answers `port`, `api_url` and `use_mocks` in the development configuration. The demo profile also uses `auth_provider`. Do not put credentials in Copier answers or committed env files.
 
----
+## Development Environment
 
-## Environment Variables Quick Reference
+Vite loads environment files in this order, with higher entries taking precedence:
 
-| Variable | Type | Default | Required | Purpose |
-|----------|------|---------|----------|---------|
-| `VITE_API_URL` | str | http://localhost:8000 in development; `/api` in production | ❌ | Development proxy upstream and production browser API base |
-| `VITE_USE_MOCKS` | bool | false | ❌ | Enable MSW mock handlers |
-| `VITE_AUTH_ENABLED` | bool | false | ❌ | Enable authentication UI |
-| `VITE_AUTH_PROVIDER` | str | mock | ❌ | Auth provider (mock, ory, auth0, keycloak, cognito) |
-| `VITE_ORY_URL` | str | - | ⚠️ If ory | Ory API endpoint |
-| `VITE_AUTH0_DOMAIN` | str | - | ⚠️ If auth0 | Auth0 tenant domain |
-| `VITE_AUTH0_CLIENT_ID` | str | - | ⚠️ If auth0 | Auth0 application client ID |
-| `VITE_KEYCLOAK_URL` | str | - | ⚠️ If keycloak | Keycloak server URL |
-| `VITE_KEYCLOAK_REALM` | str | - | ⚠️ If keycloak | Keycloak realm name |
-| `VITE_KEYCLOAK_CLIENT_ID` | str | - | ⚠️ If keycloak | Keycloak client ID |
-| `VITE_COGNITO_USER_POOL_ID` | str | - | ⚠️ If cognito | AWS Cognito user pool ID |
-| `VITE_COGNITO_CLIENT_ID` | str | - | ⚠️ If cognito | AWS Cognito app client ID |
-| `VITE_COGNITO_REGION` | str | - | ⚠️ If cognito | AWS region |
+1. Shell variables supplied to the command
+2. `.env.development.local`
+3. `.env.development`
+4. `.env.local`
+5. `.env`
 
----
+Use `.env.development.local` for machine-specific values. `_post_copy.py` creates it only when absent and never overwrites a local file. Restart Vite after changing environment values.
 
-## Development Configuration
+| Variable | Default in generated project | Purpose |
+|----------|------------------------------|---------|
+| `VITE_API_URL` | `{{ api_url }}` | Development API target for the same-origin `/api` proxy |
+| `VITE_USE_MOCKS` | `{{ 'true' if use_mocks else 'false' }}` | Start the MSW worker during plain `npm run dev` |
+{% if profile == 'demo' %}| `VITE_WS_URL` | `{{ api_url }}` | Realtime websocket endpoint |
+| `VITE_AUTH_PROVIDER` | `{{ auth_provider }}` | Selects the demo's development sign-in provider |
+{% endif %}
 
-### API Request Path and Overrides
+`npm run dev` uses the saved MSW default. `npm run dev:mock` always starts MSW. `VITE_USE_MOCKS=false npm run dev` runs without MSW and uses the configured API. The production env keeps mocks off.
 
-The browser sends same-origin requests such as `GET /api/users?page=1&size=10`.
-Vite removes `/api` and forwards the request to absolute HTTP(S) `VITE_API_URL`;
-missing or invalid development targets stop startup with a clear error.
+## API Proxy
 
-Precedence is `.env` < `.env.local` < `.env.development` <
-`.env.development.local` < shell `VITE_API_URL`. Edit only the URL in the
-local file, preserve other values, and restart Vite.
+Browser code calls same-origin `/api/...`. Vite removes `/api` and proxies the request to `VITE_API_URL`. For a local backend:
 
-### Mock Mode (No Backend Required)
-
-MSW intercepts the same same-origin `/api/...` request before Vite proxies it.
-Run the frontend standalone with mocks:
-
-```bash
-# Explicitly start with mocks; requests use same-origin /api and MSW handles them
-npm run dev:mock
-```
-
-**Behavior**:
-- All API calls intercepted by MSW handlers
-- Faker.js generates deterministic test data (seed: 12345)
-- Full CRUD operations supported (mutable mock state)
-- No backend needed
-
-**When to use**:
-- Frontend-only development
-- UI prototyping
-- Integration testing
-- Demo environments
-
----
-
-### Connected Mode (Real API)
-
-Connect to a running FastAPI backend:
-
-```bash
-VITE_USE_MOCKS=false npm run dev
-```
-
-**Prerequisites**:
-- FastAPI backend running at the configured URL
-- Types generated from shared OpenAPI spec
-
----
-
-## Authentication Configuration
-
-Choose an authentication provider or use mock auth for development.
-For cache cleanup after logout succeeds, see [session query cleanup in the auth
-architecture](ARCHITECTURE.md#session-query-cache-cleanup-on-logout).
-
-### Option 1: Mock Auth (Development Only)
-
-For local development without real authentication:
-
-```bash
-# .env.development
-VITE_AUTH_ENABLED=true
-VITE_AUTH_PROVIDER=mock
-```
-
-**Behavior**:
-- Auto-logged in as test user
-- No login/logout UI needed
-- Useful for testing protected routes
-
----
-
-### Option 2: Ory
-
-Ory is an open-source identity platform, recommended for multi-tenant SaaS.
-
-```bash
-# .env.production
-VITE_AUTH_ENABLED=true
-VITE_AUTH_PROVIDER=ory
-VITE_ORY_URL=https://your-project.projects.oryapis.com
-```
-
-**Prerequisites**:
-1. Create Ory project at https://console.ory.sh
-2. Configure allowed redirect URIs
-3. Get your project URL
-
----
-
-### Option 3: Auth0
-
-Auth0 is a cloud identity provider with easy setup.
-
-```bash
-# .env.production
-VITE_AUTH_ENABLED=true
-VITE_AUTH_PROVIDER=auth0
-VITE_AUTH0_DOMAIN=your-tenant.auth0.com
-VITE_AUTH0_CLIENT_ID=your-client-id
-```
-
-**Prerequisites**:
-1. Create Auth0 application (Single Page Application type)
-2. Configure Allowed Callback URLs
-3. Configure Allowed Logout URLs
-4. Configure Allowed Web Origins
-
----
-
-### Option 4: Keycloak
-
-Keycloak is an open-source identity provider, good for self-hosted deployments.
-
-```bash
-# .env.production
-VITE_AUTH_ENABLED=true
-VITE_AUTH_PROVIDER=keycloak
-VITE_KEYCLOAK_URL=https://keycloak.example.com
-VITE_KEYCLOAK_REALM=your-realm
-VITE_KEYCLOAK_CLIENT_ID=your-client-id
-```
-
----
-
-### Option 5: AWS Cognito
-
-AWS Cognito integrates well with AWS-hosted applications.
-
-```bash
-# .env.production
-VITE_AUTH_ENABLED=true
-VITE_AUTH_PROVIDER=cognito
-VITE_COGNITO_USER_POOL_ID=us-east-1_xxxxx
-VITE_COGNITO_CLIENT_ID=your-app-client-id
-VITE_COGNITO_REGION=us-east-1
-```
-
----
-
-## Production Configuration
-
-```bash
-# .env.production
+```env
+VITE_API_URL=http://localhost:8000
 VITE_USE_MOCKS=false
-VITE_API_URL=/api
-VITE_AUTH_ENABLED=true
-VITE_AUTH_PROVIDER=ory
-VITE_ORY_URL=https://your-project.projects.oryapis.com
 ```
 
-Production `/api` resolves to an absolute browser-origin URL; explicit
-`https://api.example.com/v1/` retains its path. Nginx runtime `API_URL` selects the upstream behind `/api`.
-
----
-
-## Docker Configuration
-
-### Development Image
+Set the same values in the shell for a one-command override:
 
 ```bash
-# Uses development server with hot reload
-npm run docker:dev
+VITE_API_URL=http://localhost:8000 VITE_USE_MOCKS=false npm run dev
 ```
 
-### Production Image
+{% if profile == 'minimal' %}
+## Minimal Profile
 
-```bash
-# Static nginx build (no Node.js runtime)
-npm run docker:prod
-```
+The minimal profile opens a public home page without sign-in or backend requests. MSW is present with an empty handler list and starts only when `VITE_USE_MOCKS=true`. Add project handlers under `src/mocks/handlers/` when the project needs them.
 
-`VITE_*` client settings are baked into static assets at `npm run build` time.
-The shipped nginx configuration keeps the browser base at `/api` and reads
-`API_URL` when the container starts, so the backend upstream can change
-without rebuilding the frontend.
+Minimal does not include auth provider modules, realtime sockets, CRUD handlers, Docker or DevSpace.
+{% else %}
+## Demo Sign-in Provider
 
----
+The default `auth_provider=mock` displays the local email sign-in form and keeps every demo route protected. Selecting an external provider changes the provider directly; there is no `auth_enabled` switch. Turning MSW off does not make demo routes public.
 
-## DevSpace Configuration
+The external SDKs are optional dependencies and are not installed by default. Install the SDK for the selected provider, then add its public settings to `.env.development.local`:
 
-DevSpace supports both standalone frontend and full-stack development.
+| Provider | Optional SDK | Public configuration |
+|----------|--------------|----------------------|
+| Ory | `@ory/client-fetch` | `VITE_ORY_SDK_URL` |
+| Auth0 | `@auth0/auth0-react` | `VITE_AUTH0_DOMAIN`, `VITE_AUTH0_CLIENT_ID`, optional `VITE_AUTH0_AUDIENCE` |
+| Keycloak | `keycloak-js` | `VITE_KEYCLOAK_URL`, `VITE_KEYCLOAK_REALM`, `VITE_KEYCLOAK_CLIENT_ID` |
+| Cognito | `aws-amplify` | `VITE_COGNITO_REGION`, `VITE_COGNITO_USER_POOL_ID`, `VITE_COGNITO_CLIENT_ID`, optional `VITE_COGNITO_DOMAIN` |
 
-### Frontend-Only Development
+These values are public browser configuration, not secrets. Production identity-provider setup, callback URLs, cookie policy and server-side integration must be configured separately for the deployment.
 
-```bash
-cd react-template
-devspace dev
-```
+## Production
 
-Uses the local `devspace.yaml` to deploy just the frontend to k3d cluster.
+`npm run build` uses `.env.production`, which keeps MSW disabled. The Docker production image serves static assets through nginx on port 8080 and can proxy `/api` to runtime `API_URL`. The Copier `auth_provider` answer only selects development sign-in; it does not configure production authentication.
+{% endif %}
 
-### Full-Stack Development
+## Type Generation
 
-```bash
-cd ..  # workspace root
-devspace dev
-```
-
-Uses workspace-level `devspace.yaml` to deploy both frontend and backend together.
-
----
-
-## Related Files
-
-- [CLAUDE.md](CLAUDE.md) - Development patterns and conventions
-- [AGENTS.md](AGENTS.md) - Quick reference for Claude agents
-- [TESTING_GUIDE.md](TESTING_GUIDE.md) - Testing patterns
+The project includes an offline OpenAPI snapshot. Run `npm run check:types` to verify it and `npm run generate:types` to regenerate from the bundled specification. For a local export, set the same `OPENAPI_FILE` for both commands and review the schema change before updating the tracked snapshot.

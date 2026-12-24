@@ -1,10 +1,9 @@
 _min_copier_version: "9.0.0"
-# Use .jinja suffix for templates - source files won't be processed
 _templates_suffix: ".jinja"
 _envops:
   keep_trailing_newline: true
+_subdirectory: "."
 _exclude:
-  # Template-maintainer tooling and worker artifacts, not for generated projects
   - ".github/workflows/validate-template.yml"
   - ".github/workflows/publish-template.yml"
   - "copier.yaml"
@@ -16,34 +15,37 @@ _exclude:
   - "**/template-testing.md"
   - "BRANCH-PROTECTION.md"
   - "branch-protection.md"
-  - "**/BRANCH-PROTECTION.md"
   - "**/branch-protection.md"
-  - "branch_protection.md"
   - "**/branch_protection.md"
   - "branch-protection-notes.md"
   - "**/branch-protection-notes.md"
-  - "BRANCH-PROTECTION-NOTES.md"
-  - "**/BRANCH-PROTECTION-NOTES.md"
-  - "branch_protection_notes.md"
   - "**/branch_protection_notes.md"
   - ".claude/project-config.yaml"
   - "scripts/templatize.sh"
+  - "scripts/templatize-profiles.sh"
+  - "scripts/templatize-deployment.sh"
+  - "scripts/templatize-markdown.sh"
+  - "scripts/test/copier-update.sh"
+  - "scripts/test/template-output.mjs"
+  - "scripts/test/template-boot/**"
+  - "scripts/test/ci-local.test.mjs"
+  - "scripts/test/ci-local-fixture.mjs"
   - "tests/test_tasks.py"
   - ".cw"
   - ".cw/**"
-  - ".*_cache"
-  - "__pycache__"
+  - ".templatized"
+  - ".templatized/**"
   - ".claude/cw-context.json*"
   - ".claude/review-verdict.*"
+  - ".claude/prep-pr-state.json*"
   - ".agents"
   - ".aws"
   - ".codex"
   - ".git"
   - ".git/**"
-  - ".cw"
-  - ".cw/**"
-  - ".templatized"
-  - ".templatized/**"
+  - ".*_cache"
+  - "__pycache__"
+  - "**/__pycache__/**"
   - "node_modules"
   - "node_modules/**"
   - "dist"
@@ -53,12 +55,6 @@ _exclude:
   - "test-results"
   - "test-results/**"
   - "package-lock.json"
-  # GitHub Actions uses ${{ }} which conflicts with Jinja2
-  - ".github/workflows/publish-template.yml"
-  # cw dispatch/review scratch artifacts (headless workers must not commit these)
-  - ".claude/cw-context.json*"
-  - ".claude/review-verdict.*"
-  - ".claude/prep-pr-state.json*"
 
 project_name:
   type: str
@@ -71,12 +67,18 @@ project_slug:
   default: "{{ project_name | lower | replace(' ', '-') | replace('_', '-') }}"
   validator: "{% if not (project_slug | lower | list | select('in', 'abcdefghijklmnopqrstuvwxyz0123456789') | list) %}Slug must contain at least one ASCII letter or number{% endif %}"
 
-# Derived variant for tools that require underscores in package identifiers.
-project_slug_underscore:
+profile:
   type: str
-  help: "Package name with underscores for tools that require them"
-  default: "{{ project_slug | replace('-', '_') }}"
-  when: false
+  help: "Choose a project profile. demo includes a protected example app with sign-in, seeded API mocks, realtime, Docker and DevSpace. minimal includes a public home page and development tools without authentication, demo features or deployment files."
+  default: demo
+  choices:
+    - demo
+    - minimal
+  validator: >-
+    {% if profile not in ['demo', 'minimal'] %}Choose demo or minimal.
+    {% elif _copier_conf.data.get('port') is not none and (_copier_conf.data.get('port') | int < 1024 or _copier_conf.data.get('port') | int > 65535) %}Port must be 1024-65535
+    {% elif profile == 'minimal' and _copier_conf.data.get('auth_provider') not in [none, 'mock'] %}auth_provider is only supported by the demo profile
+    {% endif %}
 
 description:
   type: str
@@ -94,71 +96,68 @@ api_url:
   help: "Backend API URL for development"
   default: "http://localhost:8000"
 
-auth_enabled:
-  type: bool
-  help: "Enable authentication? (Adds auth provider and protected routes)"
-  default: false
-
 auth_provider:
   type: str
-  help: |
-    Authentication provider:
-      - none: No authentication (public app)
-      - ory: Ory (open source, self-hosted)
-      - auth0: Auth0 (commercial SaaS)
-      - keycloak: Keycloak (open source)
-      - cognito: AWS Cognito (AWS managed)
-  default: none
+  help: "Choose the development sign-in provider for the protected demo. mock provides local sign-in. ory, auth0, keycloak and cognito require their SDK and public configuration for live sign-in. Configure production authentication separately."
+  default: mock
   choices:
-    - none
+    - mock
     - ory
     - auth0
     - keycloak
     - cognito
-  validator: "{% if auth_enabled and auth_provider == 'none' %}Choose an authentication provider when authentication is enabled{% endif %}"
-  when: "{{ auth_enabled }}"
+  when: "{{ profile == 'demo' }}"
 
 use_mocks:
   type: bool
-  help: "Include MSW mocks for standalone development?"
+  help: "Start MSW automatically with npm run dev? Both profiles include MSW. demo includes seeded API handlers and minimal starts with no handlers. npm run dev:mock always starts MSW."
   default: true
 
 _tasks:
+  - >-
+    python3 -c 'import pathlib,sys; root=pathlib.Path(sys.argv[1]); ok=(root/"demo").is_dir() and (root/"minimal").is_dir(); print("This checkout is the runnable React app. Generate from the published template with --vcs-ref copier, or run ./scripts/templatize.sh and use .templatized/ as the Copier source.", file=sys.stderr) if not ok else None; sys.exit(0 if ok else 1)' "{{ _copier_conf.src_path }}"
   - ["python3", "{{ _copier_conf.src_path }}/_post_copy.py", "{{ project_name }}"]
 
-_message_after: |
-
+_message_after_copy: |
+  {% if profile == 'demo' %}
   Project {{ project_name }} generated successfully!
 
-  Quick Start:
-    1. Install dependencies:
-       cd {{ _copier_conf.dst_path }}
-       npm install
-    2. Start development server:
-       npm run dev{% if use_mocks %}:mock{% endif %}
+  Demo profile
+    1. cd "{{ _copier_conf.dst_path }}"
+    2. Run npm install if setup did not install dependencies.
+    3. Run npm run dev.
+    4. Open http://localhost:{{ port }} and sign in to the protected demo.
 
-    3. Open http://localhost:{{ port }}
+  Development sign-in provider: {{ auth_provider }}
+  {% if auth_provider == 'mock' %}Use the local mock sign-in form.
+  {% else %}For live sign-in, install the {{ auth_provider }} SDK and set its public configuration as described in CONFIGURATION-GUIDE.md. Configure production authentication separately.
+  {% endif %}MSW on npm run dev: {{ 'on' if use_mocks else 'off' }}
+  Development API URL: {{ api_url }}
+  Run npm run dev:mock to start MSW with seeded demo handlers.
+  Run VITE_USE_MOCKS=false npm run dev to use the configured backend.
+  {% else %}
+  Project {{ project_name }} generated successfully!
 
-  Configuration Summary:
-    - Authentication: {{ 'Enabled (' + auth_provider + ')' if auth_enabled else 'Disabled' }}
-    - MSW Mocks: {{ 'Enabled' if use_mocks else 'Disabled' }}
-    - API URL: {{ api_url }}
+  Minimal profile
+    1. cd "{{ _copier_conf.dst_path }}"
+    2. Run npm install if setup did not install dependencies.
+    3. Run npm run dev.
+    4. Open http://localhost:{{ port }} to see your public home page.
 
-  Available Scripts:
-    - npm run dev          # Connect to real API
-    - npm run dev:mock     # Use MSW mocks
-    - npm run build        # Production build (bundled API type snapshot)
-    - npm run check:types  # Check API type snapshot without changing it
-    - npm run generate:types  # Refresh snapshot from bundled OpenAPI subset
-    - npm run test         # Run tests
-    - npm run lint         # ESLint check
+  The home page requires no sign-in or backend.
+  MSW on npm run dev: {{ 'on' if use_mocks else 'off' }}
+  MSW starts with no API handlers. Add handlers in src/mocks/handlers/ as needed.
+  Development API URL: {{ api_url }}
+  Run npm run dev:mock to start MSW explicitly.
+  Run VITE_USE_MOCKS=false npm run dev to start without MSW.
+  {% endif %}
 
-  Next Steps:
-    - Review QUICKSTART.md for detailed setup
-    - To override the backend API URL locally, set VITE_API_URL in .env.development.local and restart the development server.
-    - Build uses the bundled API snapshot and needs no backend
-    - For a local backend export, set the same OPENAPI_FILE for generation and checking:
-      OPENAPI_FILE=../specs/openapi.json npm run generate:types
-      OPENAPI_FILE=../specs/openapi.json npm run check:types
+  Build and type generation use the bundled API snapshot and need no backend:
+    npm run build
+    npm run check:types
+    npm run generate:types
+    npm test
 
-  Happy coding!
+  For a local backend export, set the same OPENAPI_FILE for generation and checking:
+    OPENAPI_FILE=../specs/openapi.json npm run generate:types
+    OPENAPI_FILE=../specs/openapi.json npm run check:types

@@ -11,39 +11,46 @@ Stack (as shipped in `package.json`): Vite 8, React 19, react-router-dom 7
 (lint + format — there is no ESLint), Vitest + Playwright.
 
 <!-- template-only:start -->
-## The template model: runnable-first
+## Template generation
 
-The repository is a **directly runnable app** on `main`. There are no
-`.jinja` files in the working tree; `scripts/templatize.sh` converts the
-repo to a Copier template for publication (name/slug substitutions plus
-`__PROJECT_NAME__` placeholders in the layout components, resolved by
-`_post_copy.py` after generation). `publish-template.yml` validates every push to
-`main` before updating the `copier` branch; published releases also add their
-version tag.
+The working tree is the runnable demo application. `scripts/templatize.sh`
+stages the Copier source into nested `demo/` and `minimal/` trees. The
+published `copier` branch is validated before publication. Generate from that
+branch or from a fresh `.templatized/` output, not from the raw checkout.
 
-> **Known gap (narrowed):** identity vars (`project_name`/`project_slug`)
-> continue to shape generated code, unchanged.
->
-> - `use_mocks`/`api_url`/`auth_enabled`/`auth_provider` now also shape
->   generated `.env.development`/`.env.example` (`VITE_USE_MOCKS`,
->   `VITE_API_URL`, `VITE_WS_URL`, `VITE_AUTH_PROVIDER`); `port` shapes
->   `vite.config.ts`'s dev-server port; `description` shapes generated
->   `package.json`'s `"description"` field. `validate-template.yml`'s CI
->   matrix asserts each differs per answer.
-> - `use_mocks`/`api_url` also shape `devspace.yaml`'s k8s dev-container env
->   defaults (`VITE_USE_MOCKS` value, `API_URL` var default). `API_URL` keeps
->   `source: env`, so a meta-workspace/dependency deployment can still
->   override it at `devspace` invocation time regardless of the
->   copier-rendered default.
-> - By design, every generated project still ships all auth-provider modules
->   and the full MSW mock layer regardless of the answers — this is a
->   **runtime env-var switch** (`VITE_AUTH_PROVIDER`, `VITE_USE_MOCKS`), not
->   conditional codegen, keeping the template a working demonstration of
->   every supported pattern. Remaining, narrower gaps: production Docker /
->   nginx ports, DevSpace/Docker/Playwright development port references, and
->   documentation examples remain fixed.
+The default demo profile keeps all protected routes, auth providers, seeded
+MSW CRUD, realtime and deployment files. The minimal profile selects a public
+home page and omits auth, demo features, realtime and deployment assets. Its
+shared UI, query/router, proxy, empty MSW support, offline API types and full
+quality harness remain. `profile`, `auth_provider`, `use_mocks`, `api_url`,
+`port`, project identity and description are checked in the generation matrix.
 
 <!-- template-only:end -->
+
+{% if profile == 'minimal' %}
+## Minimal profile architecture
+
+Minimal is a single public React shell. `src/main.tsx` starts an empty MSW
+worker only when `VITE_USE_MOCKS=true`; `src/App.tsx` composes the shared
+ErrorBoundary, memoized query client and BrowserRouter around one token-styled
+main heading. It makes no API or socket requests and has no navigation or
+auth state.
+
+### Layering
+
+The retained layer is the app shell, UI components, shared utilities, generated
+OpenAPI types and empty MSW infrastructure. There are no feature, auth, API
+wrapper, hook or realtime modules to import. The generated type snapshot and
+fixture remain inert inputs for offline checks.
+
+### Testing architecture
+
+Vitest covers the public shell, error boundary and retained helpers. Playwright
+checks the home page across viewports and color schemes, along with a separate
+plain-development boot probe. The shared full gate, UI parity checks, proxy
+tests and accessibility tooling remain enabled.
+
+{% else %}
 
 ## Layering
 
@@ -401,6 +408,6 @@ The rationale behind each of these, and the failure modes they exist to prevent,
 2. **Hand-edited shadcn primitives** — editing a file under `src/components/ui/` directly (business logic, prop renames, style overrides) instead of composing around it from `src/components/shared/` or a feature directory. Neither a recorded token-role edit listed in §7.3 nor a minimal type-only line with its required adjacent marker and parity-test coverage (Invariant 5) is this anti-pattern. Governs `src/components/ui/`.
 3. **Undeliberate pinned-dependency bumps** — bumping Biome (or any future pinned-exact tool) in a commit that doesn't also resolve what the new version newly flags, deferring fallout to an unrelated PR's CI run. Governs `package.json`, `biome.json`.
 4. **A second mock/fixture mechanism** — per-test `fetch` mocks, a second faker seed, or any handler bypassing `src/mocks/handlers/`, because it immediately diverges from the dataset every other test and the dev-mode session share. Governs `src/mocks/`, `tests/`.
-<!-- template-only:start -->
-5. **Template variables with no code branch** — a new Copier variable in `copier.yaml`/`_post_copy.py` that only branches documentation templating (Jinja in `QUICKSTART.md`) without a corresponding runtime env var or source-file branch, per the existing "Known gap" under "The template model: runnable-first" (today only `project_name`/`project_slug` shape generated code; `auth_enabled`, `auth_provider`, `use_mocks`, `port`, `api_url` do not). Governs `copier.yaml`, `_post_copy.py`, `QUICKSTART.md`.
-<!-- template-only:end -->
+5. **A profile answer without a complete generated tree or gate** — adding or changing a profile requires a closed staging inventory, explicit absence checks, saved-answer coverage and a fresh full gate for every supported profile and relevant answer combination. Runtime switches alone do not remove code from generated output. Governs `copier.yaml`, `scripts/templatize-profiles.sh` and `.github/workflows/validate-template.yml`.
+
+{% endif %}

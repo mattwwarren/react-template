@@ -1,34 +1,23 @@
 # React Template
 
-React UI project for consuming FastAPI backends.
+React 19, TypeScript and Vite frontend for FastAPI backends. The runnable checkout is the protected demo app. Generated projects default to the `demo` profile and can opt into a smaller public `minimal` profile.
 
-## Overview
-
-This project provides a production-ready React frontend that integrates with the [FastAPI backend](../fastapi-template). It demonstrates:
-
-- Type-safe API consumption (generated from OpenAPI)
-- Authentication UI (Ory, Auth0, Keycloak, Cognito)
-- Mock-first development (MSW + Faker.js)
-- Modern React patterns (TanStack Query, React Router 6)
-- Full DevOps (Docker, DevSpace)
-
-## Quick Start
+## Run the app
 
 ```bash
-# Development with mocks (no backend needed)
 npm install
-npm run dev:mock
+npm run dev
+```
 
-# Development with real API
+`npm run dev` uses `VITE_USE_MOCKS` from the selected environment file. `npm run dev:mock` always starts seeded MSW handlers. To use a real API for one run, set `VITE_USE_MOCKS=false`; Vite proxies same-origin `/api` requests to `VITE_API_URL`.
+
+```bash
 VITE_USE_MOCKS=false npm run dev
 ```
 
-Vite proxies same-origin `/api` to `VITE_API_URL`; edit `.env.development.local` and restart for overrides.
-See [CONFIGURATION-GUIDE.md](CONFIGURATION-GUIDE.md) for precedence and production settings.
+See [CONFIGURATION-GUIDE.md](CONFIGURATION-GUIDE.md) for environment precedence, provider setup and production configuration.
 
-The repository includes a generated API type snapshot, so `npm run build` works without a running
-backend or a sibling checkout. `npm run check:types` verifies the snapshot against the bundled,
-backend-derived OpenAPI subset. `npm run generate:types` refreshes the snapshot from that specification.
+The repository includes a generated API type snapshot. `npm run build` works without a running backend or sibling checkout. `npm run check:types` verifies the snapshot against the bundled, backend-derived OpenAPI subset. `npm run generate:types` refreshes the snapshot from that specification.
 
 For a project using a local backend export, pass the same file to generation and verification:
 
@@ -37,251 +26,76 @@ OPENAPI_FILE=../specs/openapi.json npm run generate:types
 OPENAPI_FILE=../specs/openapi.json npm run check:types
 ```
 
-A full backend export may generate additional schemas and API paths. Projects that adopt those generated
-types should select that same export consistently in development and CI. Without that choice, the
-bundled subset stays in use. Updating that subset is a separate maintenance change: compare a
-newer backend export's wire shapes, review intended schema changes, update the fixture, regenerate the
-snapshot with the default command, and commit both reviewed files together. Routine generation and CI
-never refresh the fixture from a backend.
-
-## Technology Stack
-
-| Layer | Technology |
-|-------|------------|
-| Build | Vite 8 |
-| Framework | React 19 + TypeScript |
-| Styling | Tailwind CSS + shadcn/ui |
-| State | TanStack Query |
-| Forms | React Hook Form + Zod |
-| Testing | Vitest + Playwright |
-| Container | Docker (multi-stage) |
-| Orchestration | DevSpace |
-
----
+## Generate a project
 
 <!-- template-only:start -->
-## Create New Project from Template
 
-Use [Copier](https://copier.readthedocs.io/) to generate a new project:
-
-### Quick Start
-
-Use Node.js 24 and the npm version pinned in `package.json`'s `packageManager`
-field. The Copier post-copy task creates an initial Git commit, so configure a
-Git author identity before generating the project:
+Generate from the validated `copier` branch or from a fresh local staging directory. The raw runnable checkout is not a Copier source.
 
 ```bash
-# Check Node.js and npm
-node --version
-npm --version
-
-# Configure Git identity if you have not already
-git config --global user.name "Your Name"
-git config --global user.email "you@example.com"
-
-# Install Copier
-pipx install copier
-
-# Generate a standalone project; project_name is required
+# Published template
 copier copy gh:mattwwarren/react-template --vcs-ref copier --trust my-project \
   --data project_name="My Project"
-cd my-project
 
-# Install dependencies and Playwright browsers, then run the generated project's full gate
+# Local template input
+./scripts/templatize.sh
+copier copy .templatized my-local-project --trust \
+  --data project_name="My Local Project"
+```
+
+The default `profile=demo` keeps the protected dashboard, sign-in, seeded handlers, realtime and deployment files. Choose `profile=minimal` for a public home page with no authentication, demo CRUD or deployment files. Both profiles retain the development proxy and full test harness.
+
+```bash
+copier copy gh:mattwwarren/react-template --vcs-ref copier --trust my-minimal-app \
+  --data project_name="My Minimal App" \
+  --data profile=minimal
+```
+
+Answers are `project_name` (required), `project_slug` (derived unless supplied), `profile` (`demo` by default or `minimal`), `description`, `port`, `api_url`, and `use_mocks` (true by default). `auth_provider` is asked only for demo and defaults to `mock`; supported choices are `mock`, `ory`, `auth0`, `keycloak` and `cognito`. External providers need their optional SDK and public configuration. Configure production authentication separately. Never put credentials in Copier answers.
+
+After generation, install the pinned toolchain and run the project gate:
+
+```bash
+cd my-project
 npm install
 npx playwright install --with-deps
 CI=1 scripts/ci-local.sh
-
-# Generate with custom options
-copier copy gh:mattwwarren/react-template --vcs-ref copier --trust another-project \
-  --data project_name="My Dashboard" \
-  --data auth_enabled=true \
-  --data auth_provider=ory
 ```
 
-`--trust` lets Copier run post-copy code from the selected template revision,
-including its setup task. Use it only with a template revision you have
-reviewed and trust. The default command writes a separate `my-project`
-directory with its own Git repository.
+`--trust` permits the selected template revision's post-copy setup task to run. Use it only with a revision you have reviewed and trust. Generated projects own their Git repository and saved `.copier-answers.yml`.
 
-### Available Variables
-
-| Variable | Type | Default | Description |
-|----------|------|---------|-------------|
-| `project_name` | string | required | Project name (e.g., "User Dashboard") |
-| `project_slug` | string | auto | Package name (lowercase with hyphens) |
-| `description` | string | "A React frontend application" | Brief project description |
-| `port` | int | 5173 | Development server port |
-| `api_url` | string | "http://localhost:8000" | Backend API URL |
-| `auth_enabled` | bool | false | Enable authentication |
-| `auth_provider` | choice | none | Auth provider: none, ory, auth0, keycloak, cognito |
-| `use_mocks` | bool | true | Include MSW mocks for standalone development |
-
-### Troubleshooting Template Generation
-
-**"Invalid template" error:**
-- Ensure you're using `--vcs-ref copier` to pull from the template branch
-
-**npm install fails:**
-- Ensure you use Node.js 24 or later and the npm version pinned in
-  `package.json`'s `packageManager` field
-
-**API type check reports a stale snapshot:**
-- Review the selected specification and intended contract change, then run `npm run generate:types`.
-  When updating the bundled subset, commit the reviewed fixture and snapshot changes together.
-- For an integrated project using a local backend export, set `OPENAPI_FILE` to that export for both `npm run generate:types` and `npm run check:types`.
 <!-- template-only:end -->
 
----
+## Project profile
 
-## Deployment Options
+{% if profile == 'minimal' %}
+This project uses the minimal profile. It opens a public home page and retains React, TypeScript, Vite, the token system, shadcn/ui, the error boundary, query/router infrastructure, the development proxy, empty MSW support, offline type generation and the full quality harness. It does not include demo features, authentication or deployment files.
+{% else %}
+This project uses the protected demo profile. It includes the dashboard, login and callback, user, organization, membership and document flows, realtime, seeded MSW handlers, Docker and DevSpace. Demo routes remain protected for every development provider and mock setting.
+{% endif %}
 
-This project supports two deployment modes:
+{% if profile == 'demo' %}
+## Deployment
 
-### Option A: Independent Deployment (Default)
+The demo profile includes Docker and DevSpace. See [INSTANCES.md](INSTANCES.md) for deployment and template update guidance.
 
-Run the frontend standalone with its own k3d cluster. Best for:
-- Frontend-only development with MSW mocks
-- CI/CD pipelines testing frontend in isolation
-- Teams working primarily on UI
+Production Docker serves static assets through nginx on container port 8080 and keeps `/api` proxying configurable at runtime. Development containers use the selected `port` answer. DevSpace keeps the service port at 80 and uses the answer for local forwarding.
 
-```bash
-cd react-template
+The DevSpace `CLUSTER_NAME` and `NAMESPACE` defaults use the same DNS-safe project label. Set either environment variable to override the generated default.
 
-# Start local k3d cluster with frontend only
-devspace dev
+| Variable | Default | Purpose |
+|----------|---------|---------|
+| `CLUSTER_NAME` | `react-template` | Local k3d cluster name |
+| `NAMESPACE` | `react-template` | Kubernetes namespace |
+{% endif %}
 
-# Access at http://localhost:5173
-```
-
-**Configuration:**
-- Cluster and namespace default to the same DNS-safe label derived from the project slug.
-- The label is lowercase; dots and underscores become hyphens, unsupported characters are removed, and the result is capped at 32 characters because k3d rejects longer cluster names.
-- Set `CLUSTER_NAME` and `NAMESPACE` explicitly for a shared cluster or when another project resolves to the same label.
-- `devspace.yaml` sets the default `API_URL`; set the environment variable to point at another backend.
-<!-- template-only:start -->
-- The runnable checkout points `API_URL` at its sibling API service in the checkout namespace. Generated projects use the Copier `api_url` answer instead, defaulting to `http://localhost:8000`.
-<!-- template-only:end -->
-- Set `VITE_USE_MOCKS=true` for mock data
-
-### Option B: Full-Stack Deployment
-
-Run alongside the backend in a shared cluster. Best for:
-- Integration testing
-- E2E development
-- Staging/production environments
-
-**Method 1: Shared Cluster (Manual)**
-```bash
-# Terminal 1: Start backend
-cd fastapi-template
-CLUSTER_NAME=fullstack devspace dev
-
-# Terminal 2: Start frontend (same cluster)
-cd react-template
-CLUSTER_NAME=fullstack API_URL=http://fastapi-template.backend.svc.cluster.local devspace dev
-# Replace "backend" with the namespace containing the API service if needed.
-```
-
-**Method 2: Workspace DevSpace (Recommended)**
-```bash
-# From workspace root
-cd meta-work
-devspace dev
-
-# Starts both services in coordinated cluster
-# Frontend: http://localhost:5173
-# Backend: http://localhost:8000
-```
-
-See [Workspace DevSpace Configuration](#workspace-devspace-configuration) below.
-
----
-
-## DevSpace Commands
-
-| Command | Description |
-|---------|-------------|
-| `devspace dev` | Start development with hot reload |
-| `devspace run build-prod` | Build production Docker image |
-| `devspace run k3d-down` | Delete local k3d cluster |
-
-### Environment Variables
-
-| Variable | Default | Description |
-|----------|---------|-------------|
-| `CLUSTER_NAME` | `react-template` | DNS-safe label derived from the project slug |
-| `NAMESPACE` | `react-template` | Same DNS-safe label as `CLUSTER_NAME` |
-| `API_URL` | Set in `devspace.yaml` | Backend API URL |
-| `VITE_USE_MOCKS` | `false` | Enable MSW mock handlers |
-
----
-
-## Docker Builds
-
-### Development Build
-```bash
-docker build -f docker/Dockerfile --target dev -t react-template:dev .
-docker run -p 5173:5173 -v $(pwd)/src:/app/src react-template:dev
-```
-
-### Production Build
-```bash
-docker build -f docker/Dockerfile --target prod -t react-template:prod .
-docker run -p 8080:80 -e API_URL=http://api.example.com react-template:prod
-```
-
-The production build:
-- Multi-stage: builds static assets, serves via nginx
-- Runtime API_URL configuration via nginx environment substitution
-- Health check endpoint at `/health`
-- Gzipped assets with proper cache headers
-
----
-
-## Workspace DevSpace Configuration
-
-For full-stack development, use the workspace-level `devspace.yaml` at the repository root:
-
-```yaml
-# meta-work/devspace.yaml
-version: v2beta1
-name: "meta_workspace"
-
-# Orchestrates both frontend and backend
-# See workspace root for full configuration
-```
-
-**Features:**
-- Single `devspace dev` command starts both services
-- Shared k3d cluster with proper networking
-- Coordinated port mapping (5173 for UI, 8000 for API)
-- Frontend auto-configured to reach backend via in-cluster DNS
-
----
-
-## Testing
+## Tests and quality gates
 
 ```bash
-# Unit tests with Vitest
 npm test
-
-# E2E tests with Playwright
 npm run test:e2e
-
-# Coverage report
 npm run test:coverage
+CI=1 scripts/ci-local.sh
 ```
 
-The required coverage check is the `gate` job in the `CI` workflow. It enforces a global minimum of 80% for lines, functions, branches and statements; `image-smoke` is the companion job.
-<!-- template-only:start -->
-After `CI` is green on `main`, an operator must add `gate` and `image-smoke` to the required status checks in branch protection.
-<!-- template-only:end -->
-
-## Documentation
-
-- [CLAUDE.md](./CLAUDE.md) - Development patterns and conventions
-
-## License
-
-MIT
+The ordinary demo E2E suite runs against `npm run dev:mock` with deterministic mock auth, independent of the selected development provider. The template's plain-development boot probe runs `npm run dev` without forcing API, mock or auth settings.

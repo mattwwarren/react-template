@@ -1,316 +1,55 @@
 # Testing Guide
 
-This project includes a comprehensive test suite with production-grade patterns. This guide explains the testing architecture and how to extend it.
+This project uses Vitest, Testing Library, MSW, Playwright and the shared quality harness. Gates run against the selected generated profile and do not require a live backend for the bundled API snapshot.
 
 ## Test Architecture
 
-### Test Infrastructure
-
-Tests use:
-- **Vitest**: Fast test framework with native TypeScript support
-- **Testing Library**: DOM testing utilities (React Testing Library)
-- **MSW**: Mock Service Worker for API mocking
-- **Playwright**: Browser-based E2E testing
-- **Mock Data**: Seeded Faker.js factories for deterministic data
-
-### Test Setup
-
-**Key files:**
-
-- `vitest.config.ts`: Vitest configuration with React plugin
-- `src/test/setup.ts`: Global setup (MSW, cleanup, custom matchers)
-- `src/mocks/browser.ts`: MSW browser worker setup
-- `src/mocks/handlers/`: MSW request handlers by domain
-- `src/mocks/factories/`: Faker.js data factories
-- `playwright.config.ts`: Playwright E2E configuration
-
-**Why MSW?**
-- Intercepts requests at the network level (not mocking fetch)
-- Same handlers work in dev mode, unit tests, and E2E tests
-- Tests real fetch/TanStack Query behavior
-- Factories provide consistent test data (seeded with 12345)
-
----
-
-## Test Organization
-
-### Test Structure: AAA Pattern
-
-All tests follow Arrange-Act-Assert:
-
-```typescript
-import { render, screen } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
-import { UserList } from './UserList';
-
-describe('UserList', () => {
-  it('displays users from API', async () => {
-    // Arrange
-    const user = userEvent.setup();
-
-    // Act
-    render(<UserList />);
-
-    // Assert
-    expect(await screen.findByText('Jane Doe')).toBeInTheDocument();
-    expect(screen.getByText('john@example.com')).toBeInTheDocument();
-  });
-});
-```
-
-### Test Organization by Feature
-
-Each feature has colocated test files:
-
-**features/users/**
-- `UserList.test.tsx`: List rendering, pagination, loading states
-- `UserForm.test.tsx`: Form validation, submission, error handling
-- `UserCard.test.tsx`: Card display, actions
-
-**features/auth/**
-- `Login.test.tsx`: Login form, validation, redirect
-- `ProtectedRoute.test.tsx`: Authentication guards
-
-**hooks/**
-- `useUsers.test.tsx`: TanStack Query hook testing
-- `usePagination.test.tsx`: Pagination logic
-
----
-
-## Unit Testing Patterns
-
-### Component Testing with MSW
-
-MSW handlers are active in test environment:
-
-```typescript
-import { render, screen, waitFor } from '@testing-library/react';
-import { QueryClientProvider, QueryClient } from '@tanstack/react-query';
-import { UserList } from './UserList';
-
-const queryClient = new QueryClient({
-  defaultOptions: {
-    queries: { retry: false },
-  },
-});
-
-function Wrapper({ children }: { children: React.ReactNode }) {
-  return (
-    <QueryClientProvider client={queryClient}>
-      {children}
-    </QueryClientProvider>
-  );
-}
-
-describe('UserList', () => {
-  beforeEach(() => {
-    queryClient.clear();
-  });
-
-  it('fetches and displays users', async () => {
-    render(<UserList />, { wrapper: Wrapper });
-
-    // Loading state
-    expect(screen.getByText('Loading...')).toBeInTheDocument();
-
-    // Data loaded (from MSW mock)
-    await waitFor(() => {
-      expect(screen.getByText('Jane Doe')).toBeInTheDocument();
-    });
-  });
-});
-```
-
-### TanStack Query Hook Testing
-
-Test hooks with `renderHook`:
-
-```typescript
-import { renderHook, waitFor } from '@testing-library/react';
-import { useUsers } from './useUsers';
-import { Wrapper } from '@/test/utils';
-
-describe('useUsers', () => {
-  it('fetches paginated users', async () => {
-    const { result } = renderHook(() => useUsers({ page: 1 }), {
-      wrapper: Wrapper,
-    });
-
-    // Initially loading
-    expect(result.current.isLoading).toBe(true);
-
-    // Wait for data
-    await waitFor(() => {
-      expect(result.current.isSuccess).toBe(true);
-    });
-
-    expect(result.current.data?.items).toHaveLength(10);
-    expect(result.current.data?.total).toBe(25);
-  });
-});
-```
-
-### Form Testing
-
-Test form validation and submission:
-
-```typescript
-import { render, screen } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
-import { UserForm } from './UserForm';
-
-describe('UserForm', () => {
-  it('validates required fields', async () => {
-    const user = userEvent.setup();
-    const onSubmit = vi.fn();
-
-    render(<UserForm onSubmit={onSubmit} />);
-
-    // Submit empty form
-    await user.click(screen.getByRole('button', { name: /submit/i }));
-
-    // Validation errors shown
-    expect(screen.getByText(/email is required/i)).toBeInTheDocument();
-    expect(onSubmit).not.toHaveBeenCalled();
-  });
-
-  it('submits valid data', async () => {
-    const user = userEvent.setup();
-    const onSubmit = vi.fn();
-
-    render(<UserForm onSubmit={onSubmit} />);
-
-    await user.type(screen.getByLabelText(/email/i), 'jane@example.com');
-    await user.type(screen.getByLabelText(/name/i), 'Jane Doe');
-    await user.click(screen.getByRole('button', { name: /submit/i }));
-
-    expect(onSubmit).toHaveBeenCalledWith({
-      email: 'jane@example.com',
-      name: 'Jane Doe',
-    });
-  });
-});
-```
-
----
-
-## E2E Testing with Playwright
-
-### Server ownership and configuration
-
-`playwright.config.ts` and `playwright.smoke.config.ts` share
-`tests/playwright-server.ts`. A run starts its own Vite process on a random
-high starting port. Vite can move to the next port if that candidate is busy;
-the runner waits for the bound-port announcement and verifies the server's
-identity, mode and canonical project root before assigning `baseURL`. A
-foreign, redirected or malformed response fails before test bodies run.
-Vite keeps its optimizer cache under that checkout's `node_modules` tree.
-
-`E2E_PORT=<port> npm run test:e2e` requests that exact decimal port and fails
-if another process owns it. Do not set it when parallel runs need independent
-ports. Reuse is available only for a local mock server when opted into on both
-sides:
-
-```bash
-E2E_REUSE_SERVER=1 npm run dev:mock -- --host 127.0.0.1 --port 5173 --strictPort
-E2E_REUSE_SERVER=1 npm run test:e2e
-```
-
-CI and cold smoke always launch owned servers. CI runs Chromium, Firefox and
-WebKit with two workers and two retries. Playwright has a 30-minute global
-limit; the full CI gate has a 45-minute job limit. `scripts/ci-local.sh` prints
-E2E elapsed seconds on both success and failure. These values are limits; they
-are not a measured runtime baseline.
-
-### E2E Test Pattern
-
-```typescript
-// e2e/users.spec.ts
-import { test, expect } from '@playwright/test';
-
-test.describe('User Management', () => {
-  test('can create a new user', async ({ page }) => {
-    // Navigate to users page
-    await page.goto('/users');
-
-    // Click create button
-    await page.click('button:has-text("Create User")');
-
-    // Fill form
-    await page.fill('[name="email"]', 'newuser@example.com');
-    await page.fill('[name="name"]', 'New User');
-
-    // Submit
-    await page.click('button:has-text("Save")');
-
-    // Verify created
-    await expect(page.locator('text=New User')).toBeVisible();
-  });
-
-  test('can paginate user list', async ({ page }) => {
-    await page.goto('/users');
-
-    // Verify first page
-    await expect(page.locator('.user-card')).toHaveCount(10);
-
-    // Go to next page
-    await page.click('button:has-text("Next")');
-
-    // Verify different users
-    await expect(page.locator('.user-card')).toHaveCount(10);
-  });
-});
-```
-
----
+- **Unit and component tests** use Vitest and Testing Library. The setup starts the MSW Node server and resets mutable handlers between tests.
+- **Browser E2E** uses Playwright and the development server with `dev:mock`. Demo auth is forced to deterministic mock sign-in for this suite, independent of the selected development provider.
+- **Plain development boot** is checked separately with `npm run dev`. That probe clears inherited `VITE_*` and E2E variables so it can verify the generated `port`, `api_url` and `use_mocks` answers without forcing them.
+- **The full gate** is `scripts/ci-local.sh`; CI runs the same checks and uses all three browser engines.
+
+{% if profile == 'minimal' %}
+Minimal tests cover the public home, error boundary, retained utilities, empty MSW startup, API type snapshot, proxy behavior and shared UI harness. The home E2E test checks desktop and phone reflow, light and dark contrast, axe labels and screenshots. There are no auth, CRUD, socket or integration tests because those modules are absent.
+{% else %}
+Demo tests cover protected routes, auth provider selection, seeded user and organization flows, documents, realtime and generated API types. The browser E2E suite uses deterministic mock auth and MSW; provider-specific plain-dev startup is covered by the separate template boot probe.
+{% endif %}
 
 ## Running Tests
 
-### Unit Tests
-
 ```bash
-# Run all unit tests
 npm test
-
-# Run with coverage
 npm run test:coverage
-
-# Run specific file
-npm test -- UserList.test.tsx
-
-# Watch mode
-npm test -- --watch
-```
-
-### E2E Tests
-
-```bash
-# Run all E2E tests
 npm run test:e2e
-
-# Run with UI
-npm run test:e2e -- --ui
-
-# Run specific test file
-npm run test:e2e -- users.spec.ts
-
-# Debug mode
-npm run test:e2e -- --debug
+npm run build
+npm run check:types
+CI=1 scripts/ci-local.sh
 ```
+
+`npm run test:e2e` starts a fresh `npm run dev:mock` server with owned identity. It does not validate plain development environment defaults. `E2E_PORT` can select an exact E2E port; `E2E_REUSE_SERVER=1` is only for the local ordinary mock E2E suite.
+
+## Development Boot and Browser Evidence
+
+The profile boot probe runs in a fresh Chromium process against plain `npm run dev -- --host 127.0.0.1 --strictPort`. It captures Vite's bound port and checks the owned server's run id, mock bit and canonical root digest before test bodies. It verifies the page title, configured proxy target, service worker setting and profile-specific behavior. Demo rows check the protected login UI and selected provider module; mock rows also read seeded `/api/users`. Minimal rows check `/`, former demo paths, requests, storage and empty MSW behavior.
+
+Minimal home screenshots are written under `test-results/minimal-home/` for desktop and phone in light and dark schemes. The test measures text contrast and runs axe with `minimal-home` and `minimal-home-dark` labels.
+
+## Template Generation Matrix
 
 <!-- template-only:start -->
-### Fresh generated project checks
 
-`Validate (default)` and `Validate (no-mocks)` exercise the generated project
-from an empty directory with no inherited Git remote. The other matrix jobs,
-`Validate (auth-ory)` and `Validate (custom-port-and-api)`, keep checking their
-answer wiring and standalone lint, type, snapshot, and build gates.
+The reusable workflow generates a fresh project for each demo provider (`mock`, `ory`, `auth0`, `keycloak`, `cognito`) with `use_mocks=true` and `false`, plus minimal with both mock settings. It retains the default, no-mocks, Ory and custom-port/API cases, and separately checks the 5174/true regression. Every generated row gets a strict install, standalone Git checks, the full gate and an unforced plain-dev boot probe. Demo also gets the production image health and nginx checks.
 
-To reproduce a full generated-project check from a clean template checkout,
-keep the destination outside the checkout and create it with plain `mkdir`:
+Reproduce local static generation checks and see the configured answer matrix:
 
 ```bash
 ./scripts/templatize.sh .templatized
+node scripts/test/template-output.mjs .templatized
+```
+
+Generate a fresh demo or minimal project into an empty destination:
+
+```bash
 mkdir /tmp/test-project
 TEMPLATE_REQUIRE_NPM_INSTALL=1 \
 GIT_AUTHOR_NAME='Template Validation' \
@@ -318,126 +57,17 @@ GIT_AUTHOR_EMAIL='template-validation@example.invalid' \
 GIT_COMMITTER_NAME='Template Validation' \
 GIT_COMMITTER_EMAIL='template-validation@example.invalid' \
 copier copy .templatized /tmp/test-project --defaults --trust \
-  --data project_name='Test Project'
+  --data project_name='Test Project' \
+  --data profile=minimal \
+  --data use_mocks=false
 ```
 
-For the non-default `no-mocks` answer, add `--data use_mocks=false` to the
-Copier command. The destination must be an empty directory. The strict install flag
-makes Copier fail when the post-generation `npm install` fails; without the
-flag, regular copies still report install failures and continue to Git setup.
-For an install failure, look for `Failed to install dependencies` and the npm
-stderr that follows it. The generated gate names its failing check with
-`GATE FAILED at: <step>`.
-The scoped Git author and committer let the generated setup create its initial
-commit. The workflow then checks the new lockfile and installed dependencies,
-the snapshot in that commit and on disk, and that the generated Git root is the
-project itself with a complete history and no remotes or remote-tracking refs.
+To generate an external-provider demo, add `--data profile=demo --data auth_provider=auth0`. The external SDK is optional, so the generated guide documents the package and public configuration required for live sign-in.
 
-CI runs the full gate for both answers inside the pinned Playwright container,
-which already holds the browsers, so it installs none on the host. From
-`/tmp/test-project`, run the same gate in that image (needs Docker):
+For project gates, install Playwright browsers on the host or run `CI=1 scripts/ci-local.sh` inside the pinned Playwright image. The workflow verifies the image tag against the locked `@playwright/test` package version.
 
-```bash
-cd /tmp/test-project
-node_prefix="$(node -p 'require("node:path").dirname(require("node:path").dirname(process.execPath))')"
-docker run --rm \
-  --user "$(id -u):$(id -g)" \
-  -v "$PWD:/w" \
-  -w /w \
-  -e CI=1 \
-  -e HOME=/tmp \
-  -e NPM_CONFIG_CACHE=/tmp/.npm \
-  -v "$(npm config get cache):/tmp/.npm" \
-  -v "$node_prefix:/opt/node:ro" \
-  mcr.microsoft.com/playwright:v1.66.1-noble \
-  bash -c 'export PATH="/opt/node/bin:$PATH" && exec scripts/ci-local.sh'
-```
-
-The image tag must match the locked `@playwright/test` version; the workflow
-fails on a mismatch. The default job also runs a separate Copier update check,
-which updates a project from a previous template tag. To reproduce it from the
-template checkout, give it a destination that does not exist yet:
-
-```bash
-TEMPLATE_REQUIRE_NPM_INSTALL=1 \
-  bash scripts/test/copier-update.sh .templatized /tmp/update-project
-```
-
-The default job runs the full gate and the image test on both the fresh copy
-(`/tmp/test-project`) and the updated project (`/tmp/update-project`). To
-reproduce the gate on the updated project, run the Docker command above with
-`cd /tmp/update-project` as its first line.
-
-After the full gate, the workflow builds the `prod` image
-from the generated directory. It publishes port 8080 on an ephemeral loopback
-port, waits up to 120 seconds for Docker health, checks the health probe URL and
-`nginx -t`, then requests `/health` without following redirects. The request
-must return HTTP 200 and body `OK` with an optional terminal newline. A failed
-image check prints container logs, state, and health history before removing
-the captured container.
-
-To verify PR results, record the PR head SHA, the `pull_request` workflow run
-ID, and its attempt together. Confirm the run uses
-`.github/workflows/validate-template.yml` and matches that exact PR head SHA;
-inspect all four job conclusions from that same attempt. Require success for
-`Validate (default)`, `Validate (auth-ory)`, `Validate (no-mocks)`, and
-`Validate (custom-port-and-api)`. Re-read the PR head SHA before accepting the
-result, and repeat run verification if the head moved. On `main` protection,
-confirm `Validate (default)`, `Validate (auth-ory)`, and `Validate (no-mocks)`
-remain required status checks.
-
-This template has no migration command or database migration runner. Its
-deployment configuration does not require a read-only production root
-filesystem, so neither condition adds a generated-image step here.
 <!-- template-only:end -->
-
----
 
 ## Coverage Requirements
 
-| Category | Target |
-|----------|--------|
-| Statements | 80% |
-| Branches | 75% |
-| Functions | 80% |
-| Lines | 80% |
-
-**Focus areas:**
-- All user-facing components
-- All TanStack Query hooks
-- Form validation logic
-- Error boundaries
-
-**Excluded from coverage:**
-- Generated types (`src/api/generated/`)
-- Mock factories (`src/mocks/factories/`)
-- Test utilities
-
----
-
-## Best Practices
-
-### Do
-
-- Use `screen` queries (not destructured from render)
-- Use `userEvent` over `fireEvent` for realistic interactions
-- Test behavior, not implementation details
-- Use `waitFor` for async assertions
-- Test error states and loading states
-- Use `vi.fn()` for callback assertions
-
-### Don't
-
-- Don't mock TanStack Query directly (use MSW)
-- Don't test internal component state
-- Don't use `getByTestId` when role/text queries work
-- Don't skip loading/error state tests
-- Don't write E2E tests for unit-testable logic
-
----
-
-## Related Files
-
-- [CLAUDE.md](CLAUDE.md) - Development patterns
-- [AGENTS.md](AGENTS.md) - Quick reference
-- [CONFIGURATION-GUIDE.md](CONFIGURATION-GUIDE.md) - Environment setup
+The Vitest gate enforces 80% minimum coverage for lines, functions, branches and statements. The shared harness also checks no suppressions, size budgets, import cycles, layering, design tokens, accessibility and template-owned ratchets.
