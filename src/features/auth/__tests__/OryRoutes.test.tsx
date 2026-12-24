@@ -152,7 +152,8 @@ describe('Ory routes in the real router', () => {
 
     render(<App />)
 
-    expect(await screen.findByRole('heading', { name: /sign-in problem/i })).toHaveFocus()
+    const heading = await screen.findByRole('heading', { name: /sign-in problem/i })
+    await waitFor(() => expect(heading).toHaveFocus())
     expect(screen.getByRole('link', { name: /return to sign in/i })).toHaveAttribute(
       'href',
       '/login'
