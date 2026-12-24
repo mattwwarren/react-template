@@ -32,12 +32,19 @@ npm run test:coverage
 npm run test:e2e
 npm run build
 npm run check:types
-npm run check:ory-sdk-types
-npm run test:e2e:ory
 CI=1 scripts/ci-local.sh
 ```
 
 `npm run test:e2e` starts a fresh `npm run dev:mock` server with owned identity. It does not validate plain development environment defaults. `E2E_PORT` can select an exact E2E port; `E2E_REUSE_SERVER=1` is only for the local ordinary mock E2E suite.
+
+<!-- profile:demo -->
+The Ory commands need a project generated with `auth_provider=ory`, which is the
+only provider choice that installs the Ory SDK:
+
+```bash
+npm run check:ory-sdk-types
+npm run test:e2e:ory
+```
 
 `npm run test:e2e:ory` runs two isolated profiles. The first explicitly enables
 registration to preserve the existing Ory journeys. The second explicitly
@@ -46,6 +53,8 @@ session replacement, cleanup and fresh sign-in. Both use synthetic MSW
 responses; neither claims a live Kratos or gateway result.
 
 ## Ory gateway integration
+
+This section also needs `auth_provider=ory`.
 
 The real gateway scenario is opt-in and belongs to the FastAPI #158 companion
 stack. Select only that scenario with a trusted HTTPS frontend and the
@@ -76,6 +85,7 @@ session IDs, recovery material, request bodies and raw socket frames. The
 companion restores policy and disposes of all test state in cleanup, including
 when assertions fail. Ordinary integration smoke keeps its existing artifact
 settings and selection.
+<!-- profile:end -->
 
 <!-- template-only:start -->
 ## Development Boot and Browser Evidence
