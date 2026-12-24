@@ -389,7 +389,8 @@ jobs:
               "copier.yaml", "_post_copy.py", "_tasks.py", ".copier-config.json",
               ".github/workflows/validate-template.yml", ".github/workflows/publish-template.yml",
               "scripts/templatize.sh", "scripts/templatize-profiles.sh", "scripts/templatize-deployment.sh",
-              "scripts/templatize-markdown.sh", "scripts/profiles", "scripts/test/template-output.mjs",
+              "scripts/templatize-markdown.sh", "scripts/templatize-verify.sh", "scripts/profiles", "scripts/test/template-output.mjs",
+              "scripts/test/copier-update-profiles.sh", "scripts/test/copier-answers.py",
               "scripts/test/template-boot", "scripts/test/copier-update.sh", "scripts/test/ci-local.test.mjs",
               "scripts/test/ci-local-fixture.mjs", "tests/test_tasks.py",
               ".claude/project-config.yaml", ".claude/commands/ship-it.md",
@@ -546,7 +547,7 @@ jobs:
           if grep -rnF --exclude-dir=.git --exclude-dir=node_modules \
             -- "$author_namespace" devspace.yaml scripts/k3d-up.sh scripts/k3d-down.sh \
             scripts/templatize.sh scripts/templatize-profiles.sh \
-            scripts/templatize-deployment.sh scripts/templatize-markdown.sh README.md "${projects[@]}"; then
+            scripts/templatize-deployment.sh scripts/templatize-markdown.sh scripts/templatize-verify.sh README.md "${projects[@]}"; then
             echo "Author-specific namespace found in checkout or generated project"
             exit 1
           else
