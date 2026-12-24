@@ -23,6 +23,7 @@ export interface GatewayFixtures {
   codeHandoff: GatewayCodeHandoff
   linkHandoff: GatewayHandoff
   replacementHandoff: GatewayCodeHandoff
+  changedSelectionHandoff: GatewayCodeHandoff
   replayHandoff: GatewayCodeHandoff
   invitee: GatewayCredentials
   linkInvitee: GatewayCredentials
@@ -30,7 +31,7 @@ export interface GatewayFixtures {
   serviceDeniedIdentity: GatewayCredentials
   identityAliases: { invitee: string; linkInvitee: string; serviceDenied: string; disabled: string }
   organizations: Record<OrganizationAlias, { id: string; name: string }>
-  probes: { service: string; tenant: string; event: string }
+  probes: { http: string; service: string; tenant: string; event: string }
   serviceAlias: string
 }
 
@@ -106,6 +107,7 @@ export interface OryGatewayRun {
 
 export interface BrowserEvidence {
   webSockets: number
+  namespaceAdmissions: number
   namespaceDisconnects: number
   serverCloses: number
   registrationRequests: number
@@ -122,6 +124,7 @@ export interface ActivationOperations {
 export function observeBrowser(page: Page): BrowserEvidence {
   const evidence: BrowserEvidence = {
     webSockets: 0,
+    namespaceAdmissions: 0,
     namespaceDisconnects: 0,
     serverCloses: 0,
     registrationRequests: 0,
@@ -140,6 +143,7 @@ export function observeBrowser(page: Page): BrowserEvidence {
     socket.on('framereceived', (frame) => {
       if (typeof frame.payload !== 'string') return
       const value = frame.payload
+      if (value.startsWith('40')) evidence.namespaceAdmissions += 1
       if (value === '41' || value.startsWith('41/')) evidence.namespaceDisconnects += 1
       const objectStart = value.indexOf('{')
       if (objectStart < 0) return

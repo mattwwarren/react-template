@@ -14,6 +14,7 @@ import {
   submitLogin,
   verifyRuntimeProvenance,
 } from './ory-harness'
+import { endSessionThroughKratos, pauseActivationAtCleanup } from './ory-replacement'
 import { assertRedactedReport, gatewayReport } from './ory-report'
 
 const frontend = gatewayFrontendUrl()
@@ -112,6 +113,8 @@ test('Ory invite activation and selected-organization access through the shared 
     expect(orgB.httpStatus).toBe(200)
     expect(orgB.upgradeStatus).toBe(101)
     expect(orgB.namespaceOutcome).toBe('admitted')
+    // Positive control: without it, "not delivered" below would pass with a silent event source.
+    expect(orgB.eventDelivery).toBe('delivered')
     expect(Object.values(orgBReport.organizationEqualities).every(Boolean)).toBe(true)
 
     const replacementContext = await browser.newContext({ baseURL: frontend.origin })
@@ -123,39 +126,18 @@ test('Ory invite activation and selected-organization access through the shared 
       (organizationId) => localStorage.setItem('selectedOrganizationId', organizationId),
       fixtures.organizations['org-a'].id
     )
-    let releaseCleanupRead: () => void = () => undefined
-    let signalCleanupRead: () => void = () => undefined
-    const holdCleanupRead = new Promise<void>((resolve) => {
-      releaseCleanupRead = resolve
-    })
-    const cleanupReadPaused = new Promise<void>((resolve) => {
-      signalCleanupRead = resolve
-    })
-    let hasPausedCleanupRead = false
-    await activationPage.route('**/api/__ory/sessions/whoami', async (route) => {
-      if (replacementOperations.settingsWrites > 0 && !hasPausedCleanupRead) {
-        hasPausedCleanupRead = true
-        signalCleanupRead()
-        await holdCleanupRead
-      }
-      await route.continue()
-    })
-    await openPrivateHandoff(activationPage, fixtures.replacementHandoff.entryUrl)
-    await activationPage.getByLabel(/recovery code/i).fill(fixtures.replacementHandoff.recoveryCode)
-    await activationPage.getByRole('button', { name: /continue/i }).click()
-    await activationPage.getByLabel(/^password$/i).fill(fixtures.invitee.password)
-    await activationPage.getByRole('button', { name: /set password/i }).click()
-    await cleanupReadPaused
+    const pending = await pauseActivationAtCleanup(
+      activationPage,
+      replacementOperations,
+      fixtures.replacementHandoff,
+      fixtures.invitee.password
+    )
 
-    await replacementPage.goto('/')
-    await expect(replacementPage.getByRole('heading', { name: /dashboard/i })).toBeVisible()
-    await replacementPage.getByRole('banner').getByRole('button').last().click()
-    await replacementPage.getByRole('menuitem', { name: /logout/i }).click()
-    await expect(replacementPage.getByRole('heading', { name: /sign in/i })).toBeVisible()
+    await replacementPage.goto('/login')
+    await endSessionThroughKratos(replacementPage)
     await submitLogin(replacementPage, fixtures.invitee)
     await expect(replacementPage.getByRole('heading', { name: /dashboard/i })).toBeVisible()
-    await selectOrganization(replacementPage, fixtures.organizations['org-a'])
-    releaseCleanupRead()
+    pending.release()
     await expect(activationPage.getByRole('alert')).toContainText(
       /sign-in changed during activation/i
     )
@@ -169,6 +151,31 @@ test('Ory invite activation and selected-organization access through the shared 
     await replacementPage.reload()
     await expect(replacementPage.getByRole('heading', { name: /dashboard/i })).toBeVisible()
     expect(await requestStatus(replacementPage, '/api/__ory/sessions/whoami')).toBe(200)
+
+    // A changed selection reloads the activation page; the abandoned cleanup must not resume.
+    const changedContext = await browser.newContext({ baseURL: frontend.origin })
+    contexts.push(() => changedContext.close())
+    const reloadedPage = await changedContext.newPage()
+    const otherPage = await changedContext.newPage()
+    const reloadedOperations = observeActivationOperations(reloadedPage)
+    const abandoned = await pauseActivationAtCleanup(
+      reloadedPage,
+      reloadedOperations,
+      fixtures.changedSelectionHandoff,
+      fixtures.invitee.password
+    )
+    await otherPage.goto('/login')
+    const reloaded = reloadedPage.waitForEvent('load')
+    await otherPage.evaluate(
+      (id) => localStorage.setItem('selectedOrganizationId', id),
+      fixtures.organizations['org-b'].id
+    )
+    await reloaded
+    abandoned.release()
+    await expect(reloadedPage.getByRole('alert')).toContainText(/your password was saved/i)
+    expect(reloadedOperations.settingsWrites).toBe(1)
+    expect(reloadedOperations.logoutFlowCreates).toBe(0)
+    expect(reloadedOperations.logoutCompletions).toBe(0)
 
     const linkContext = await createPage(browser, frontend.origin)
     contexts.push(linkContext.close)
@@ -229,6 +236,10 @@ test('Ory invite activation and selected-organization access through the shared 
       subjectAlias: fixtures.identityAliases.linkInvitee,
       serviceAlias: fixtures.serviceAlias,
     }
+    const beforeRevocation = {
+      disconnects: linkBrowser.namespaceDisconnects + linkBrowser.serverCloses,
+      sockets: linkBrowser.webSockets,
+    }
     const policy = await run.commitServiceDenial(policyTarget)
     activePolicy = policyTarget
     expect(policy.revision.length).toBeGreaterThan(0)
@@ -238,7 +249,10 @@ test('Ory invite activation and selected-organization access through the shared 
       revision: policy.revision,
       timeoutMilliseconds: 60_000,
     })
-    expect(linkBrowser.namespaceDisconnects + linkBrowser.serverCloses).toBeGreaterThan(0)
+    await expect
+      .poll(() => linkBrowser.namespaceDisconnects + linkBrowser.serverCloses)
+      .toBeGreaterThan(beforeRevocation.disconnects)
+    const admissionsAtRevocation = linkBrowser.namespaceAdmissions
     expect(disconnect.revision).toBe(policy.revision)
     expect(disconnect.timeline).toBe(policy.timeline)
     expect(disconnect.start).toBe(policy.effectiveCommitTime)
@@ -262,15 +276,34 @@ test('Ory invite activation and selected-organization access through the shared 
     const freshDeniedHandshake = latestEvent(events, 'org-a')
     expect(freshDeniedHandshake.namespaceOutcome).toBe('denied')
     expect(freshDeniedHandshake.policyDecisionClass).toBe('service_denied')
-    const deniedInterval = await run.observeDeniedInterval({
+    const observing = run.observeDeniedInterval({
       revision: policy.revision,
-      durationMilliseconds: 1_000,
+      durationMilliseconds: 5_000,
     })
+    // Probe while the harness is watching, so the interval cannot be empty by inaction.
+    await deniedContext.page.reload()
+    await expect(deniedContext.page.getByRole('heading', { name: /dashboard/i })).toBeVisible()
+    await requestStatus(
+      deniedContext.page,
+      fixtures.probes.event,
+      fixtures.organizations['org-a'].id
+    )
+    const deniedInterval = await observing
+    expect(deniedInterval).toContainEqual(
+      expect.objectContaining({
+        organizationAlias: 'org-a',
+        namespaceOutcome: 'denied',
+        policyDecisionClass: 'service_denied',
+      })
+    )
     expect(
       deniedInterval.every(
         (item) => item.namespaceOutcome !== 'admitted' && item.eventDelivery !== 'delivered'
       )
     ).toBe(true)
+    // The revoked page may retry its socket; no retry may be admitted.
+    expect(linkBrowser.namespaceAdmissions).toBe(admissionsAtRevocation)
+    const reconnectAttempts = linkBrowser.webSockets - beforeRevocation.sockets
 
     await run.restoreService(policyTarget)
     activePolicy = null
@@ -324,6 +357,7 @@ test('Ory invite activation and selected-organization access through the shared 
       },
       organization: [orgAReport, orgBReport],
       policyRevision: policy.revision,
+      reconnectAttempts,
       disconnect,
       events,
     })

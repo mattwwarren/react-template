@@ -13,6 +13,7 @@ export interface GatewayReportInput {
   replacement: { logoutFlowCreates: number; logoutCompletions: number; selectionSurvived: boolean }
   organization: RedactedTransportEvidence[]
   policyRevision: string
+  reconnectAttempts: number
   disconnect: DisconnectEvidence
   events: GatewayEvent[]
 }
@@ -48,6 +49,7 @@ export function gatewayReport(input: GatewayReportInput) {
     denial: { signedOut: true, serviceDeniedWhileAuthenticated: true, tenantDenied: true },
     revocation: {
       revision: input.policyRevision,
+      reconnectAttempts: input.reconnectAttempts,
       elapsedMilliseconds: disconnect.elapsedMilliseconds,
       uncertaintyMilliseconds: disconnect.uncertaintyMilliseconds,
       serverInitiated: disconnect.serverInitiated,

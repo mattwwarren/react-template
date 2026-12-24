@@ -58,7 +58,9 @@ This section also needs `auth_provider=ory`.
 
 The real gateway scenario is opt-in and belongs to the FastAPI #158 companion
 stack. Select only that scenario with a trusted HTTPS frontend and the
-companion's Node-only harness adapter:
+companion's Node-only harness adapter. The adapter supplies one unused invitation for
+each activation step, including `changedSelectionHandoff` for the step that changes the selected
+organization in a second tab:
 
 ```bash
 ORY_GATEWAY=1 \

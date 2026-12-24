@@ -25,6 +25,7 @@ describe('gateway evidence report', () => {
       replacement: { logoutFlowCreates: 0, logoutCompletions: 0, selectionSurvived: true },
       organization: [],
       policyRevision: 'synthetic-revision',
+      reconnectAttempts: 2,
       disconnect: {
         revision: 'synthetic-revision',
         timeline: 'monotonic',
