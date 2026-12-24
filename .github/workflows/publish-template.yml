@@ -156,7 +156,7 @@ jobs:
               exit 1
             fi
           done
-          if ! grep -q '"port": {{ port }}' ".templatized/demo/devspace.yaml.jinja"; then
+          if ! grep -qF 'containerPort: {{ port }}' ".templatized/demo/devspace.yaml.jinja"; then
             echo "ERROR: demo DevSpace file missing port template"
             exit 1
           fi
