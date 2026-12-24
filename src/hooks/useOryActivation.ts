@@ -15,6 +15,14 @@ import {
   settingsFlowIdentity,
 } from '@/auth/oryActivation'
 import {
+  DEAD,
+  DEAD_UNCONFIRMED,
+  SAVED,
+  SESSION_CHANGED,
+  UNCONFIRMED,
+  USED_UP,
+} from '@/auth/oryActivationMessages'
+import {
   cleanupOryActivation,
   readPriorOrySessionId,
   reconcileOryRecovery,
@@ -40,16 +48,6 @@ export type OrySavedPassword = 'current' | 'earlier' | null
 class ActivationError extends Error {}
 /** A dead screen that is good news: the password is already set. */
 class AlreadySavedError extends ActivationError {}
-
-const UNCONFIRMED =
-  'We could not confirm whether the password changed. Review the current form and submit a new value only when ready.'
-const SAVED = 'Your password was saved. Sign in with your new password.'
-const DEAD =
-  'Your password was not changed and this form can no longer be used. Ask the operator for a new invitation.'
-const DEAD_UNCONFIRMED =
-  'We could not confirm whether your password changed, and this form can no longer be used. Try signing in with the new password, or ask the operator for a new invitation.'
-const USED_UP =
-  'This invitation can no longer be used: it was already used, has expired or was tried too many times. Ask the operator for a new invitation.'
 
 export function useOryActivation(
   operation: OryActivationOperation,
@@ -170,9 +168,7 @@ export function useOryActivation(
     binding.current = null
     setBindingReady(false)
     setPhase('session-changed')
-    setError(
-      'Your sign-in changed during activation. We left the current session and organization selection intact. Open a new invitation or contact the operator.'
-    )
+    setError(SESSION_CHANGED)
     formRef.current?.reset()
     queryClient.removeQueries({ queryKey, exact: true })
   }, [formRef, queryClient, queryKey])
