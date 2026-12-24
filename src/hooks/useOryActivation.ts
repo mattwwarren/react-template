@@ -196,7 +196,7 @@ export function useOryActivation(
       }
       if (data.expiresAt <= Date.now()) {
         formRef.current.reset()
-        setDeadForm(activationSafeMessage(410))
+        setDeadForm(unconfirmed.current ? DEAD_UNCONFIRMED : activationSafeMessage(410))
         return
       }
       const client = await createOryFrontendApi()

@@ -1,6 +1,6 @@
 import { screen, waitFor } from '@testing-library/react'
 import { HttpResponse, http } from 'msw'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createOryProvider, recheckOrySession } from '@/auth/providers/ory'
 import fixture from '@/mocks/fixtures/ory.json'
 import { getOryMockCounts } from '@/mocks/handlers/ory'
@@ -372,5 +372,23 @@ describe('Ory invite activation exits', () => {
     release()
     await waitFor(() => expect(region).toHaveTextContent(/could not check/i))
     expect(region).toBeInTheDocument()
+  })
+
+  it('keeps the doubt about an unconfirmed write when the flow then expires', async () => {
+    const view = await reachPassword()
+    server.use(
+      http.post(SETTINGS_UPDATE, () => HttpResponse.error()),
+      http.get(SETTINGS_FLOW, () => HttpResponse.error(), { once: true })
+    )
+    await setPassword(view.user)
+    await screen.findByText(/could not confirm whether the password/i)
+    const later = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2999-01-01T00:00:00.000Z'))
+
+    await setPassword(view.user, REPLACEMENT_PASSWORD)
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      /could not confirm whether your password changed.*try signing in with the new password/i
+    )
+    later.mockRestore()
   })
 })
