@@ -66,7 +66,21 @@ tests/e2e/               Public home accessibility and reflow checks
 -->
 <!-- profile:end -->
 <!-- template-only:start -->
-- Template boot checks exercise plain `npm run dev` separately.
+## Copier Template
+
+Template boot checks exercise plain `npm run dev` separately.
+
+### Quality Gates
+
+Run these commands from the repository root after installing `uv` with `pipx install uv`:
+
+```bash
+uvx ruff@0.14.10 check _post_copy.py tests/test_tasks.py
+uvx ruff@0.14.10 format --check _post_copy.py tests/test_tasks.py
+uv run --with pytest pytest tests/test_tasks.py -v --tb=short
+```
+
+This Node template has no Python project dependency for Ruff, so use pinned `uvx` commands for Ruff checks. Keep the `0.14.10` pin aligned with `.github/workflows/validate-template.yml`.
 <!-- template-only:end -->
 
 <!-- profile:demo -->
