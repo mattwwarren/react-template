@@ -54,7 +54,7 @@ Home screenshots are written under `test-results/minimal-home/` for desktop and 
 ## Template Generation Matrix
 
 
-The reusable workflow generates a fresh project for each demo provider (`mock`, `ory`, `auth0`, `keycloak`, `cognito`) with `use_mocks=true` and `false`, plus minimal with both mock settings. It retains the default, no-mocks, Ory and custom-port/API cases, and separately checks the 5174/true regression. Every generated row gets a strict install, standalone Git checks, the full gate and an unforced plain-dev boot probe. Demo also gets the production image health and nginx checks.
+The reusable workflow generates a fresh project for each demo provider (`mock`, `ory`, `auth0`, `keycloak`, `cognito`) with `use_mocks=true` and `false`, local Ory screens (`ory_hosted_ui=false`) with both mock settings, plus minimal with both mock settings. It retains the default, no-mocks, Ory and custom-port/API cases, and separately checks the 5174/true regression. Every generated row gets a strict install, standalone Git checks, the full gate and an unforced plain-dev boot probe. Demo also gets the production image health and nginx checks.
 
 Reproduce local static generation checks and see the configured answer matrix:
 
