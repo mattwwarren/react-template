@@ -50,9 +50,9 @@ const optionalAuthSdks = [
 
 function getDevApiTarget(apiUrl: string | undefined): string {
   const errorMessage =
-    'VITE_API_URL must be set to an absolute HTTP(S) URL for the development API proxy'
+    'VITE_API_URL must be an absolute HTTP(S) URL when explicitly set for the development API proxy'
 
-  if (!apiUrl) throw new Error(errorMessage)
+  if (!apiUrl) return 'http://localhost:8000'
 
   try {
     const target = new URL(apiUrl)
