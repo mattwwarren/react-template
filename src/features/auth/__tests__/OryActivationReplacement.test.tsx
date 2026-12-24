@@ -94,6 +94,24 @@ describe('Ory invite activation replacement form', () => {
     expect(screen.queryByRole('button', { name: RETRY })).not.toBeInTheDocument()
   })
 
+  it('closes the form when a retry is permanently refused', async () => {
+    const view = await reachFailedReplacement()
+    oryMockState.failNextSettingsFlowCreation = 403
+
+    await view.user.click(screen.getByRole('button', { name: RETRY }))
+
+    await waitFor(() =>
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        'Your password was not changed and this form can no longer be used. Ask the operator for a new invitation.'
+      )
+    )
+    expect(screen.queryByRole('button', { name: RETRY })).not.toBeInTheDocument()
+    expect(screen.queryByLabelText(/^password$/i)).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /sign out and go to sign in/i })).toBeInTheDocument()
+    expect(getOryMockCounts().settingsFlowCreations).toBe(2)
+    expect(getOryMockCounts().passwordSubmissions).toBe(1)
+  })
+
   it('focuses and announces each failed retry', async () => {
     const view = await reachFailedReplacement()
     server.use(http.get(SETTINGS_CREATE, () => HttpResponse.error()))
