@@ -13,7 +13,6 @@ import {
   activationCleanupFailureMessage,
   activationLoadFailure,
   activationSessionChangedMessage,
-  activationValidationField,
   DEAD,
   DEAD_UNCONFIRMED,
   REPLACEMENT_CREATE_RETRY,
@@ -195,7 +194,7 @@ export function useOryActivation(
           formRef.current?.reset()
           setDeadForm(result.message)
         } else if (result.kind === 'error') {
-          repeat(result.message, activationValidationField(result.message) ?? undefined)
+          repeat(result.message, result.field)
         }
         return
       }
@@ -247,7 +246,7 @@ export function useOryActivation(
       }
     } catch (failure) {
       if (failure instanceof OryFormError) {
-        repeat(failure.message, activationValidationField(failure.message) ?? undefined)
+        repeat(failure.message, failure.field)
       } else {
         setFormError(activationSafeMessage(oryResponseStatus(failure)))
       }

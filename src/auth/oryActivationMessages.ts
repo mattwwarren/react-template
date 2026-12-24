@@ -31,12 +31,6 @@ export function activationSessionChangedMessage(saved: 'current' | 'earlier' | n
       : SESSION_CHANGED
 }
 
-export function activationValidationField(message: string): 'code' | 'password' | null {
-  if (message === 'Enter the recovery code from your invitation.') return 'code'
-  if (message === 'Enter a new password to continue.') return 'password'
-  return null
-}
-
 export function activationCleanupFailureMessage(
   reason: string,
   mode: 'automatic' | 'manual'

@@ -30,7 +30,7 @@ export type OryRecoverySubmitResult =
   | { kind: 'flow'; flow: RecoveryFlow; message?: string }
   /** Kratos will never accept a code on this flow. */
   | { kind: 'dead'; message: string }
-  | { kind: 'error'; message: string }
+  | { kind: 'error'; message: string; field?: 'code' | 'password' | undefined }
 
 export interface OryActivationProjection {
   id: string
@@ -262,7 +262,7 @@ export function buildOryRecoveryCodeBody(
 ): UpdateRecoveryFlowBody {
   const code = fields.find((field) => field.name === 'code' && !field.disabled)?.value
   if (typeof code !== 'string' || !code.trim()) {
-    throw new OryFormError('Enter the recovery code from your invitation.')
+    throw new OryFormError('Enter the recovery code from your invitation.', 'code')
   }
   return {
     method: 'code',
@@ -277,7 +277,7 @@ export function buildOryPasswordBody(
 ): UpdateSettingsFlowBody {
   const password = fields.find((field) => field.name === 'password' && !field.disabled)?.value
   if (typeof password !== 'string' || !password)
-    throw new OryFormError('Enter a new password to continue.')
+    throw new OryFormError('Enter a new password to continue.', 'password')
   if (!csrfToken) throw new OryFormError('The Ory browser CSRF token is missing.')
   return { method: 'password', password, csrf_token: csrfToken }
 }

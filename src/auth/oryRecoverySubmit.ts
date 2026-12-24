@@ -61,7 +61,9 @@ export async function submitOryRecovery(
         }
   } catch (failure) {
     if (failure instanceof OryFormError) {
-      return isCurrent() ? { kind: 'error', message: failure.message } : { kind: 'superseded' }
+      return isCurrent()
+        ? { kind: 'error', message: failure.message, field: failure.field }
+        : { kind: 'superseded' }
     }
     const status = oryResponseStatus(failure)
     if (status === 422) {

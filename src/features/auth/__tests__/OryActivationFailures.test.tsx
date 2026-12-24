@@ -93,6 +93,23 @@ describe('Ory invite activation failures', () => {
     expect(getOryMockCounts().recoverySubmissions).toBe(1)
   })
 
+  it('puts the local empty-password error on the password field and sends nothing', async () => {
+    await reachPassword()
+    const password = screen.getByLabelText(/^password$/i)
+    const form = password.closest('form')
+    if (!(form instanceof HTMLFormElement)) throw new Error('Password form is missing.')
+
+    act(() => fireEvent.submit(form))
+
+    await waitFor(() =>
+      expect(password).toHaveAccessibleDescription('Enter a new password to continue.')
+    )
+    expect(password).toHaveAttribute('aria-invalid', 'true')
+    await waitFor(() => expect(password).toHaveFocus())
+    expect(screen.getAllByRole('alert')).toHaveLength(1)
+    expect(getOryMockCounts().passwordSubmissions).toBe(0)
+  })
+
   it.each([
     ['a 503 response', 503],
     ['a network failure', 'network'],
