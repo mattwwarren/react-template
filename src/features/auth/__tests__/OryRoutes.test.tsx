@@ -7,6 +7,7 @@ import observedFlows from '@/mocks/fixtures/ory.json'
 import {
   browserFlow,
   cleanupOry,
+  FIRST_RENDER,
   REGISTRATION_BROWSER,
   REGISTRATION_UPDATE,
   SDK_URL,
@@ -16,10 +17,6 @@ import {
   WHOAMI,
 } from '@/test/ory'
 import { server } from '@/test/setup'
-
-// The first render of <App /> loads a lazy route on demand, which can exceed
-// Testing Library's 1000ms default on a loaded host.
-const FIRST_RENDER = { timeout: 4000 }
 
 beforeEach(() => {
   stubOryEnv()
@@ -54,7 +51,7 @@ describe('Ory routes in the real router', () => {
     render(<App />)
     const user = userEvent.setup()
 
-    await user.click(await screen.findByRole('link', { name: /create account/i }))
+    await user.click(await screen.findByRole('link', { name: /create account/i }, FIRST_RENDER))
 
     expect(await screen.findByRole('heading', { name: /create account/i })).toBeInTheDocument()
     expect(await screen.findByLabelText(/e-mail/i)).toBeInTheDocument()
@@ -115,7 +112,7 @@ describe('Ory routes in the real router', () => {
     render(<App />)
 
     expect(
-      await screen.findByRole('heading', { name: /registration unavailable/i })
+      await screen.findByRole('heading', { name: /registration unavailable/i }, FIRST_RENDER)
     ).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: /create account/i })).not.toBeInTheDocument()
     expect(created).toBe(0)
@@ -124,7 +121,9 @@ describe('Ory routes in the real router', () => {
   it('loads local recovery while signed out and requires recovery evidence for settings', async () => {
     window.history.pushState(null, '', '/recovery?flow=synthetic-recovery-flow-123')
     const recovery = render(<App />)
-    expect(await screen.findByRole('heading', { name: /redeem invitation/i })).toBeInTheDocument()
+    expect(
+      await screen.findByRole('heading', { name: /redeem invitation/i }, FIRST_RENDER)
+    ).toBeInTheDocument()
     expect(await screen.findByLabelText(/recovery code/i)).toBeInTheDocument()
     recovery.unmount()
 
@@ -146,7 +145,7 @@ describe('Ory routes in the real router', () => {
     window.history.pushState(null, '', '/settings?flow=synthetic-settings-flow-456')
     render(<App />)
 
-    expect(await screen.findByRole('alert')).toHaveTextContent(
+    expect(await screen.findByRole('alert', {}, FIRST_RENDER)).toHaveTextContent(
       /use the operator-issued invitation/i
     )
     expect(screen.queryByLabelText(/new password/i)).not.toBeInTheDocument()
@@ -157,7 +156,7 @@ describe('Ory routes in the real router', () => {
 
     render(<App />)
 
-    const heading = await screen.findByRole('heading', { name: /sign-in problem/i })
+    const heading = await screen.findByRole('heading', { name: /sign-in problem/i }, FIRST_RENDER)
     await waitFor(() => expect(heading).toHaveFocus())
     expect(screen.getByRole('link', { name: /return to sign in/i })).toHaveAttribute(
       'href',

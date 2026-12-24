@@ -1,57 +1,53 @@
 import type { RecoveryFlow, SettingsFlow } from '@ory/client-fetch'
-import { onlineManager, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { onlineManager } from '@tanstack/react-query'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   activationFormFields,
   activationSafeMessage,
-  bindOryActivationSession,
-  createUncachedOryClient,
-  isOryRecoverySession,
   type OryActivationBinding,
   type OryActivationOperation,
   type OryActivationProjection,
-  parseOryActivationFlow,
   projectOryActivationFlow,
-  settingsFlowIdentity,
 } from '@/auth/oryActivation'
-import { DEAD, DEAD_UNCONFIRMED, SAVED, UNCONFIRMED, USED_UP } from '@/auth/oryActivationMessages'
+import {
+  activationCleanupFailureMessage,
+  activationLoadFailure,
+  activationSessionChangedMessage,
+  DEAD,
+  DEAD_UNCONFIRMED,
+  REPLACEMENT_CREATE_RETRY,
+  UNCONFIRMED,
+  USED_UP,
+} from '@/auth/oryActivationMessages'
 import {
   cleanupOryActivation,
   readPriorOrySessionId,
   reconcileOryRecovery,
 } from '@/auth/oryActivationSession'
 import { getOryConfig } from '@/auth/oryConfig'
-import { ORY_EARLIER_PASSWORD_SAVED } from '@/auth/oryForm'
+import { ORY_EARLIER_PASSWORD_SAVED, OryFormError } from '@/auth/oryForm'
 import { writeOryPassword } from '@/auth/oryPasswordWrite'
 import { submitOryRecovery } from '@/auth/oryRecoverySubmit'
 import { oryResponseStatus } from '@/auth/oryResponse'
 import { createOryFrontendApi } from '@/auth/providers/ory'
+import { type OryActivationFormHandle, useOryActivationFlow } from '@/hooks/useOryActivationFlow'
 import { useOryExit } from '@/hooks/useOryExit'
+import { useOryReplacement } from '@/hooks/useOryReplacement'
 import { getSelectedOrganization, subscribeSelectedOrganization } from '@/lib/organization'
 
-interface FormHandle {
-  current: HTMLFormElement | null
-}
-
-type ActivationData = OryActivationProjection
 type ActivationPhase = 'form' | 'cleanup' | 'complete' | 'session-changed'
 /** Which write Kratos holds: the one just typed, or one whose answer was lost. */
 export type OrySavedPassword = 'current' | 'earlier' | null
 
-class ActivationError extends Error {}
-/** A dead screen that is good news: the password is already set. */
-class AlreadySavedError extends ActivationError {}
-
 export function useOryActivation(
   operation: OryActivationOperation,
   flowId: string | null,
-  formRef: FormHandle,
+  formRef: OryActivationFormHandle,
   navigateToLogin: (saved: OrySavedPassword) => void,
   navigateToSettings: (flowId: string) => Promise<void>,
   restartSettings: (flowId: string) => Promise<void>,
   initialError: string | null
 ) {
-  const queryClient = useQueryClient()
   const generation = useRef(0)
   const binding = useRef<OryActivationBinding | null>(null)
   const inFlight = useRef(false)
@@ -60,7 +56,7 @@ export function useOryActivation(
   const unconfirmed = useRef(false)
   const saved = useRef<OrySavedPassword>(null)
   const flowIdentity = useRef<string | null>(null)
-  const cleanupRef = useRef<() => Promise<void>>(async () => undefined)
+  const cleanupRef = useRef<(mode: 'automatic' | 'manual') => Promise<void>>(async () => undefined)
   const [phase, setPhase] = useState<ActivationPhase>('form')
   const [bindingReady, setBindingReady] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -70,71 +66,6 @@ export function useOryActivation(
   // Which password Kratos holds, kept for every view that follows the write.
   const [savedNotice, setSavedNotice] = useState<string | null>(null)
   const [deadForm, setDeadForm] = useState<string | null>(null)
-  // Stable, so callbacks built on it do not change on every render.
-  const queryKey = useMemo(
-    () => ['ory-activation', operation, flowId ?? 'missing'] as const,
-    [operation, flowId]
-  )
-  const clientQuery = useQuery<ActivationData>({
-    queryKey,
-    // Removing the query while it is observed would otherwise fetch it again.
-    enabled: flowId !== null && phase !== 'session-changed',
-    queryFn: async () => {
-      if (!flowId)
-        throw new ActivationError('Use the invitation link from your operator to continue.')
-      const client = await createOryFrontendApi()
-      const response =
-        operation === 'recovery'
-          ? await client.getRecoveryFlowRaw({ id: flowId })
-          : await client.getSettingsFlowRaw({ id: flowId })
-      const flow = parseOryActivationFlow(operation, await response.raw.json())
-      if (!activeForm.current)
-        throw new ActivationError(
-          'This invitation screen is no longer current. Open the invitation again.'
-        )
-      // Kratos points a completed settings flow's action at a new flow, so check before projecting.
-      if (operation === 'settings') {
-        flowIdentity.current = settingsFlowIdentity(flow as SettingsFlow)
-        if (String(flow.state) === 'success') {
-          saved.current = 'current'
-          throw new AlreadySavedError(SAVED)
-        }
-      }
-      const projected = projectOryActivationFlow(operation, flow, getOryConfig().sdkUrl)
-      const requestGeneration = generation.current
-
-      if (operation === 'settings') {
-        const session = await (await createUncachedOryClient()).toSession()
-        if (requestGeneration !== generation.current || !activeForm.current) {
-          throw new ActivationError(
-            'This activation screen is no longer current. Open the invitation again.'
-          )
-        }
-        if (!isOryRecoverySession(session, projected.identityId)) {
-          throw new ActivationError('Use the operator-issued invitation to set your password.')
-        }
-        binding.current ??= bindOryActivationSession(
-          session,
-          projected.identityId,
-          getSelectedOrganization(),
-          requestGeneration
-        )
-        if (!binding.current)
-          throw new ActivationError(
-            'The recovery session could not be verified. Ask for a new invitation.'
-          )
-        setBindingReady(true)
-      }
-
-      return projected
-    },
-    networkMode: 'always',
-    retry: false,
-    refetchOnWindowFocus: false,
-    refetchOnReconnect: false,
-    gcTime: 0,
-    staleTime: 0,
-  })
   useEffect(() => {
     generation.current += 1
     activeForm.current = true
@@ -152,25 +83,52 @@ export function useOryActivation(
       if (getSelectedOrganization() !== original.organizationId) original.selectionValid = false
     })
   }, [bindingReady])
-  const data = clientQuery.data
-  const setSafeFlow = useCallback(
-    (next: ActivationData): void => {
-      if (!formRef.current?.isConnected || !activeForm.current) return
-      queryClient.setQueryData(queryKey, next)
+  const activationFlow = useOryActivationFlow({
+    operation,
+    flowId,
+    enabled: flowId !== null && phase !== 'session-changed',
+    formRef,
+    generation,
+    binding,
+    activeForm,
+    flowIdentity,
+    onBindingReady: () => setBindingReady(true),
+    onAlreadySaved: () => {
+      saved.current = 'current'
     },
-    [formRef, queryClient, queryKey]
-  )
+  })
+  const data = activationFlow.data
+  const queryError = activationFlow.error
+  const setSafeFlow = activationFlow.setFlow
+  const removeFlow = activationFlow.removeFlow
+  const sessionChangedMessage = activationSessionChangedMessage(saved.current)
   const markSessionChanged = useCallback((): void => {
     generation.current += 1
     binding.current = null
     setBindingReady(false)
     setPhase('session-changed')
     formRef.current?.reset()
-    queryClient.removeQueries({ queryKey, exact: true })
-  }, [formRef, queryClient, queryKey])
+    removeFlow()
+  }, [formRef, removeFlow])
+  const replacement = useOryReplacement({
+    binding,
+    generation,
+    activeForm,
+    inFlight,
+    setBusy,
+    setSignOutError,
+    setDeadForm,
+    markSessionChanged,
+    restartSettings,
+  })
+  const { unavailable: replacementUnavailable, setUnavailable: setReplacementUnavailable } =
+    replacement
   // Every answer to a submit gets a new revision, so the form focuses and announces it again.
   const installFlow = useCallback(
-    (nextOperation: OryActivationOperation, flow: RecoveryFlow | SettingsFlow): ActivationData => {
+    (
+      nextOperation: OryActivationOperation,
+      flow: RecoveryFlow | SettingsFlow
+    ): OryActivationProjection => {
       const next = projectOryActivationFlow(nextOperation, flow, getOryConfig().sdkUrl)
       revision.current += 1
       return { ...next, form: { ...next.form, revision: revision.current } }
@@ -184,10 +142,23 @@ export function useOryActivation(
     setFormError(null)
     const requestGeneration = generation.current
     const fields = activationFormFields(formRef.current)
-    const repeat = (message: string): void => {
+    const repeat = (message: string, fieldName?: 'code' | 'password'): void => {
       revision.current += 1
-      setSafeFlow({ ...data, form: { ...data.form, revision: revision.current } })
-      setFormError(message)
+      setSafeFlow({
+        ...data,
+        form: {
+          ...data.form,
+          nodes: fieldName
+            ? data.form.nodes.map((node) => ({
+                ...node,
+                messages: node.name === fieldName ? [message] : [],
+              }))
+            : data.form.nodes,
+          messages: fieldName ? [] : data.form.messages,
+          revision: revision.current,
+        },
+      })
+      setFormError(fieldName ? null : message)
     }
     try {
       if (!onlineManager.isOnline()) {
@@ -222,8 +193,8 @@ export function useOryActivation(
         } else if (result.kind === 'dead') {
           formRef.current?.reset()
           setDeadForm(result.message)
-        } else {
-          repeat(result.message)
+        } else if (result.kind === 'error') {
+          repeat(result.message, result.field)
         }
         return
       }
@@ -258,8 +229,12 @@ export function useOryActivation(
         setPhase('cleanup')
         setSavedNotice(earlier ? ORY_EARLIER_PASSWORD_SAVED : 'Password set.')
         inFlight.current = false
-        await cleanupRef.current()
+        await cleanupRef.current('automatic')
+      } else if (outcome.kind === 'replacement-retryable') {
+        setFormError(null)
+        setReplacementUnavailable(true)
       } else if (outcome.kind === 'dead') {
+        setReplacementUnavailable(false)
         setDeadForm(outcome.unconfirmed ? DEAD_UNCONFIRMED : DEAD)
       } else if (outcome.kind === 'unconfirmed') {
         unconfirmed.current = true
@@ -270,11 +245,11 @@ export function useOryActivation(
         if (outcome.unconfirmed) setFormError(UNCONFIRMED)
       }
     } catch (failure) {
-      setFormError(
-        failure instanceof ActivationError
-          ? failure.message
-          : activationSafeMessage(oryResponseStatus(failure))
-      )
+      if (failure instanceof OryFormError) {
+        repeat(failure.message, failure.field)
+      } else {
+        setFormError(activationSafeMessage(oryResponseStatus(failure)))
+      }
     } finally {
       inFlight.current = false
       setBusy(false)
@@ -287,67 +262,65 @@ export function useOryActivation(
     navigateToSettings,
     operation,
     restartSettings,
+    setReplacementUnavailable,
     setSafeFlow,
   ])
-  const cleanup = useCallback(async (): Promise<void> => {
-    const original = binding.current
-    if (inFlight.current || !original || original.generation !== generation.current) {
-      if (!original) markSessionChanged()
-      return
-    }
-    inFlight.current = true
-    setBusy(true)
-    setSignOutError(null)
-    const requestGeneration = generation.current
-    try {
-      const result = await cleanupOryActivation(
-        original,
-        () => requestGeneration === generation.current
-      )
-      if (result.status === 'superseded') return
-      if (result.status === 'session-changed') {
-        markSessionChanged()
+  const cleanup = useCallback(
+    async (mode: 'automatic' | 'manual' = 'automatic'): Promise<void> => {
+      const original = binding.current
+      if (inFlight.current || !original || original.generation !== generation.current) {
+        if (!original) markSessionChanged()
         return
       }
-      if (result.status === 'failed') throw new ActivationError(result.message)
-      binding.current = null
-      setBindingReady(false)
-      setPhase('complete')
-      navigateToLogin(saved.current)
-    } catch (failure) {
-      if (requestGeneration !== generation.current || phase === 'session-changed') return
-      setSignOutError(
-        failure instanceof ActivationError
-          ? failure.message
-          : 'Sign-out could not be verified. Try again.'
-      )
-    } finally {
-      inFlight.current = false
-      setBusy(false)
-    }
-  }, [markSessionChanged, navigateToLogin, phase])
+      inFlight.current = true
+      setBusy(true)
+      setSignOutError(null)
+      const requestGeneration = generation.current
+      try {
+        const result = await cleanupOryActivation(
+          original,
+          () => requestGeneration === generation.current
+        )
+        if (result.status === 'superseded') return
+        if (result.status === 'session-changed') {
+          markSessionChanged()
+          return
+        }
+        if (result.status === 'failed') {
+          setSignOutError(activationCleanupFailureMessage(result.message, mode))
+          return
+        }
+        binding.current = null
+        setBindingReady(false)
+        setPhase('complete')
+        navigateToLogin(saved.current)
+      } catch {
+        if (requestGeneration !== generation.current || phase === 'session-changed') return
+        setSignOutError(activationCleanupFailureMessage('Sign-out could not be verified.', mode))
+      } finally {
+        inFlight.current = false
+        setBusy(false)
+      }
+    },
+    [markSessionChanged, navigateToLogin, phase]
+  )
   cleanupRef.current = cleanup
-  const retryCleanup = cleanup
-  const queryError = clientQuery.error
-  const queryStatus = oryResponseStatus(queryError)
+  const retryCleanup = useCallback(() => cleanup('automatic'), [cleanup])
+  const endSession = useCallback(() => cleanup('manual'), [cleanup])
   const usedUp = operation === 'recovery' && data?.state === 'choose_method'
-  const fatalError = deadForm
-    ? deadForm
-    : usedUp
-      ? USED_UP
-      : queryError
-        ? queryError instanceof ActivationError
-          ? queryError.message
-          : activationSafeMessage(queryStatus)
-        : flowId
-          ? null
-          : 'Use the invitation link from your operator to continue.'
-  // Only a read is repeated, and only when Kratos may answer differently next time.
-  const canRetryLoad =
-    !deadForm &&
-    Boolean(queryError) &&
-    !(queryError instanceof ActivationError) &&
-    (queryStatus === undefined || queryStatus >= 500)
+  const loadFailure = queryError ? activationLoadFailure(queryError) : null
+  const canRetryLoad = !deadForm && !replacementUnavailable && Boolean(loadFailure?.retryable)
+  const fatalError = replacementUnavailable
+    ? REPLACEMENT_CREATE_RETRY
+    : deadForm
+      ? deadForm
+      : usedUp
+        ? USED_UP
+        : loadFailure
+          ? loadFailure.message
+          : flowId
+            ? null
+            : 'Use the invitation link from your operator to continue.'
 
   const exit = useOryExit({
     enabled: fatalError !== null && phase === 'form',
@@ -362,19 +335,24 @@ export function useOryActivation(
   })
 
   return {
-    flow: data?.form ?? null,
-    isLoading: flowId !== null && phase !== 'session-changed' && clientQuery.isPending,
+    flow: replacementUnavailable ? null : (data?.form ?? null),
+    isLoading: flowId !== null && phase !== 'session-changed' && activationFlow.isPending,
     isSubmitting: busy,
     formError,
     signOutError,
     savedNotice,
+    sessionChangedMessage,
+    passwordSaved: saved.current !== null,
     fatalError,
-    isAlreadySaved: queryError instanceof AlreadySavedError,
+    isAlreadySaved: activationFlow.isAlreadySaved,
     canRetryLoad,
-    retryLoad: () => void clientQuery.refetch(),
+    replacementUnavailable,
+    retryLoad: () => void activationFlow.refetch(),
+    retryReplacement: replacement.retry,
+    failedReplacementRetries: replacement.failedRetries,
     exit: exit.exit,
     retryExit: exit.retry,
-    endSession: cleanup,
+    endSession,
     phase,
     submit,
     retryCleanup,

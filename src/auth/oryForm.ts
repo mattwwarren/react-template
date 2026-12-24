@@ -60,8 +60,14 @@ export interface OryFlowView extends OryFormView {
   expiresAt: number
 }
 
-/** A form problem whose message is safe to show to the user. */
-export class OryFormError extends Error {}
+/** A form problem whose message is safe to show to the user; `field` names its control, if any. */
+export class OryFormError extends Error {
+  readonly field: 'code' | 'password' | undefined
+  constructor(message: string, field?: 'code' | 'password') {
+    super(message)
+    this.field = field
+  }
+}
 
 type BrowserFlow = LoginFlow | RegistrationFlow
 type InputNodeAttributes = Extract<UiNode['attributes'], { node_type: 'input' }>

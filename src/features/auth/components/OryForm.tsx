@@ -3,6 +3,7 @@ import type { OryFormView } from '@/auth/oryForm'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { FOCUS_RING } from './focusRing'
 
 interface OryFormProps {
   flow: OryFormView
@@ -22,10 +23,6 @@ const TEXT_INPUT_TYPES = [
   'date',
   'datetime-local',
 ]
-
-/** Form-level alerts take focus, so they draw the same ring as a control. */
-const FOCUS_RING =
-  'rounded-sm focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-4 focus:ring-offset-card'
 
 function fallbackLabel(name: string): string {
   const lastPart = name.split('.').at(-1) ?? name

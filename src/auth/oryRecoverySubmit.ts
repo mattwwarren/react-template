@@ -8,7 +8,7 @@ import {
   recoveryRedirectFlowId,
   settingsTransitionFlowId,
 } from './oryActivation'
-import type { OryFormFieldValue } from './oryForm'
+import { OryFormError, type OryFormFieldValue } from './oryForm'
 import {
   disabledAccountMessage,
   isOryTransportFailure,
@@ -29,10 +29,12 @@ export async function submitOryRecovery(
   }
 ): Promise<OryRecoverySubmitResult> {
   const { flowId, csrfToken, fields, isCurrent, reconcile } = input
+  // Keep local validation outside the SDK catch so its actionable message is not redacted.
+  const updateRecoveryFlowBody = buildOryRecoveryCodeBody(fields, csrfToken)
   try {
     const response = await client.updateRecoveryFlowRaw({
       flow: flowId,
-      updateRecoveryFlowBody: buildOryRecoveryCodeBody(fields, csrfToken),
+      updateRecoveryFlowBody,
     })
     const flow = parseOryActivationFlow('recovery', await response.raw.json()) as RecoveryFlow
     if (!isCurrent()) return { kind: 'superseded' }
@@ -58,6 +60,11 @@ export async function submitOryRecovery(
           message: 'We could not confirm the code. Check the invitation before trying again.',
         }
   } catch (failure) {
+    if (failure instanceof OryFormError) {
+      return isCurrent()
+        ? { kind: 'error', message: failure.message, field: failure.field }
+        : { kind: 'superseded' }
+    }
     const status = oryResponseStatus(failure)
     if (status === 422) {
       const flowIdFromRedirect = recoveryRedirectFlowId(

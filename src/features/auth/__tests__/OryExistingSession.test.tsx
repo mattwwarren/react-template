@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import observedFlows from '@/mocks/fixtures/ory.json'
 import {
   cleanupOry,
+  FIRST_RENDER,
   LOGIN_BROWSER,
   REGISTRATION_BROWSER,
   renderOry,
@@ -54,9 +55,9 @@ describe('OryFlowPage when an existing session cannot be verified', () => {
 
     const view = renderOry('/login')
 
-    expect(await view.findByText('Checking your session…')).toBeInTheDocument()
+    expect(await view.findByText('Checking your session…', {}, FIRST_RENDER)).toBeInTheDocument()
     release()
-    expect(await view.findByRole('heading', { name: 'Home' })).toBeInTheDocument()
+    expect(await view.findByRole('heading', { name: 'Home' }, FIRST_RENDER)).toBeInTheDocument()
   })
 
   it.each([

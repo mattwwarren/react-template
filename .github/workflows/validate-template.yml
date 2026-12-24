@@ -470,7 +470,7 @@ jobs:
               ".github/workflows/validate-template.yml", ".github/workflows/publish-template.yml",
               "scripts/templatize.sh", "scripts/templatize-profiles.sh", "scripts/templatize-deployment.sh",
               "scripts/templatize-markdown.sh", "scripts/templatize-verify.sh",
-              "scripts/profiles", "scripts/test/template-output.mjs",
+              "scripts/profiles", "scripts/test/template-output.mjs", "scripts/test/template-output-startup.mjs",
               "scripts/test/copier-update-profiles.sh", "scripts/test/copier-answers.py",
               "scripts/test/template-boot", "scripts/test/copier-update.sh", "scripts/test/ci-local.test.mjs",
               "scripts/test/ci-local-fixture.mjs", "tests/test_tasks.py",

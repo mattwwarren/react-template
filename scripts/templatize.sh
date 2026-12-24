@@ -99,6 +99,7 @@ EXCLUDE_PATTERNS=(
     "scripts/profiles"
     "scripts/test/template-boot"
     "scripts/test/template-output.mjs"
+    "scripts/test/template-output-startup.mjs"
     "tests/test_tasks.py"
     "scripts/test/copier-update.sh"
     "scripts/test/copier-update-profiles.sh"

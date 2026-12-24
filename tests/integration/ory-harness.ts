@@ -2,6 +2,7 @@ import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { type Browser, expect, type Page } from '@playwright/test'
 import { newGatewayCorrelationId } from './ory-report'
+import { matchesOryEndpoint, matchesOryRegistration, type OryGatewayUrls } from './ory-urls'
 
 export type OrganizationAlias = 'org-a' | 'org-b' | 'nonmember'
 
@@ -121,7 +122,7 @@ export interface ActivationOperations {
   logoutCompletions: number
 }
 
-export function observeBrowser(page: Page): BrowserEvidence {
+export function observeBrowser(page: Page, urls: OryGatewayUrls): BrowserEvidence {
   const evidence: BrowserEvidence = {
     webSockets: 0,
     namespaceAdmissions: 0,
@@ -132,9 +133,10 @@ export function observeBrowser(page: Page): BrowserEvidence {
     socketOrganizationIds: [],
   }
   page.on('request', (request) => {
-    const pathname = new URL(request.url()).pathname
+    const requestUrl = new URL(request.url())
+    if (matchesOryRegistration(requestUrl, urls)) evidence.registrationRequests += 1
+    const pathname = requestUrl.pathname
     if (!pathname.startsWith('/api/')) return
-    if (pathname.includes('/self-service/registration')) evidence.registrationRequests += 1
     const organizationId = request.headers()['x-selected-org']
     if (organizationId) evidence.headerOrganizationIds.push(organizationId)
   })
@@ -161,19 +163,21 @@ export function observeBrowser(page: Page): BrowserEvidence {
   return evidence
 }
 
-export function observeActivationOperations(page: Page): ActivationOperations {
+export function observeActivationOperations(
+  page: Page,
+  urls: OryGatewayUrls
+): ActivationOperations {
   const operations: ActivationOperations = {
     settingsWrites: 0,
     logoutFlowCreates: 0,
     logoutCompletions: 0,
   }
   page.on('request', (request) => {
-    const pathname = new URL(request.url()).pathname
-    if (pathname.endsWith('/self-service/settings') && request.method() === 'POST') {
+    if (matchesOryEndpoint(request.url(), urls.settingsSubmit) && request.method() === 'POST') {
       operations.settingsWrites += 1
     }
-    if (pathname.endsWith('/self-service/logout/browser')) operations.logoutFlowCreates += 1
-    if (pathname.endsWith('/self-service/logout') && request.method() === 'GET') {
+    if (matchesOryEndpoint(request.url(), urls.logoutBrowser)) operations.logoutFlowCreates += 1
+    if (matchesOryEndpoint(request.url(), urls.logoutComplete) && request.method() === 'GET') {
       operations.logoutCompletions += 1
     }
   })

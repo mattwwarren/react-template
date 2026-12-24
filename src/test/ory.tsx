@@ -61,6 +61,11 @@ export function useSignedOutKratos(): void {
   )
 }
 
+// The first screen of a test file runs cold (a lazy route under <App />, a first
+// request and redirect), which can exceed Testing Library's 1000ms default on a
+// loaded host.
+export const FIRST_RENDER = { timeout: 4000 }
+
 export function stubOryEnv(): void {
   vi.stubEnv('VITE_AUTH_PROVIDER', 'ory')
   vi.stubEnv('VITE_ORY_HOSTED_UI', 'false')
