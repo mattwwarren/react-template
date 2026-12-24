@@ -7,6 +7,7 @@ export const RECOVERY_CODE = '123456'
 export const ACTIVATION_PASSWORD = 'Synthetic-activation-password-6127'
 export const REPLACEMENT_PASSWORD = 'Synthetic-activation-password-7182'
 export const CLEANUP_RETRY_PASSWORD = 'Synthetic-activation-password-cleanup-4412'
+export const CSRF_ROTATED_PASSWORD = 'Synthetic-activation-password-csrf-5503'
 
 type User = ReturnType<typeof userEvent.setup>
 

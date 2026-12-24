@@ -80,7 +80,7 @@ export function cleanupOry(): void {
   vi.unstubAllEnvs()
 }
 
-export function renderOryActivation(entry: string, queryClient?: QueryClient) {
+export function renderOryActivation(entry: Entry, queryClient?: QueryClient) {
   const view = renderWithProviders(
     <Routes>
       <Route path="/login" element={<OryFlowPage key="login" mode="login" />} />

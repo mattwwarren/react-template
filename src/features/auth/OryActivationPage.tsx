@@ -5,6 +5,7 @@ import {
   isOryRecoverySession,
   type OryActivationOperation,
 } from '@/auth/oryActivation'
+import { SESSION_CHANGED } from '@/auth/oryActivationMessages'
 import { LoadingSpinner } from '@/components/shared'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -143,7 +144,7 @@ function OryActivationScreen({ operation }: OryActivationPageProps): React.React
           ) : activation.phase === 'session-changed' ? (
             <div className="space-y-4">
               <p className="text-sm text-destructive-text" role="alert">
-                {activation.error}
+                {SESSION_CHANGED}
               </p>
               <Link
                 className="inline-flex min-h-11 items-center text-sm font-medium text-primary underline"
@@ -155,9 +156,9 @@ function OryActivationScreen({ operation }: OryActivationPageProps): React.React
           ) : activation.phase === 'cleanup' ? (
             <div className="space-y-4">
               <p className="text-sm text-muted-foreground" role="status">
-                {activation.error ?? 'Ending the temporary invitation session.'}
+                {activation.signOutError ?? 'Ending the temporary invitation session.'}
               </p>
-              {activation.error && !activation.isSubmitting ? (
+              {activation.signOutError && !activation.isSubmitting ? (
                 <Button className="min-h-11 w-full" onClick={() => void activation.retryCleanup()}>
                   Retry cleanup
                 </Button>
@@ -174,9 +175,9 @@ function OryActivationScreen({ operation }: OryActivationPageProps): React.React
                   {activation.fatalError}
                 </p>
               )}
-              {activation.error ? (
+              {activation.signOutError ? (
                 <p className="text-sm text-destructive-text" role="alert">
-                  {activation.error}
+                  {activation.signOutError}
                 </p>
               ) : null}
               {activation.canRetryLoad ? (
@@ -197,7 +198,7 @@ function OryActivationScreen({ operation }: OryActivationPageProps): React.React
                 flow={activation.flow}
                 formRef={formRef}
                 isSubmitting={activation.isSubmitting}
-                error={activation.error}
+                error={activation.formError}
                 onSubmit={() => void activation.submit()}
               />
               <p className="text-center text-sm text-muted-foreground">

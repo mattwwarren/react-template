@@ -19,6 +19,7 @@ import {
 } from '@/test/ory'
 import {
   CLEANUP_RETRY_PASSWORD,
+  CSRF_ROTATED_PASSWORD,
   RECOVERY_ID,
   REPLACEMENT_PASSWORD,
   redeemCode,
@@ -235,5 +236,33 @@ describe('Ory invite activation exits', () => {
     )
     expect(screen.getByRole('link', { name: /go to sign in/i })).toBeInTheDocument()
     expect(screen.queryByText(/loading invitation details/i)).not.toBeInTheDocument()
+  })
+
+  it('shows no restart notice on a saved screen reached with history state', async () => {
+    const first = await reachPassword()
+    await setPassword(first.user, CLEANUP_RETRY_PASSWORD)
+    await screen.findByRole('button', { name: /retry cleanup/i })
+    first.unmount()
+
+    renderOryActivation({
+      pathname: '/settings',
+      search: `?flow=${SETTINGS_ID}`,
+      state: { formReset: true },
+    })
+
+    expect(await screen.findByRole('heading', { name: 'Password saved' })).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(screen.queryByText(/nothing was changed/i)).not.toBeInTheDocument()
+  })
+
+  it('drops the restart notice when the replacement settings flow fails to load', async () => {
+    const view = await reachPassword()
+    server.use(http.get(SETTINGS_FLOW, () => new HttpResponse(null, { status: 500 })))
+
+    await setPassword(view.user, CSRF_ROTATED_PASSWORD)
+
+    expect(await screen.findByRole('button', { name: /try again/i })).toBeInTheDocument()
+    expect(screen.getAllByRole('alert')).toHaveLength(1)
+    expect(screen.queryByText(/nothing was changed/i)).not.toBeInTheDocument()
   })
 })

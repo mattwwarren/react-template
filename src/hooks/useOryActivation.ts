@@ -14,14 +14,7 @@ import {
   projectOryActivationFlow,
   settingsFlowIdentity,
 } from '@/auth/oryActivation'
-import {
-  DEAD,
-  DEAD_UNCONFIRMED,
-  SAVED,
-  SESSION_CHANGED,
-  UNCONFIRMED,
-  USED_UP,
-} from '@/auth/oryActivationMessages'
+import { DEAD, DEAD_UNCONFIRMED, SAVED, UNCONFIRMED, USED_UP } from '@/auth/oryActivationMessages'
 import {
   cleanupOryActivation,
   readPriorOrySessionId,
@@ -71,7 +64,9 @@ export function useOryActivation(
   const [phase, setPhase] = useState<ActivationPhase>('form')
   const [bindingReady, setBindingReady] = useState(false)
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(initialError)
+  // Separate channels, so what one view says never leaks into another.
+  const [formError, setFormError] = useState<string | null>(initialError)
+  const [signOutError, setSignOutError] = useState<string | null>(null)
   const [deadForm, setDeadForm] = useState<string | null>(null)
   // Stable, so callbacks built on it do not change on every render.
   const queryKey = useMemo(
@@ -168,7 +163,6 @@ export function useOryActivation(
     binding.current = null
     setBindingReady(false)
     setPhase('session-changed')
-    setError(SESSION_CHANGED)
     formRef.current?.reset()
     queryClient.removeQueries({ queryKey, exact: true })
   }, [formRef, queryClient, queryKey])
@@ -185,13 +179,13 @@ export function useOryActivation(
     if (inFlight.current || !data || !formRef.current?.isConnected) return
     inFlight.current = true
     setBusy(true)
-    setError(null)
+    setFormError(null)
     const requestGeneration = generation.current
     const fields = activationFormFields(formRef.current)
     const repeat = (message: string): void => {
       revision.current += 1
       setSafeFlow({ ...data, form: { ...data.form, revision: revision.current } })
-      setError(message)
+      setFormError(message)
     }
     try {
       if (!onlineManager.isOnline()) {
@@ -222,7 +216,7 @@ export function useOryActivation(
         } else if (result.kind === 'flow') {
           setSafeFlow(installFlow('recovery', result.flow))
           formRef.current?.reset()
-          if (result.message) setError(result.message)
+          if (result.message) setFormError(result.message)
         } else if (result.kind === 'dead') {
           formRef.current?.reset()
           setDeadForm(result.message)
@@ -261,7 +255,7 @@ export function useOryActivation(
         saved.current = earlier ? 'earlier' : 'current'
         setPhase('cleanup')
         const result = earlier ? ORY_EARLIER_PASSWORD_SAVED : 'Password set.'
-        setError(`${result} Ending the temporary invitation session before sign-in.`)
+        setFormError(`${result} Ending the temporary invitation session before sign-in.`)
         inFlight.current = false
         await cleanupRef.current()
       } else if (outcome.kind === 'dead') {
@@ -272,10 +266,10 @@ export function useOryActivation(
       } else {
         unconfirmed.current = outcome.unconfirmed
         setSafeFlow(installFlow('settings', outcome.flow))
-        if (outcome.unconfirmed) setError(UNCONFIRMED)
+        if (outcome.unconfirmed) setFormError(UNCONFIRMED)
       }
     } catch (failure) {
-      setError(
+      setFormError(
         failure instanceof ActivationError
           ? failure.message
           : activationSafeMessage(oryResponseStatus(failure))
@@ -302,7 +296,7 @@ export function useOryActivation(
     }
     inFlight.current = true
     setBusy(true)
-    setError(null)
+    setSignOutError(null)
     const requestGeneration = generation.current
     try {
       const result = await cleanupOryActivation(
@@ -318,11 +312,10 @@ export function useOryActivation(
       binding.current = null
       setBindingReady(false)
       setPhase('complete')
-      setError(null)
       navigateToLogin(saved.current)
     } catch (failure) {
       if (requestGeneration !== generation.current || phase === 'session-changed') return
-      setError(
+      setSignOutError(
         failure instanceof ActivationError
           ? failure.message
           : 'Sign-out could not be verified. Retry cleanup to continue.'
@@ -371,7 +364,8 @@ export function useOryActivation(
     flow: data?.form ?? null,
     isLoading: flowId !== null && phase !== 'session-changed' && clientQuery.isPending,
     isSubmitting: busy,
-    error,
+    formError,
+    signOutError,
     fatalError,
     isAlreadySaved: queryError instanceof AlreadySavedError,
     canRetryLoad,
