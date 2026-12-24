@@ -1,7 +1,16 @@
 // Ticket 72 acceptance: verify both generated profiles against independent answer and file expectations.
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs'
+import {
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, relative, resolve } from 'node:path'
 
@@ -170,6 +179,12 @@ function assertCommon(root, expected) {
     const contents = text(join(root, path))
     assert.doesNotMatch(contents, /\{\{\s*(?:project_name|project_slug|port|api_url)\b/,
       `unrendered template marker in ${path}`)
+    if (!path.endsWith('.md')) continue
+    assert.doesNotMatch(contents,
+      /copier\.yaml|scripts\/templatize|validate-template|publish-template|template-boot|boot probe/i,
+      `maintainer-only reference in ${path}`)
+    assert.doesNotMatch(contents, /\{%|<!-- (?:profile:|demo-row|template-only)/,
+      `unconverted profile or template marker in ${path}`)
   }
 }
 
@@ -250,6 +265,7 @@ function assertMinimal(root, mocks, port = 5174) {
   assert.ok(files.includes('src/components/ui/button.tsx'))
   assert.ok(files.includes('scripts/test/playwright-server.test.mjs'))
   assert.ok(files.includes('src/mocks/handlers/index.ts'))
+  assert.ok(files.includes('.husky/pre-commit'), 'minimal lost the pre-commit hook')
   assert.match(text(join(root, 'src/mocks/handlers/index.ts')), /RequestHandler\[\]\s*=\s*\[\]/)
   assert.match(text(join(root, 'README.md')), /Minimal React project/)
   assert.match(text(join(root, 'src/App.tsx')), /<main[\s\S]*<h1[\s\S]*document\.title/)
@@ -342,6 +358,39 @@ try {
     fail(result, `valid port boundary ${port} did not render`)
     assert.match(text(join(destination, 'vite.config.ts')), new RegExp(`port: ${port},`))
   }
+
+  const other = copy('minimal-other-name', { project_name: "Bob's <Other>", profile: 'minimal' })
+  fail(other.result, 'could not render a minimal project with a quoted name')
+  assert.equal(JSON.parse(text(join(other.destination, 'tests/e2e/project-identity.json'))).projectName,
+    "Bob's <Other>", 'minimal E2E identity does not follow project_name')
+
+  // templatize.sh deletes its output directory, so it must refuse the source tree and its
+  // parents. Only a throwaway project inside the temporary directory is ever targeted.
+  const guardParent = join(temp, 'guard')
+  const guardRoot = join(guardParent, 'project')
+  mkdirSync(join(guardRoot, 'scripts'), { recursive: true })
+  copyFileSync(join(repo, 'scripts/templatize.sh'), join(guardRoot, 'scripts/templatize.sh'))
+  writeFileSync(join(guardRoot, 'sentinel'), 'keep\n')
+  for (const target of [guardRoot, '.', 'scripts/..', guardParent]) {
+    const guarded = spawnSync('bash', [join(guardRoot, 'scripts/templatize.sh'), target], {
+      cwd: guardRoot, encoding: 'utf8', timeout: 30_000,
+    })
+    assert.notEqual(guarded.status, 0, `templatize accepted ${target}`)
+    assert.match(guarded.stderr, /cannot be the runnable source root/, `no guard error for ${target}`)
+    assert.equal(text(join(guardRoot, 'sentinel')), 'keep\n', `templatize deleted the source for ${target}`)
+  }
+
+  const occupied = join(temp, 'raw-existing')
+  mkdirSync(occupied)
+  writeFileSync(join(occupied, 'package.json'), '{}\n')
+  const rawExisting = spawnSync('copier', ['copy', repo, occupied, '--defaults', '--trust', '--overwrite',
+    '--skip-tasks', '--data', `project_name=${projectName}`], {
+    cwd: repo, encoding: 'utf8', env: { ...process.env, NO_COLOR: '1', TERM: 'dumb' }, timeout: 120_000,
+  })
+  assert.notEqual(rawExisting.status, 0, 'raw checkout copied into an existing directory')
+  assert.ok(`${rawExisting.stdout}\n${rawExisting.stderr}`.includes(rawMessage), 'raw-source rejection message changed')
+  assert.deepEqual(filesUnder(occupied), ['package.json'], 'raw-source rejection wrote into the destination')
+  assert.equal(text(join(occupied, 'package.json')), '{}\n', 'raw-source rejection overwrote a file')
 
   const rawDestination = join(temp, 'raw-source')
   const raw = spawnSync('copier', ['copy', repo, rawDestination, '--defaults', '--trust', '--data', `project_name=${projectName}`], {
