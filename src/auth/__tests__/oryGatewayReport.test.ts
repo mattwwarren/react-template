@@ -60,6 +60,7 @@ describe('gateway evidence report', () => {
 
     expect(() => assertRedactedReport(report)).not.toThrow()
     expect(JSON.stringify(report)).not.toContain('never-copied')
+    expect(report.revocation).toMatchObject({ start: 0, stop: 1 })
   })
 
   it('still refuses a prohibited field name', () => {

@@ -57,6 +57,8 @@ export function gatewayReport(input: GatewayReportInput) {
     revocation: {
       revision: input.policyRevision,
       reconnectAttempts: input.reconnectAttempts,
+      start: disconnect.start,
+      stop: disconnect.stop,
       elapsedMilliseconds: disconnect.elapsedMilliseconds,
       uncertaintyMilliseconds: disconnect.uncertaintyMilliseconds,
       serverInitiated: disconnect.serverInitiated,

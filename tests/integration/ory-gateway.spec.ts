@@ -359,7 +359,8 @@ test('Ory invite activation and selected-organization access through the shared 
       policyRevision: policy.revision,
       reconnectAttempts,
       disconnect,
-      events,
+      // The whole run, so every denial the report claims has its event behind it.
+      events: await run.readEvents(),
     })
     assertRedactedReport(report)
     await testInfo.attach('ory-gateway-redacted-evidence.json', {
