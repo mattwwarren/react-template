@@ -201,6 +201,7 @@ describe('Ory invitation activation projection', () => {
     expect(() =>
       projectOryActivationFlow('recovery', parseOryActivationFlow('recovery', foreign), SDK_BASE)
     ).toThrow(/not trusted/)
+    expect(() => parseOryActivationFlow('recovery', { ui: { nodes: null } })).toThrow(OryFormError)
     expect(() => parseOryActivationFlow('recovery', { ui: { nodes: null } })).toThrow(/invalid/)
   })
 
@@ -301,6 +302,12 @@ describe('Ory invitation activation projection', () => {
     expect(() =>
       projectOryActivationFlow('settings', parseOryActivationFlow('settings', noCsrf), SDK_BASE)
     ).toThrow(/CSRF token/)
+    expect(() =>
+      projectOryActivationFlow('settings', parseOryActivationFlow('settings', noCsrf), SDK_BASE)
+    ).toThrow(OryFormError)
+    expect(() => parseOryActivationFlow('settings', { ui: { nodes: [null] } })).toThrow(
+      OryFormError
+    )
     expect(() => parseOryActivationFlow('settings', { ui: { nodes: [null] } })).toThrow(/invalid/)
     expect(() => parseOryActivationFlow('settings', [])).toThrow(/invalid/)
   })

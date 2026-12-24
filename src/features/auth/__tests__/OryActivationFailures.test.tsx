@@ -332,6 +332,19 @@ describe('Ory invite activation failures', () => {
     expect(await screen.findByLabelText(/^password$/i)).toBeInTheDocument()
   })
 
+  it('shows the safe projection error for a settings flow with a foreign action', async () => {
+    const settings = structuredClone(fixture.settings)
+    settings.ui.action = `https://attacker.example/self-service/settings?flow=${SETTINGS_ID}`
+    server.use(http.get(SETTINGS_FLOW, () => HttpResponse.json(settings)))
+    await reachSettings()
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'The Ory activation flow action is not trusted.'
+    )
+    expect(screen.queryByRole('button', { name: /try again/i })).not.toBeInTheDocument()
+    expect(screen.queryByLabelText(/^password$/i)).not.toBeInTheDocument()
+  })
+
   it('offers no retry for an expired flow', async () => {
     renderOryActivation('/recovery?flow=synthetic-expired-flow')
 
