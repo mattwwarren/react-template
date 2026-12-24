@@ -1,4 +1,4 @@
-import { copyFile, mkdir, rm, writeFile } from 'node:fs/promises'
+import { copyFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { expect, test } from '@playwright/test'
@@ -47,12 +47,19 @@ test('Vite bundles installed optional auth SDKs and initializes Cognito in produ
   )
 
   expect(developmentConfig).not.toBeNull()
+  const packageJson = JSON.parse(
+    await readFile(new URL('../../package.json', import.meta.url), 'utf8')
+  ) as { dependencies?: Record<string, unknown>; devDependencies?: Record<string, unknown> }
+  const declaresOry =
+    Object.hasOwn(packageJson.dependencies ?? {}, '@ory/client-fetch') ||
+    Object.hasOwn(packageJson.devDependencies ?? {}, '@ory/client-fetch')
   const optionalAuthSdks = [
     '@auth0/auth0-react',
     'keycloak-js',
     'aws-amplify',
     'aws-amplify/auth',
     'aws-amplify/utils',
+    ...(!declaresOry ? ['@ory/client-fetch'] : []),
   ]
   expect(developmentConfig?.config.optimizeDeps?.exclude).toEqual(optionalAuthSdks)
 
@@ -149,7 +156,7 @@ createRoot(root).render(createElement(CognitoProviderProbe))
   const bundledOryModules = chunks.flatMap((chunk) =>
     Object.keys(chunk.modules).filter((moduleId) => isPackageModule(moduleId, '@ory/client-fetch'))
   )
-  expect(bundledOryModules.length).toBeGreaterThan(0)
+  expect(bundledOryModules.length > 0).toBe(declaresOry)
 
   if (expectInstalledAmplify) {
     const cognitoEntry = chunks.find(
@@ -202,6 +209,19 @@ createRoot(root).render(createElement(CognitoProviderProbe))
     expect(unexpectedRequests).toEqual([])
   }
 })
+
+function hasBareSdkReference(chunk: JavaScriptChunk, specifier: string): boolean {
+  if (chunk.imports.includes(specifier) || chunk.dynamicImports.includes(specifier)) return true
+
+  const escaped = specifier.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const quotedSpecifier = `(?:'${escaped}'|"${escaped}")`
+  const staticImport = new RegExp(
+    `\\b(?:import|export)\\s*(?:[^'";]*?\\bfrom\\s*)?${quotedSpecifier}`
+  )
+  const dynamicImport = new RegExp(`\\bimport\\s*\\(\\s*${quotedSpecifier}\\s*\\)`)
+  return staticImport.test(chunk.code) || dynamicImport.test(chunk.code)
+}
+
 // demo-profile:end
 
 test('production build splits vendor and query chunks', async () => {
@@ -296,18 +316,10 @@ function isPackageModule(moduleId: string, specifier: string): boolean {
   )
 }
 
-function hasBareSdkReference(chunk: JavaScriptChunk, specifier: string): boolean {
-  if (chunk.imports.includes(specifier) || chunk.dynamicImports.includes(specifier)) return true
-
-  const escaped = specifier.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-  const quotedSpecifier = `(?:'${escaped}'|"${escaped}")`
-  const staticImport = new RegExp(
-    `\\b(?:import|export)\\s*(?:[^'";]*?\\bfrom\\s*)?${quotedSpecifier}`
-  )
-  const dynamicImport = new RegExp(`\\bimport\\s*\\(\\s*${quotedSpecifier}\\s*\\)`)
-  return staticImport.test(chunk.code) || dynamicImport.test(chunk.code)
-}
-
+// Acceptance criteria:
+// - Missing or empty VITE_API_URL uses http://localhost:8000 for the dev proxy.
+// - An explicit valid URL wins; relative, malformed, and non-HTTP(S) URLs fail.
+// - Browser requests keep the same-origin /api path, with only Vite rewriting upstream.
 test('Vite proxies the configured API URL only for the development server', async () => {
   const testInfo = test.info()
   const sourceConfig = fileURLToPath(new URL('../../vite.config.ts', import.meta.url))
@@ -319,6 +331,10 @@ test('Vite proxies the configured API URL only for the development server', asyn
 
   await mkdir(configDir, { recursive: true })
   await copyFile(sourceConfig, configPath)
+  await copyFile(
+    fileURLToPath(new URL('../../package.json', import.meta.url)),
+    join(configDir, 'package.json')
+  )
 
   const loadDevelopmentProxy = async () => {
     const loaded = await loadConfigFromFile(
@@ -353,7 +369,17 @@ test('Vite proxies the configured API URL only for the development server', asyn
 
     delete process.env.VITE_API_URL
     await rm(envPath)
-    await expect(loadDevelopmentProxy()).rejects.toThrow(/VITE_API_URL.*absolute HTTP\(S\)/)
+    const defaultProxy = await loadDevelopmentProxy()
+    expect(defaultProxy.target).toBe('http://localhost:8000')
+
+    await writeFile(envPath, 'VITE_API_URL=\n')
+    const emptyProxy = await loadDevelopmentProxy()
+    expect(emptyProxy.target).toBe('http://localhost:8000')
+
+    for (const invalidTarget of ['/api', 'not-a-url', 'ftp://api.example.test']) {
+      await writeFile(envPath, `VITE_API_URL=${invalidTarget}\n`)
+      await expect(loadDevelopmentProxy()).rejects.toThrow(/VITE_API_URL.*absolute HTTP\(S\)/)
+    }
 
     for (const configEnv of [
       { command: 'serve', mode: 'development', isPreview: true },
@@ -363,6 +389,8 @@ test('Vite proxies the configured API URL only for the development server', asyn
       expect(loaded?.config.server?.proxy).toBeUndefined()
     }
   } finally {
+    await rm(localEnvPath, { force: true })
+    await rm(envPath, { force: true })
     if (workerApiUrl === undefined) delete process.env.VITE_API_URL
     else process.env.VITE_API_URL = workerApiUrl
   }

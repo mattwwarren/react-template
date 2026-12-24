@@ -50,7 +50,8 @@ function sessionError(error: unknown): string {
 
 function userFromSession(session: Session): AuthState['user'] {
   const identity = session.identity
-  const traits = identity?.traits
+  // The identity schema decides the traits, so nothing about their shape is assumed.
+  const traits = identity?.traits as Record<string, unknown> | undefined
   if (!identity || typeof identity.id !== 'string' || identity.id.length === 0) return null
   // Only the shape: the Kratos identity schema owns the format, and admin@localhost is valid.
   if (!traits || typeof traits.email !== 'string' || !/^[^\s@]+@[^\s@]+$/.test(traits.email)) {

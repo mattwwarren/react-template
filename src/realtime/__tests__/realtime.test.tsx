@@ -1,11 +1,15 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, render, renderHook, screen } from '@testing-library/react'
 import type { ReactElement, ReactNode } from 'react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-// ---------------------------------------------------------------------------
-// Mock socket.io-client
-// ---------------------------------------------------------------------------
+import {
+  taskCompletedEvent,
+  taskFailedEvent,
+  taskProgressEvent,
+  taskStatusChangedEvent,
+} from './taskEventFixtures'
+
 type SocketEventHandler = (...args: unknown[]) => void
 
 const mockSocket = {
@@ -17,30 +21,18 @@ const mockSocket = {
   id: 'test-socket-id',
 }
 
-vi.mock('socket.io-client', () => ({
-  io: vi.fn(() => mockSocket),
-}))
+vi.mock('socket.io-client', () => ({ io: vi.fn(() => mockSocket) }))
 
-// ---------------------------------------------------------------------------
-// Mock @/auth
-// ---------------------------------------------------------------------------
 const mockUseAuth = vi.fn()
 
-vi.mock('@/auth', () => ({
-  useAuth: () => mockUseAuth(),
-}))
+vi.mock('@/auth', () => ({ useAuth: () => mockUseAuth() }))
 
-// ---------------------------------------------------------------------------
-// Imports (after mocks are registered)
-// ---------------------------------------------------------------------------
 import { io } from 'socket.io-client'
+import { clearSelectedOrganization } from '@/lib/organization'
 import { SocketProvider } from '../SocketContext'
 import { useSocket } from '../useSocket'
 import { useTaskEvents } from '../useTaskEvents'
 
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
 function createTestQueryClient(): QueryClient {
   return new QueryClient({
     defaultOptions: {
@@ -63,481 +55,260 @@ function createWrapper(queryClient?: QueryClient) {
 
 function renderWithSocket(ui: ReactElement, queryClient?: QueryClient) {
   const qc = queryClient ?? createTestQueryClient()
-  const Wrapper = createWrapper(qc)
-  return { ...render(ui, { wrapper: Wrapper }), queryClient: qc }
+  return { ...render(ui, { wrapper: createWrapper(qc) }), queryClient: qc }
 }
 
-/**
- * Extracts the **last** handler registered for a given event name via `socket.on()`.
- * Throws if no handler was registered so callers never need a non-null assertion.
- */
 function getRegisteredHandler(eventName: string): SocketEventHandler {
-  // Iterate in reverse so that the useTaskEvents handler (registered after SocketProvider) wins.
-  const calls = [...mockSocket.on.mock.calls].reverse()
-  const call = calls.find((c: [string, SocketEventHandler]) => c[0] === eventName)
-  if (!call) {
-    throw new Error(`No handler registered for event "${eventName}"`)
-  }
+  const call = [...mockSocket.on.mock.calls]
+    .reverse()
+    .find((entry: [string, SocketEventHandler]) => entry[0] === eventName)
+  if (!call) throw new Error(`No handler registered for event "${eventName}"`)
   return call[1] as SocketEventHandler
 }
 
-// ---------------------------------------------------------------------------
-// SocketProvider + useSocket
-// ---------------------------------------------------------------------------
+const taskEventCases = [
+  {
+    eventName: 'task_status_changed',
+    event: taskStatusChangedEvent,
+    callback: 'onStatusChange',
+    invalidatesTasks: true,
+  },
+  {
+    eventName: 'task_progress',
+    event: taskProgressEvent,
+    callback: 'onProgress',
+    invalidatesTasks: false,
+  },
+  {
+    eventName: 'task_completed',
+    event: taskCompletedEvent,
+    callback: 'onCompleted',
+    invalidatesTasks: true,
+  },
+  {
+    eventName: 'task_failed',
+    event: taskFailedEvent,
+    callback: 'onFailed',
+    invalidatesTasks: true,
+  },
+] as const
+
+const authState = {
+  isAuthenticated: true,
+  isLoading: false,
+  user: { id: '1', email: 'test@example.com', name: 'Test' },
+  error: null,
+  login: vi.fn(),
+  logout: vi.fn(),
+}
+
 describe('SocketProvider', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    mockSocket.on.mockReset()
-    mockSocket.off.mockReset()
-    mockSocket.disconnect.mockReset()
     mockSocket.connected = false
-    mockUseAuth.mockReturnValue({
-      isAuthenticated: true,
-      isLoading: false,
-      user: { id: '1', email: 'test@example.com', name: 'Test' },
-      error: null,
-      login: vi.fn(),
-      logout: vi.fn(),
-    })
+    localStorage.clear()
+    mockUseAuth.mockReturnValue(authState)
   })
 
-  it('creates a socket connection when user is authenticated', () => {
-    renderWithSocket(<TestConsumer />)
-
+  it('connects only when authenticated and disconnects on logout and unmount', () => {
+    const { rerender, unmount } = renderWithSocket(<TestConsumer />)
     expect(io).toHaveBeenCalledTimes(1)
-    expect(io).toHaveBeenCalledWith(
-      expect.any(String),
-      expect.objectContaining({
-        path: '/ws/socket.io/',
-        withCredentials: true,
-      })
-    )
+
+    mockUseAuth.mockReturnValue({ ...authState, isAuthenticated: false, user: null })
+    rerender(<TestConsumer />)
+    expect(mockSocket.disconnect).toHaveBeenCalledTimes(1)
+    expect(screen.getByTestId('socket-status')).toHaveTextContent('disconnected')
+
+    mockUseAuth.mockReturnValue(authState)
+    rerender(<TestConsumer />)
+    unmount()
+    expect(mockSocket.disconnect).toHaveBeenCalledTimes(2)
   })
 
   it('does not create a socket connection when user is not authenticated', () => {
-    mockUseAuth.mockReturnValue({
-      isAuthenticated: false,
-      isLoading: false,
-      user: null,
-      error: null,
-      login: vi.fn(),
-      logout: vi.fn(),
-    })
-
+    mockUseAuth.mockReturnValue({ ...authState, isAuthenticated: false, user: null })
     renderWithSocket(<TestConsumer />)
 
     expect(io).not.toHaveBeenCalled()
     expect(screen.getByTestId('socket-status')).toHaveTextContent('disconnected')
   })
 
-  it('disconnects existing socket when user logs out', () => {
-    const { rerender } = render(<TestConsumer />, {
-      wrapper: createWrapper(),
-    })
-
-    // First render: authenticated — socket created
-    expect(io).toHaveBeenCalledTimes(1)
-
-    // Simulate logout
-    mockUseAuth.mockReturnValue({
-      isAuthenticated: false,
-      isLoading: false,
-      user: null,
-      error: null,
-      login: vi.fn(),
-      logout: vi.fn(),
-    })
-
-    rerender(<TestConsumer />)
-
-    // The cleanup from the previous effect should disconnect
-    expect(mockSocket.disconnect).toHaveBeenCalled()
-  })
-
-  it('disconnects the socket on unmount', () => {
-    const { unmount } = renderWithSocket(<TestConsumer />)
-
-    unmount()
-
-    expect(mockSocket.disconnect).toHaveBeenCalled()
-  })
-
-  it('registers connect, connect_error, and disconnect listeners', () => {
+  it('registers connection listeners', () => {
     renderWithSocket(<TestConsumer />)
+    const registered = mockSocket.on.mock.calls.map(([event]: [string]) => event)
 
-    const registeredEvents = mockSocket.on.mock.calls.map((c: [string, SocketEventHandler]) => c[0])
-    expect(registeredEvents).toContain('connect')
-    expect(registeredEvents).toContain('connect_error')
-    expect(registeredEvents).toContain('disconnect')
+    expect(registered).toEqual(expect.arrayContaining(['connect', 'connect_error', 'disconnect']))
   })
 })
 
-// ---------------------------------------------------------------------------
-// useSocket (standalone)
-// ---------------------------------------------------------------------------
+describe('SocketProvider URL precedence', () => {
+  let unmountFreshProvider: (() => void) | undefined
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    localStorage.clear()
+    mockUseAuth.mockReturnValue(authState)
+  })
+
+  afterEach(() => {
+    unmountFreshProvider?.()
+    unmountFreshProvider = undefined
+    clearSelectedOrganization()
+    vi.unstubAllEnvs()
+    vi.resetModules()
+  })
+
+  it.each([
+    { apiUrl: undefined, wsUrl: undefined, expected: 'http://localhost:8000' },
+    { apiUrl: '', wsUrl: '', expected: 'http://localhost:8000' },
+    {
+      apiUrl: 'https://api.example.test/v1',
+      wsUrl: '',
+      expected: 'https://api.example.test/v1',
+    },
+    {
+      apiUrl: 'https://api.example.test/v1',
+      wsUrl: 'wss://socket.example.test/realtime',
+      expected: 'wss://socket.example.test/realtime',
+    },
+  ])(
+    'uses $expected when API URL is $apiUrl and WS URL is $wsUrl',
+    async ({ apiUrl, wsUrl, expected }) => {
+      vi.stubEnv('VITE_API_URL', apiUrl)
+      vi.stubEnv('VITE_WS_URL', wsUrl)
+      vi.resetModules()
+      const { SocketProvider: FreshSocketProvider } = await import('../SocketContext')
+      const view = render(
+        <FreshSocketProvider>
+          <span />
+        </FreshSocketProvider>
+      )
+      unmountFreshProvider = view.unmount
+
+      expect(io).toHaveBeenCalledTimes(1)
+      expect(io).toHaveBeenCalledWith(
+        expected,
+        expect.objectContaining({ path: '/ws/socket.io/', withCredentials: true })
+      )
+      const call = vi.mocked(io).mock.calls[0]
+      if (!call) throw new Error('Expected a Socket.IO call')
+      expect(call[1]).not.toHaveProperty('auth')
+      expect(call[1]).not.toHaveProperty('token')
+      expect(call[1]).not.toHaveProperty('extraHeaders')
+    }
+  )
+})
+
 describe('useSocket', () => {
-  it('returns null when used outside SocketProvider', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mockUseAuth.mockReturnValue(authState)
+  })
+
+  it('returns null outside SocketProvider', () => {
     const queryClient = createTestQueryClient()
     const { result } = renderHook(() => useSocket(), {
       wrapper: ({ children }: { children: ReactNode }) => (
         <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
       ),
     })
-
     expect(result.current).toBeNull()
   })
 
-  it('returns the socket when inside SocketProvider', () => {
-    mockUseAuth.mockReturnValue({
-      isAuthenticated: true,
-      isLoading: false,
-      user: { id: '1', email: 'test@example.com', name: 'Test' },
-      error: null,
-      login: vi.fn(),
-      logout: vi.fn(),
-    })
-
+  it('returns the socket inside SocketProvider', () => {
     const { result } = renderHook(() => useSocket(), { wrapper: createWrapper() })
-
-    // The provider sets the socket created by io()
     expect(result.current).toBe(mockSocket)
   })
 })
 
-// ---------------------------------------------------------------------------
-// useTaskEvents
-// ---------------------------------------------------------------------------
 describe('useTaskEvents', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    mockSocket.on.mockReset()
-    mockSocket.off.mockReset()
-    mockSocket.disconnect.mockReset()
     mockSocket.connected = true
-    mockUseAuth.mockReturnValue({
-      isAuthenticated: true,
-      isLoading: false,
-      user: { id: '1', email: 'test@example.com', name: 'Test' },
-      error: null,
-      login: vi.fn(),
-      logout: vi.fn(),
-    })
+    mockUseAuth.mockReturnValue(authState)
   })
 
-  it('subscribes to all task events on mount', () => {
-    renderHook(() => useTaskEvents(), { wrapper: createWrapper() })
-
-    const registeredEvents = mockSocket.on.mock.calls.map((c: [string, SocketEventHandler]) => c[0])
-    expect(registeredEvents).toContain('task_status_changed')
-    expect(registeredEvents).toContain('task_progress')
-    expect(registeredEvents).toContain('task_completed')
-    expect(registeredEvents).toContain('task_failed')
-  })
-
-  it('subscribes to connect and disconnect events', () => {
-    renderHook(() => useTaskEvents(), { wrapper: createWrapper() })
-
-    const registeredEvents = mockSocket.on.mock.calls.map((c: [string, SocketEventHandler]) => c[0])
-    // useTaskEvents registers its own connect/disconnect listeners
-    // plus SocketProvider registers connect/connect_error/disconnect
-    expect(registeredEvents.filter((e: string) => e === 'connect').length).toBeGreaterThanOrEqual(2)
-    expect(
-      registeredEvents.filter((e: string) => e === 'disconnect').length
-    ).toBeGreaterThanOrEqual(2)
-  })
-
-  it('unsubscribes from all events on unmount', () => {
+  it('subscribes to task and connection events and removes listeners on unmount', () => {
     const { unmount } = renderHook(() => useTaskEvents(), { wrapper: createWrapper() })
+    const registered = mockSocket.on.mock.calls.map(([event]: [string]) => event)
+    const taskEvents = taskEventCases.map(({ eventName }) => eventName)
+    expect(registered).toEqual(expect.arrayContaining([...taskEvents, 'connect', 'disconnect']))
+    expect(registered.filter((event: string) => event === 'connect').length).toBeGreaterThanOrEqual(
+      2
+    )
+    expect(
+      registered.filter((event: string) => event === 'disconnect').length
+    ).toBeGreaterThanOrEqual(2)
 
     unmount()
-
-    const unregisteredEvents = mockSocket.off.mock.calls.map(
-      (c: [string, SocketEventHandler]) => c[0]
-    )
-    expect(unregisteredEvents).toContain('connect')
-    expect(unregisteredEvents).toContain('disconnect')
-    expect(unregisteredEvents).toContain('task_status_changed')
-    expect(unregisteredEvents).toContain('task_progress')
-    expect(unregisteredEvents).toContain('task_completed')
-    expect(unregisteredEvents).toContain('task_failed')
+    const removed = mockSocket.off.mock.calls.map(([event]: [string]) => event)
+    expect(removed).toEqual(expect.arrayContaining([...taskEvents, 'connect', 'disconnect']))
   })
 
-  it('reports isConnected based on socket.connected', () => {
-    mockSocket.connected = true
-
+  it.each([true, false])('reports connection state as %s', (connected) => {
+    mockSocket.connected = connected
     const { result } = renderHook(() => useTaskEvents(), { wrapper: createWrapper() })
-
-    expect(result.current.isConnected).toBe(true)
+    expect(result.current.isConnected).toBe(connected)
   })
 
-  it('reports isConnected false when socket is disconnected', () => {
-    mockSocket.connected = false
-
+  it('reports disconnected with no socket', () => {
+    mockUseAuth.mockReturnValue({ ...authState, isAuthenticated: false, user: null })
     const { result } = renderHook(() => useTaskEvents(), { wrapper: createWrapper() })
-
-    expect(result.current.isConnected).toBe(false)
+    expect(result.current).toEqual({ isConnected: false, lastEvent: null })
   })
 
-  it('returns null lastEvent initially', () => {
-    const { result } = renderHook(() => useTaskEvents(), { wrapper: createWrapper() })
-
-    expect(result.current.lastEvent).toBeNull()
-  })
-
-  it('reports isConnected false when no socket exists', () => {
-    mockUseAuth.mockReturnValue({
-      isAuthenticated: false,
-      isLoading: false,
-      user: null,
-      error: null,
-      login: vi.fn(),
-      logout: vi.fn(),
-    })
-
-    const { result } = renderHook(() => useTaskEvents(), { wrapper: createWrapper() })
-
-    expect(result.current.isConnected).toBe(false)
-    expect(result.current.lastEvent).toBeNull()
-  })
-
-  it('calls onCompleted callback when task_completed fires', () => {
-    const onCompleted = vi.fn()
-    renderHook(() => useTaskEvents({ onCompleted }), { wrapper: createWrapper() })
-
-    const handler = getRegisteredHandler('task_completed')
-    act(() => {
-      handler({ task_id: '123', task_name: 'test-task', result_url: null, tenant_id: 'org1' })
-    })
-
-    expect(onCompleted).toHaveBeenCalledWith(
-      expect.objectContaining({ task_id: '123', task_name: 'test-task' })
-    )
-  })
-
-  it('calls onFailed callback when task_failed fires', () => {
-    const onFailed = vi.fn()
-    renderHook(() => useTaskEvents({ onFailed }), { wrapper: createWrapper() })
-
-    const handler = getRegisteredHandler('task_failed')
-    act(() => {
-      handler({
-        task_id: 'fail-1',
-        task_name: 'failing-task',
-        error_detail: 'something broke',
-        tenant_id: 'org1',
+  it.each(taskEventCases)(
+    'passes complete $eventName payload to its callback and lastEvent',
+    ({ eventName, event, callback, invalidatesTasks }) => {
+      const callbacks = {
+        onStatusChange: vi.fn(),
+        onProgress: vi.fn(),
+        onCompleted: vi.fn(),
+        onFailed: vi.fn(),
+      }
+      const queryClient = createTestQueryClient()
+      const invalidateSpy = vi.spyOn(queryClient, 'invalidateQueries')
+      const { result } = renderHook(() => useTaskEvents({ ...callbacks, taskId: event.task_id }), {
+        wrapper: createWrapper(queryClient),
       })
-    })
 
-    expect(onFailed).toHaveBeenCalledWith(
-      expect.objectContaining({ task_id: 'fail-1', error_detail: 'something broke' })
-    )
-  })
+      act(() => getRegisteredHandler(eventName)(event))
 
-  it('calls onStatusChange callback when task_status_changed fires', () => {
-    const onStatusChange = vi.fn()
-    renderHook(() => useTaskEvents({ onStatusChange }), { wrapper: createWrapper() })
+      expect(callbacks[callback]).toHaveBeenCalledWith(event)
+      expect(result.current.lastEvent).toEqual(event)
+      if (invalidatesTasks) {
+        expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['tasks'] })
+      } else {
+        expect(invalidateSpy).not.toHaveBeenCalled()
+      }
+    }
+  )
 
-    const handler = getRegisteredHandler('task_status_changed')
-    act(() => {
-      handler({
-        task_id: 'status-1',
-        task_name: 'status-task',
-        status: 'running',
-        total_steps: 5,
-        completed_steps: 2,
-        status_message: 'Processing...',
-        error_detail: null,
-        tenant_id: 'org1',
-      })
-    })
+  it.each(taskEventCases)(
+    'ignores mismatched task ID for $eventName without callback, state, or query changes',
+    ({ eventName, event, callback }) => {
+      const callbacks = {
+        onStatusChange: vi.fn(),
+        onProgress: vi.fn(),
+        onCompleted: vi.fn(),
+        onFailed: vi.fn(),
+      }
+      const queryClient = createTestQueryClient()
+      const invalidateSpy = vi.spyOn(queryClient, 'invalidateQueries')
+      const { result } = renderHook(
+        () => useTaskEvents({ ...callbacks, taskId: 'ffffffff-ffff-4fff-8fff-ffffffffffff' }),
+        { wrapper: createWrapper(queryClient) }
+      )
 
-    expect(onStatusChange).toHaveBeenCalledWith(
-      expect.objectContaining({ task_id: 'status-1', status: 'running' })
-    )
-  })
+      act(() => getRegisteredHandler(eventName)(event))
 
-  it('calls onProgress callback when task_progress fires', () => {
-    const onProgress = vi.fn()
-    renderHook(() => useTaskEvents({ onProgress }), { wrapper: createWrapper() })
-
-    const handler = getRegisteredHandler('task_progress')
-    act(() => {
-      handler({
-        task_id: 'prog-1',
-        completed_steps: 3,
-        total_steps: 10,
-        status_message: 'Step 3 of 10',
-      })
-    })
-
-    expect(onProgress).toHaveBeenCalledWith(
-      expect.objectContaining({ task_id: 'prog-1', completed_steps: 3 })
-    )
-  })
-
-  it('updates lastEvent when an event fires', () => {
-    const { result } = renderHook(() => useTaskEvents(), { wrapper: createWrapper() })
-
-    const handler = getRegisteredHandler('task_completed')
-
-    act(() => {
-      handler({ task_id: 'evt-1', task_name: 'test', result_url: null, tenant_id: 'org1' })
-    })
-
-    expect(result.current.lastEvent).toEqual(expect.objectContaining({ task_id: 'evt-1' }))
-  })
-
-  it('filters events by taskId when specified', () => {
-    const onCompleted = vi.fn()
-    renderHook(() => useTaskEvents({ taskId: '123', onCompleted }), { wrapper: createWrapper() })
-
-    const handler = getRegisteredHandler('task_completed')
-
-    // Event with non-matching task_id should be filtered
-    act(() => {
-      handler({ task_id: '456', task_name: 'other', result_url: null, tenant_id: 'org1' })
-    })
-
-    expect(onCompleted).not.toHaveBeenCalled()
-  })
-
-  it('passes through events matching the specified taskId', () => {
-    const onCompleted = vi.fn()
-    renderHook(() => useTaskEvents({ taskId: '123', onCompleted }), { wrapper: createWrapper() })
-
-    const handler = getRegisteredHandler('task_completed')
-
-    act(() => {
-      handler({ task_id: '123', task_name: 'match', result_url: null, tenant_id: 'org1' })
-    })
-
-    expect(onCompleted).toHaveBeenCalledWith(expect.objectContaining({ task_id: '123' }))
-  })
-
-  it('filters task_status_changed events by taskId', () => {
-    const onStatusChange = vi.fn()
-    renderHook(() => useTaskEvents({ taskId: 'abc', onStatusChange }), {
-      wrapper: createWrapper(),
-    })
-
-    const handler = getRegisteredHandler('task_status_changed')
-
-    // Non-matching
-    act(() => {
-      handler({
-        task_id: 'xyz',
-        task_name: 'other',
-        status: 'running',
-        total_steps: null,
-        completed_steps: 0,
-        status_message: null,
-        error_detail: null,
-        tenant_id: 'org1',
-      })
-    })
-
-    expect(onStatusChange).not.toHaveBeenCalled()
-
-    // Matching
-    act(() => {
-      handler({
-        task_id: 'abc',
-        task_name: 'target',
-        status: 'running',
-        total_steps: null,
-        completed_steps: 0,
-        status_message: null,
-        error_detail: null,
-        tenant_id: 'org1',
-      })
-    })
-
-    expect(onStatusChange).toHaveBeenCalledTimes(1)
-  })
-
-  it('invalidates task queries on task_status_changed', () => {
-    const queryClient = createTestQueryClient()
-    const invalidateSpy = vi.spyOn(queryClient, 'invalidateQueries')
-
-    renderHook(() => useTaskEvents(), { wrapper: createWrapper(queryClient) })
-
-    const handler = getRegisteredHandler('task_status_changed')
-
-    act(() => {
-      handler({
-        task_id: 'inv-1',
-        task_name: 'test',
-        status: 'completed',
-        total_steps: 1,
-        completed_steps: 1,
-        status_message: null,
-        error_detail: null,
-        tenant_id: 'org1',
-      })
-    })
-
-    expect(invalidateSpy).toHaveBeenCalledWith(expect.objectContaining({ queryKey: ['tasks'] }))
-  })
-
-  it('invalidates task queries on task_completed', () => {
-    const queryClient = createTestQueryClient()
-    const invalidateSpy = vi.spyOn(queryClient, 'invalidateQueries')
-
-    renderHook(() => useTaskEvents(), { wrapper: createWrapper(queryClient) })
-
-    const handler = getRegisteredHandler('task_completed')
-
-    act(() => {
-      handler({ task_id: 'inv-2', task_name: 'test', result_url: null, tenant_id: 'org1' })
-    })
-
-    expect(invalidateSpy).toHaveBeenCalledWith(expect.objectContaining({ queryKey: ['tasks'] }))
-  })
-
-  it('invalidates task queries on task_failed', () => {
-    const queryClient = createTestQueryClient()
-    const invalidateSpy = vi.spyOn(queryClient, 'invalidateQueries')
-
-    renderHook(() => useTaskEvents(), { wrapper: createWrapper(queryClient) })
-
-    const handler = getRegisteredHandler('task_failed')
-
-    act(() => {
-      handler({
-        task_id: 'inv-3',
-        task_name: 'test',
-        error_detail: 'oops',
-        tenant_id: 'org1',
-      })
-    })
-
-    expect(invalidateSpy).toHaveBeenCalledWith(expect.objectContaining({ queryKey: ['tasks'] }))
-  })
-
-  it('does not invalidate queries on task_progress', () => {
-    const queryClient = createTestQueryClient()
-    const invalidateSpy = vi.spyOn(queryClient, 'invalidateQueries')
-
-    renderHook(() => useTaskEvents(), { wrapper: createWrapper(queryClient) })
-
-    const handler = getRegisteredHandler('task_progress')
-
-    act(() => {
-      handler({
-        task_id: 'no-inv',
-        completed_steps: 1,
-        total_steps: 5,
-        status_message: null,
-      })
-    })
-
-    expect(invalidateSpy).not.toHaveBeenCalled()
-  })
+      expect(callbacks[callback]).not.toHaveBeenCalled()
+      expect(result.current.lastEvent).toBeNull()
+      expect(invalidateSpy).not.toHaveBeenCalled()
+    }
+  )
 })
 
-// ---------------------------------------------------------------------------
-// Test consumer component
-// ---------------------------------------------------------------------------
 function TestConsumer() {
   const socket = useSocket()
   return <div data-testid="socket-status">{socket ? 'connected' : 'disconnected'}</div>

@@ -27,6 +27,31 @@ beforeEach(stubOryEnv)
 afterEach(cleanupOry)
 
 describe('OryFlowPage', () => {
+  it('retries an initial session check without submitting credentials', async () => {
+    let checks = 0
+    let writes = 0
+    server.use(
+      http.get(WHOAMI, () => {
+        checks += 1
+        return checks === 1 ? new HttpResponse(null, { status: 500 }) : signedOut()
+      }),
+      http.post(LOGIN_UPDATE, () => {
+        writes += 1
+        return HttpResponse.json({})
+      })
+    )
+    const view = renderOry('/login')
+
+    expect(await view.findByRole('alert')).toHaveTextContent(/could not verify your ory session/i)
+    expect(checks).toBe(1)
+    expect(writes).toBe(0)
+    await view.user.click(view.getByRole('button', { name: /retry verification/i }))
+
+    expect(await view.findByLabelText(/e-mail/i)).toBeInTheDocument()
+    expect(checks).toBe(2)
+    expect(writes).toBe(0)
+  })
+
   it('rechecks after a flow-shaped login 400 before showing its errors', async () => {
     let sessionActive = false
     let sessionChecks = 0
@@ -153,10 +178,12 @@ describe('OryFlowPage', () => {
 
   it('keeps the rejected flow while its session check is retried', async () => {
     const answers = [signedOut(), new HttpResponse(null, { status: 500 }), signedOut()]
+    let writes = 0
     server.use(
       http.get(WHOAMI, () => answers.shift() ?? signedOut()),
       http.get(LOGIN_BROWSER, () => HttpResponse.json(browserFlow('login'))),
       http.post(LOGIN_UPDATE, () => {
+        writes += 1
         const flow = browserFlow('login', 'replacement-csrf')
         for (const node of flow.ui.nodes) {
           if (node.type === 'input' && node.attributes.name === 'identifier') {
@@ -179,6 +206,7 @@ describe('OryFlowPage', () => {
     expect(view.getByRole('alert')).toHaveFocus()
     expect(view.getByLabelText(/e-mail/i)).toHaveValue('returned@example.test')
     expect(view.queryByText(/could not be confirmed/i)).not.toBeInTheDocument()
+    expect(writes).toBe(1)
   })
 
   it('resumes a flow from its URL and offers a restart after expiry', async () => {

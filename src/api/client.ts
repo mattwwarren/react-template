@@ -4,6 +4,8 @@ import {
   isValidOrgId,
 } from '@/lib/organization'
 
+// Vite owns the development upstream behind same-origin /api. Production keeps
+// the same-origin route by default so credentialed requests stay on the app host.
 export const API_BASE_URL = import.meta.env.DEV
   ? '/api'
   : new URL(import.meta.env.VITE_API_URL || '/api', window.location.origin)

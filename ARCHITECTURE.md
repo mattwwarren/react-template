@@ -182,13 +182,19 @@ Cookie/session-based, provider-pluggable:
   module (ory / auth0 / keycloak / cognito), **falling back to mock** if the
   SDK isn't installed. Mock loads synchronously to avoid a loading flash;
   real providers load async.
-- Ory requires `VITE_ORY_SDK_URL`, the public browser URL for Kratos. With
-  `VITE_ORY_HOSTED_UI=true` it keeps the hosted redirect; with the exact value
-  `false` it uses local login and registration pages that create or resume
-  password browser flows, project returned fields before caching, and verify
-  the session cookie before navigation. Local Ory forms require Kratos UI URLs
-  for `/login` and `/registration`, credentialed CORS for the app origin, and
-  a same-site session cookie. Ory, Auth0, Keycloak, and Cognito share a
+- Ory requires the exact `@ory/client-fetch@1.22.66` SDK and
+  `VITE_ORY_SDK_URL`, the public browser URL for Kratos. Copier installs the
+  SDK only for demo projects whose selected provider is Ory; the runnable
+  reference checkout pins it for its own Ory tests. With
+  `VITE_ORY_HOSTED_UI=true` the app keeps the hosted redirect; with the exact
+  value `false` it uses local login, recovery, settings and optional
+  registration pages. Recovery and settings are limited to operator-issued
+  invitation activation. Signup is hidden unless
+  `VITE_ORY_REGISTRATION_ENABLED=true`. Forms validate browser flow actions,
+  project returned fields before caching, and verify the session cookie before
+  navigation. Local Ory forms require Kratos UI URLs for `/login`, `/recovery`
+  and `/settings`, credentialed CORS for the trusted app origin, and narrowly
+  scoped cookies. Ory, Auth0, Keycloak, and Cognito share a
   `useSyncExternalStore` external-store factory (`createExternalStore.ts`).
 - There is deliberately no client-side token refresh — session lifetime is
   the IdP/backend's problem, carried by the httpOnly cookie.
@@ -403,6 +409,66 @@ higher than the code's real count.
   let the repo deploy standalone or as part of the meta-workspace.
 - `deployment/` holds only a PodDisruptionBudget; Deployment/Service objects
   are DevSpace-generated.
+<!-- profile:end -->
+
+## Stack contract
+
+The React and FastAPI integration contract is documented in the FastAPI
+template's [Stack contract](https://github.com/mattwwarren/fastapi-template/blob/main/ARCHITECTURE.md#stack-contract),
+introduced by [fastapi-template#114](https://github.com/mattwwarren/fastapi-template/issues/114).
+The link target is pending that companion change; this template must merge first
+so its cross-template check can run against an unmodified sibling `main`.
+
+### Ports and HTTP routing
+
+- FastAPI serves the API on port `8000`, Vite serves development on `5173`, and the worker health endpoint uses `8080`.
+- Copier answers `api_url` and `port` seed development configuration. Shell
+  variables override `.env.development.local`, `.env.development`, `.env.local`,
+  then `.env`; restart Vite after changing values.
+- Browser code calls same-origin `/api/...`. Vite strips `/api` and proxies to
+  `VITE_API_URL`; an absent or empty value targets port `8000` on `localhost`. Use
+  `VITE_USE_MOCKS=false npm run dev` for real API traffic.
+<!-- profile:demo -->
+- Production HTTP requests use configured `VITE_API_URL` when present and
+  otherwise keep `/api` on the app origin. The nginx container proxies `/api/`
+  to runtime `API_URL`.
+- Socket.IO URL selection is independent: `VITE_WS_URL` wins over `VITE_API_URL`,
+  then defaults to port `8000` on `localhost`. Set the intended socket endpoint for
+  deployed environments. The connection path is `/ws/socket.io/`.
+<!-- profile:end -->
+
+### OpenAPI export
+
+The bundled OpenAPI snapshot supports offline `npm run generate:types` and
+`npm run check:types`. To use the FastAPI export, run
+`bash scripts/export-openapi.sh` from the FastAPI project root; it writes the
+shared `../specs/openapi.json`. From the React project root, run
+`OPENAPI_FILE=../specs/openapi.json npm run generate:types`, then
+`OPENAPI_FILE=../specs/openapi.json npm run check:types`.
+<!-- profile:demo -->
+
+### Task events
+
+The generated event catalog supplies the task event types consumed by `useTaskEvents()`:
+
+- `task_status_changed` calls `onStatusChange`.
+- `task_progress` calls `onProgress`.
+- `task_completed` calls `onCompleted`.
+- `task_failed` calls `onFailed`.
+
+`taskId` filters events by task ID, and `lastEvent` exposes the last matching
+payload. Matching status, completion, and failure events invalidate the
+`['tasks']` query; progress does not.
+
+### Authentication and organization selection
+
+The browser sends session cookies with HTTP and Socket.IO requests. HTTP requests
+include `X-Selected-Org` only for a validated UUID v4 selection. Socket.IO uses
+the same selected organization as `auth.org_id`; missing or invalid selection
+omits socket auth. React does not acquire, store, or forward JWTs. In gateway
+mode, the trusted gateway supplies the upstream JWT and FastAPI verifies
+identity and membership before joining `org:<org_id>`. A connection without a
+selected organization does not establish room access.
 <!-- profile:end -->
 
 ## Invariants (the short list)

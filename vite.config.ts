@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { realpathSync } from 'node:fs'
+import { readFileSync, realpathSync } from 'node:fs'
 import path from 'node:path'
 import babel from '@rolldown/plugin-babel'
 import react, { reactCompilerPreset } from '@vitejs/plugin-react'
@@ -40,12 +40,28 @@ function e2eIdentityPlugin(id: string, mock: boolean) {
 
 // Optional auth SDKs may be absent. Resolve installed packages and fail only when a
 // missing SDK is used.
+const manifestValue: unknown = JSON.parse(
+  readFileSync(path.resolve(__dirname, 'package.json'), 'utf8')
+)
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+if (
+  !isRecord(manifestValue) ||
+  !isRecord(manifestValue.dependencies) ||
+  !isRecord(manifestValue.devDependencies)
+) {
+  throw new Error('package.json must declare dependency objects for SDK resolution.')
+}
+const declaresOry =
+  Object.hasOwn(manifestValue.dependencies, '@ory/client-fetch') ||
+  Object.hasOwn(manifestValue.devDependencies, '@ory/client-fetch')
 const optionalAuthSdks = [
   '@auth0/auth0-react',
   'keycloak-js',
   'aws-amplify',
   'aws-amplify/auth',
   'aws-amplify/utils',
+  ...(!declaresOry ? ['@ory/client-fetch'] : []),
 ]
 
 const optionalAuthSdkPrefix = '\0react-template-optional-auth:'
@@ -55,21 +71,25 @@ const optionalAuthSdkFallback: import('vite').Plugin = {
   async resolveId(source, importer) {
     if (!optionalAuthSdks.includes(source)) return null
     const resolved = await this.resolve(source, importer, { skipSelf: true })
-    return resolved ?? `${optionalAuthSdkPrefix}${source}`
+    // A tsconfig type fallback is not an installed SDK.
+    if (resolved && !resolved.id.endsWith('.d.ts')) return resolved
+    return `${optionalAuthSdkPrefix}${source}`
   },
   load(id) {
     if (!id.startsWith(optionalAuthSdkPrefix)) return null
     const specifier = id.slice(optionalAuthSdkPrefix.length)
     // The providers match "Cannot find module" to show their install instructions.
-    return `throw new Error(${JSON.stringify(`Cannot find module '${specifier}' (optional auth SDK is not installed)`)})`
+    const fail = `throw new Error(${JSON.stringify(`Cannot find module '${specifier}' (optional auth SDK is not installed)`)})`
+    // Builds reject named imports from an ES stub, but not from a CommonJS one.
+    return this.environment.mode === 'build' ? `module.exports = (() => { ${fail} })()` : fail
   },
 }
 
 function getDevApiTarget(apiUrl: string | undefined): string {
   const errorMessage =
-    'VITE_API_URL must be set to an absolute HTTP(S) URL for the development API proxy'
+    'VITE_API_URL must be an absolute HTTP(S) URL when explicitly set for the development API proxy'
 
-  if (!apiUrl) throw new Error(errorMessage)
+  if (!apiUrl) return 'http://localhost:8000'
 
   try {
     const target = new URL(apiUrl)

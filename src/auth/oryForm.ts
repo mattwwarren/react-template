@@ -8,7 +8,12 @@ import type {
 } from '@ory/client-fetch'
 import { LoginFlowFromJSON, RegistrationFlowFromJSON } from '@ory/client-fetch'
 
+/** Said when an unconfirmed write turns out to have landed, so the retyped value was never sent. */
+export const ORY_EARLIER_PASSWORD_SAVED =
+  'The password from your earlier attempt was saved. The one you just entered was not applied.'
+
 export type OryFlowMode = 'login' | 'registration'
+export type OryBrowserOperation = OryFlowMode | 'recovery' | 'settings'
 
 export interface OryFormFieldValue {
   name: string
@@ -37,19 +42,22 @@ export interface OryFlowNode {
   messages: string[]
 }
 
-export interface OryFlowView {
-  id: string
-  mode: OryFlowMode
-  expiresAt: number
+export interface OryFormView {
   nodes: OryFlowNode[]
   /** Form-level Kratos messages (`ui.messages`), such as wrong credentials. */
   messages: string[]
   submitLabel: string
   hasUnsupportedMethods: boolean
   /** The password method has every control it needs on this screen. */
-  canSubmitPassword: boolean
+  canSubmit: boolean
   /** Set on each validation response, so an identical rejection still moves focus. */
   revision?: number
+}
+
+export interface OryFlowView extends OryFormView {
+  id: string
+  mode: OryFlowMode
+  expiresAt: number
 }
 
 /** A form problem whose message is safe to show to the user. */
@@ -136,11 +144,24 @@ function redactedTexts(messages: UiText[] | undefined, sensitive: SensitiveValue
     .map((message) => redactMessage(message.text, sensitive))
 }
 
-function isSafeFlowAction(
+export function redactOryText(text: string, secrets: string[], identifiers: string[] = []): string {
+  return redactMessage(text, { secrets, identifiers })
+}
+
+export function redactOryMessages(
+  messages: UiText[] | undefined,
+  secrets: string[],
+  identifiers: string[] = []
+): string[] {
+  return redactedTexts(messages, { secrets, identifiers })
+}
+
+export function isSafeOryFlowAction(
   action: string,
-  mode: OryFlowMode,
+  mode: OryBrowserOperation,
   flowId: string,
-  sdkBase: string
+  sdkBase: string,
+  allowFlowTransition = false
 ): boolean {
   try {
     const base = new URL(sdkBase)
@@ -150,7 +171,9 @@ function isSafeFlowAction(
     return (
       url.origin === base.origin &&
       url.pathname === expectedPath &&
-      url.searchParams.get('flow') === flowId &&
+      (allowFlowTransition
+        ? Boolean(url.searchParams.get('flow'))
+        : url.searchParams.get('flow') === flowId) &&
       url.username === '' &&
       url.password === ''
     )
@@ -159,7 +182,7 @@ function isSafeFlowAction(
   }
 }
 
-export function extractOryCsrfToken(flow: BrowserFlow): string {
+export function extractOryCsrfToken(flow: { ui: { nodes: UiNode[] } }): string {
   const csrfNode = flow.ui.nodes.find((node) => {
     return (
       node.type === 'input' &&
@@ -174,7 +197,7 @@ export function extractOryCsrfToken(flow: BrowserFlow): string {
 
 export function projectOryFlow(mode: OryFlowMode, flow: BrowserFlow, sdkBase: string): OryFlowView {
   if (flow.type !== 'browser') throw new Error('The Ory flow is not a browser flow.')
-  if (!isSafeFlowAction(flow.ui.action, mode, flow.id, sdkBase)) {
+  if (!isSafeOryFlowAction(flow.ui.action, mode, flow.id, sdkBase)) {
     throw new Error('The Ory flow action is not trusted for this browser flow.')
   }
 
@@ -264,7 +287,7 @@ export function projectOryFlow(mode: OryFlowMode, flow: BrowserFlow, sdkBase: st
     messages: redactedTexts(flow.ui.messages, sensitive),
     submitLabel,
     hasUnsupportedMethods,
-    canSubmitPassword: hasPasswordSubmit && hasCredentialInputs(mode, nodes),
+    canSubmit: hasPasswordSubmit && hasCredentialInputs(mode, nodes),
   }
 }
 

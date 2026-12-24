@@ -36,6 +36,29 @@ async function submitLogin(response: () => Response) {
 }
 
 describe('OryFlowPage submission errors', () => {
+  it('shows a safe disabled-identity message without replaying credentials', async () => {
+    const { view, writes } = await submitLogin(() =>
+      HttpResponse.json(
+        {
+          error: {
+            code: 401,
+            status: 'Unauthorized',
+            reason: 'This account was disabled.',
+            message: 'identity is disabled',
+          },
+        },
+        { status: 401 }
+      )
+    )
+
+    expect(await view.findByRole('alert')).toHaveTextContent(
+      'This account is disabled. Contact your administrator for help.'
+    )
+    expect(view.queryByText(/identity is disabled/i)).not.toBeInTheDocument()
+    expect(view.getByLabelText(/e-mail/i)).toHaveValue('person@example.test')
+    expect(writes()).toBe(1)
+  })
+
   it.each([
     ['a server error', () => new HttpResponse(null, { status: 500 })],
     ['a network failure', () => HttpResponse.error()],

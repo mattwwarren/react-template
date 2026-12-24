@@ -20,7 +20,15 @@ The environment uses `VITE_API_URL=http://localhost:8000` and `VITE_USE_MOCKS=tr
 
 The demo includes the dashboard, login and callback, user, organization, membership and document flows, realtime, seeded MSW handlers, Docker and DevSpace. Demo routes stay protected whether MSW is on or off.
 
-`auth_provider` defaults to `mock`. The external choices `ory`, `auth0`, `keycloak` and `cognito` choose their own sign-in UI and need public configuration. The Ory SDK is installed; the others need their optional SDK. Ory uses its hosted UI unless `ory_hosted_ui=false` selects the local login and registration screens. See [CONFIGURATION-GUIDE.md](CONFIGURATION-GUIDE.md). Production authentication is configured separately.
+`auth_provider` defaults to `mock`. The external choices `ory`, `auth0`, `keycloak` and `cognito` choose their own sign-in UI and need public configuration. Generated Ory projects install exactly `@ory/client-fetch@1.22.66`; other generated profiles do not install it. Ory uses its hosted UI unless `ory_hosted_ui=false` selects the local login, recovery and settings screens. Public registration is off unless `ory_registration_enabled=true`. See [CONFIGURATION-GUIDE.md](CONFIGURATION-GUIDE.md). Production authentication is configured separately.
+
+For local invite-only Ory, the operator-issued code or link opens `/recovery`;
+the visitor sets a password on `/settings` and then signs in at `/login`.
+Activation ends its temporary recovery session before returning to sign-in.
+If another tab replaces that session, the screen stops and preserves the new
+sign-in and organization choice. Cleanup retry cannot replay the password or
+sign out that replacement. Existing deployments that need signup must opt in
+explicitly.
 
 ## Tests and Deployment
 

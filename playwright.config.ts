@@ -1,6 +1,7 @@
 import { createPlaywrightConfig } from './tests/playwright-server.ts'
 
 const isOryRun = process.env.E2E_ORY === '1'
+const isOryInviteOnly = process.env.E2E_ORY_INVITE_ONLY === '1'
 const config = createPlaywrightConfig(
   'mock',
   isOryRun ? { env: { ...process.env, E2E_REUSE_SERVER: undefined } } : undefined
@@ -11,6 +12,7 @@ if (webServer && !Array.isArray(webServer)) {
   webServer.env = {
     ...webServer.env,
     VITE_AUTH_PROVIDER: isOryRun ? 'ory' : 'mock',
+    ...(isOryRun ? { VITE_ORY_REGISTRATION_ENABLED: isOryInviteOnly ? 'false' : 'true' } : {}),
   }
   if (isOryRun) {
     const port = /--port (\d+)/.exec(webServer.command)?.[1]
@@ -25,9 +27,22 @@ if (webServer && !Array.isArray(webServer)) {
 export default isOryRun
   ? {
       ...config,
+      ...(isOryInviteOnly ? { workers: 2 } : {}),
       testMatch: '**/ory*.spec.ts',
-      outputDir: 'test-results/ory',
-      reporter: [['html', { outputFolder: 'test-results/ory-report' }], ['list']],
+      outputDir: isOryInviteOnly
+        ? 'test-results/ory-invite-only'
+        : 'test-results/ory-registration-enabled',
+      reporter: [
+        [
+          'html',
+          {
+            outputFolder: isOryInviteOnly
+              ? 'test-results/ory-invite-only-report'
+              : 'test-results/ory-registration-enabled-report',
+          },
+        ],
+        ['list'],
+      ],
     }
   : {
       ...config,

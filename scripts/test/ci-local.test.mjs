@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { fixture, LINT_CALLS, TYPE_SUPPORT_CALLS } from "./ci-local-fixture.mjs";
+import { fixture, LINT_CALLS, SDK_MANIFEST_CHECK, TYPE_SUPPORT_CALLS } from "./ci-local-fixture.mjs";
 
 function assertSuccess(result) {
   assert.equal(result.status, 0, result.stdout + result.stderr);
@@ -25,6 +25,7 @@ test("the default gate keeps every check in its current order", () => {
     ["npm", "run", "build"],
     ["npm", "run", "test:coverage"],
     ["npm", "run", "test:e2e"],
+    SDK_MANIFEST_CHECK,
     ["npm", "run", "test:e2e:ory"],
   ]);
   const labels = [
@@ -69,6 +70,32 @@ test("types runs API checks and project type build only", () => {
   ]);
   assert.match(result.stdout, /GATE PARTS PASSED: types/);
   assert.doesNotMatch(result.stdout, /^GATE PASSED$/m);
+});
+
+test("SDK-free demos retain API and TypeScript gates without running Ory SDK checks", () => {
+  const types = fixture({ withOrySdk: false });
+  const typeResult = types.run("types");
+
+  assertSuccess(typeResult);
+  assert.deepEqual(types.calls(), [
+    ["npm", "ci"],
+    ["node", "--test", "scripts/test/generate-types.test.mjs"],
+    ["npm", "run", "check:types"],
+    SDK_MANIFEST_CHECK,
+    ["npx", "tsc", "-b"],
+  ]);
+  assert.match(typeResult.stdout, /SDK-free profile; skipped/);
+
+  const e2e = fixture({ withOrySdk: false });
+  const e2eResult = e2e.run("e2e");
+
+  assertSuccess(e2eResult);
+  assert.deepEqual(e2e.calls(), [
+    ["npm", "ci"],
+    ["npm", "run", "test:e2e"],
+    SDK_MANIFEST_CHECK,
+  ]);
+  assert.match(e2eResult.stdout, /Ory flows \(SDK-free profile; skipped\)/);
 });
 
 test("build keeps API checks, smoke startup and production build in order", () => {
@@ -155,6 +182,7 @@ test("plain and sharded e2e forward only their own Playwright arguments", () => 
   assert.deepEqual(plain.calls(), [
     ["npm", "ci"],
     ["npm", "run", "test:e2e"],
+    SDK_MANIFEST_CHECK,
     ["npm", "run", "test:e2e:ory"],
   ]);
 
@@ -164,6 +192,7 @@ test("plain and sharded e2e forward only their own Playwright arguments", () => 
   assert.deepEqual(shard.calls(), [
     ["npm", "ci"],
     ["npm", "run", "test:e2e", "--", "--shard=1/2"],
+    SDK_MANIFEST_CHECK,
     ["npm", "run", "test:e2e:ory"],
   ]);
   assert.match(shardResult.stdout, /e2e shard 1\/2/);
@@ -175,6 +204,7 @@ test("plain and sharded e2e forward only their own Playwright arguments", () => 
   assert.deepEqual(whole.calls(), [
     ["npm", "ci"],
     ["npm", "run", "test:e2e", "--", "--shard=1/1"],
+    SDK_MANIFEST_CHECK,
     ["npm", "run", "test:e2e:ory"],
   ]);
 
@@ -203,6 +233,7 @@ test("shards compose with other parts in the exact caller order", () => {
   assert.deepEqual(env.calls(), [
     ["npm", "ci"],
     ["npm", "run", "test:e2e", "--", "--shard=1/2"],
+    SDK_MANIFEST_CHECK,
     ["npm", "run", "test:e2e:ory"],
     ["npm", "run", "test:coverage"],
     ["npm", "run", "test:e2e", "--", "--shard=2/2"],
@@ -269,6 +300,7 @@ test("install, lint and shard failures name the failed step and stop", () => {
   assert.deepEqual(ory.calls(), [
     ["npm", "ci"],
     ["npm", "run", "test:e2e"],
+    SDK_MANIFEST_CHECK,
     ["npm", "run", "test:e2e:ory"],
   ]);
   const full = fixture({ fail: "npm run test:coverage" });

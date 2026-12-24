@@ -178,7 +178,10 @@ function assertDemo(root, provider, mocks, hostedUi = 'true', port = 5174) {
   assert.match(env, new RegExp(`^VITE_AUTH_PROVIDER=${provider}$`, 'm'))
   assert.match(env, new RegExp(`^VITE_WS_URL=${apiUrl}$`, 'm'))
   assert.match(env, new RegExp(`^VITE_ORY_HOSTED_UI=${hostedUi}$`, 'm'))
-  assert.ok(packageJson.dependencies['@ory/client-fetch'])
+  // Ticket 123: only Ory projects install the SDK, at exactly the pinned version.
+  assert.equal(packageJson.dependencies['@ory/client-fetch'], provider === 'ory' ? '1.22.66' : undefined)
+  assert.equal(packageJson.devDependencies['@ory/client-fetch'], undefined)
+  assert.match(env, /^VITE_ORY_REGISTRATION_ENABLED=false$/m)
   assert.ok(packageJson.scripts['test:e2e:ory'])
   assert.ok(packageJson.scripts['test:integration'])
   assert.ok(packageJson.scripts['docker:dev'])
@@ -197,8 +200,10 @@ function assertMinimal(root, mocks, port = 5174) {
   const packageJson = JSON.parse(text(join(root, 'package.json')))
   const files = filesUnder(root)
   const env = text(join(root, '.env.development'))
-  assert.doesNotMatch(env, /^VITE_(?:AUTH_PROVIDER|ORY_HOSTED_UI|WS_URL)=/m)
+  assert.doesNotMatch(env, /^VITE_(?:AUTH_PROVIDER|ORY_HOSTED_UI|ORY_REGISTRATION_ENABLED|WS_URL)=/m)
   assert.equal(packageJson.dependencies['@ory/client-fetch'], undefined)
+  assert.equal(packageJson.devDependencies['@ory/client-fetch'], undefined)
+  assert.equal(packageJson.scripts['check:ory-sdk-types'], undefined)
   assert.equal(packageJson.scripts['test:e2e:ory'], undefined)
   assert.doesNotMatch(text(join(root, 'src/main.tsx')), /ory/i)
   assert.doesNotMatch(text(join(root, 'playwright.config.ts')), /ory/i)
@@ -214,6 +219,7 @@ function assertMinimal(root, mocks, port = 5174) {
     'docker', '.dockerignore', 'devspace.yaml', 'deployment', 'scripts/k3d-up.sh',
     'playwright.integration.config.ts', 'tests/integration', 'tests/types', 'INSTANCES.md',
     'src/test/ory.tsx', 'src/mocks/fixtures', 'tests/e2e/ory.spec.ts', 'tests/e2e/ory-rejected-login.spec.ts',
+    'scripts/ory-sdk-types.mjs',
   ]) assert.ok(!files.some((path) => path === rel || path.startsWith(`${rel}/`)), `minimal contains ${rel}`)
   assert.ok(files.includes('src/components/shared/ErrorBoundary.tsx'))
   assert.ok(files.includes('src/components/ui/button.tsx'))

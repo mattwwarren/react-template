@@ -56,7 +56,14 @@ copier copy gh:mattwwarren/react-template --vcs-ref copier --trust my-minimal-ap
 
 Changing an existing project from `demo` to `minimal` with `copier update` deletes the demo and deployment files, including ones you edited. Commit first and review `git status` for deletions.
 
-Answers are `project_name` (required), `project_slug` (derived unless supplied), `profile` (`demo` by default or `minimal`), `description`, `port`, `api_url`, and `use_mocks` (true by default). `auth_provider` is asked only for demo and defaults to `mock`; supported choices are `mock`, `ory`, `auth0`, `keycloak` and `cognito`. `ory_hosted_ui` is asked only for the `ory` provider; it is true by default, and false selects the local Kratos login and registration screens. External providers need public configuration; all but Ory also need their optional SDK. Configure production authentication separately. Never put credentials in Copier answers.
+Answers are `project_name` (required), `project_slug` (derived unless supplied), `profile` (`demo` by default or `minimal`), `description`, `port`, `api_url`, and `use_mocks` (true by default). `auth_provider` is asked only for demo and defaults to `mock`; supported choices are `mock`, `ory`, `auth0`, `keycloak` and `cognito`. For Ory, `ory_hosted_ui` is true by default, and false selects local login, recovery and settings screens. `ory_registration_enabled` defaults to false for local Ory; enable it only when public signup is wanted. Generated Ory projects install exactly `@ory/client-fetch@1.22.66`; generated non-Ory projects do not install it. Configure production authentication separately. Never put credentials in Copier answers.
+
+Local Ory activation uses the operator-issued invitation at `/recovery`, sets
+the password at `/settings`, and returns signed out to `/login`. A replacement
+session in another tab stops activation and preserves its sign-in and
+organization selection; cleanup retry never replays the password update or
+signs out that replacement. See [CONFIGURATION-GUIDE.md](CONFIGURATION-GUIDE.md)
+for trusted origins, cookies and gateway setup.
 
 After generation, install the pinned toolchain and run the project gate:
 

@@ -119,6 +119,12 @@ ory_hosted_ui:
   default: true
   when: "{{ profile == 'demo' and auth_provider == 'ory' }}"
 
+ory_registration_enabled:
+  type: bool
+  help: "Enable public registration in local Ory deployments? New local Ory deployments default to invitation-only."
+  default: false
+  when: "{{ profile == 'demo' and auth_provider == 'ory' and not ory_hosted_ui }}"
+
 use_mocks:
   type: bool
   help: "Start MSW automatically with npm run dev? Both profiles include MSW. demo includes seeded API handlers and minimal starts with no handlers. npm run dev:mock always starts MSW."
