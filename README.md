@@ -56,7 +56,7 @@ copier copy gh:mattwwarren/react-template --vcs-ref copier --trust my-minimal-ap
 
 Changing an existing project from `demo` to `minimal` with `copier update` deletes the demo and deployment files, including ones you edited. Commit first and review `git status` for deletions.
 
-Answers are `project_name` (required), `project_slug` (derived unless supplied), `profile` (`demo` by default or `minimal`), `description`, `port`, `api_url`, and `use_mocks` (true by default). `auth_provider` is asked only for demo and defaults to `mock`; supported choices are `mock`, `ory`, `auth0`, `keycloak` and `cognito`. External providers need their optional SDK and public configuration. Configure production authentication separately. Never put credentials in Copier answers.
+Answers are `project_name` (required), `project_slug` (derived unless supplied), `profile` (`demo` by default or `minimal`), `description`, `port`, `api_url`, and `use_mocks` (true by default). `auth_provider` is asked only for demo and defaults to `mock`; supported choices are `mock`, `ory`, `auth0`, `keycloak` and `cognito`. `ory_hosted_ui` is asked only for the `ory` provider; it is true by default, and false selects the local Kratos login and registration screens. External providers need public configuration; all but Ory also need their optional SDK. Configure production authentication separately. Never put credentials in Copier answers.
 
 After generation, install the pinned toolchain and run the project gate:
 

@@ -181,11 +181,11 @@ def replace_once(path: str, old: str, new: str) -> None:
 
 package = root / "package.json.jinja"
 text = package.read_text(encoding="utf-8")
-for name in ("test:integration", "docker:dev", "docker:build", "docker:prod", "docker:run:dev", "docker:run:prod"):
+for name in ("test:e2e:ory", "test:integration", "docker:dev", "docker:build", "docker:prod", "docker:run:dev", "docker:run:prod"):
     text, count = re.subn(rf'^\s*"{re.escape(name)}":.*\n', "", text, flags=re.M)
     if count != 1:
         raise SystemExit(f"expected one {name} script to remove from minimal package")
-for name in ("socket.io-client", "@faker-js/faker"):
+for name in ("@ory/client-fetch", "socket.io-client", "@faker-js/faker"):
     text, count = re.subn(rf'^\s*"{re.escape(name)}":.*\n', "", text, flags=re.M)
     if count != 1:
         raise SystemExit(f"expected one {name} dependency to remove from minimal package")
@@ -194,8 +194,26 @@ package.write_text(text, encoding="utf-8")
 for path in (".env.development.jinja", ".env.example.jinja", ".env.production"):
     file = root / path
     lines = file.read_text(encoding="utf-8").splitlines()
-    kept = [line for line in lines if not line.startswith(("VITE_AUTH_PROVIDER=", "VITE_WS_URL="))]
+    kept = [line for line in lines if not line.startswith(("VITE_AUTH_PROVIDER=", "VITE_ORY_HOSTED_UI=", "VITE_WS_URL="))]
     file.write_text("\n".join(kept) + "\n", encoding="utf-8")
+
+# Local Ory screens and their isolated E2E run are demo-only.
+replace_once("src/main.tsx", "import { isLocalOryMode } from './auth/oryConfig'\n", "")
+replace_once("src/main.tsx", "    quiet: isLocalOryMode(),\n", "")
+replace_once(
+    "scripts/ci-local.sh",
+    """    if [[ "$shard" == 1/* ]]; then
+      run_timed 'e2e: playwright Ory flows' npm run test:e2e:ory
+    fi
+""",
+    "",
+)
+replace_once("scripts/ci-local.sh", "    run_timed 'e2e: playwright Ory flows' npm run test:e2e:ory\n", "")
+(root / "playwright.config.ts.jinja").write_text(
+    "import { createPlaywrightConfig } from './tests/playwright-server.ts'\n\n"
+    "export default createPlaywrightConfig('mock')\n",
+    encoding="utf-8",
+)
 
 replace_once("tsconfig.app.json", '"include": ["src", "tests/types/task-events.spec.ts"],', '"include": ["src"],')
 
@@ -244,7 +262,7 @@ if count != 1:
 vite_text, count = re.subn(
     r"// These SDKs are installed only for the selected auth provider, so skip packages\n"
     r"// that may be absent during Vite's dev dependency scan and keep them external in builds\.\n"
-    r"const optionalAuthSdks = \[.*?\n\]\n\n",
+    r"const optionalAuthSdks = \[.*?\]\n\n",
     "",
     vite_text,
     count=1,
@@ -348,7 +366,8 @@ PY
     for rel in src/auth src/features src/realtime src/hooks src/components/layout src/api/client.ts \
         src/api/users.ts src/mocks/factories src/mocks/handlers/users.ts docker .dockerignore \
         devspace.yaml.jinja deployment scripts/k3d-up.sh scripts/k3d-down.sh scripts/devspace-banner.sh \
-        playwright.integration.config.ts.jinja tests/integration tests/types docs/examples/session-logout.test.tsx; do
+        playwright.integration.config.ts.jinja tests/integration tests/types docs/examples/session-logout.test.tsx \
+        src/test/ory.tsx src/mocks/fixtures tests/e2e/ory.spec.ts tests/e2e/ory-rejected-login.spec.ts; do
         if [[ -e "${minimal}/${rel}" ]]; then
             echo "ERROR: forbidden minimal profile path exists: ${rel}" >&2
             return 1

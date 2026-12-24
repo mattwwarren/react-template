@@ -92,9 +92,11 @@ template_document_answers() {
             sed -i \
                 -e "/| \`VITE_USE_MOCKS\` |/ s@\`true\`@\`{{ 'true' if use_mocks else 'false' }}\`@" \
                 -e '/| `VITE_AUTH_PROVIDER` |/ s@`mock`@`{{ auth_provider }}`@' \
+                -e "/| \`VITE_ORY_HOSTED_UI\` |/ s@\`true\`@\`{{ 'false' if auth_provider == 'ory' and not ory_hosted_ui else 'true' }}\`@" \
                 "${file}"
             assert_templated "${file}" "| \`{{ 'true' if use_mocks else 'false' }}\` |"
             assert_templated "${file}" '| `{{ auth_provider }}` |'
+            assert_templated "${file}" "| \`{{ 'false' if auth_provider == 'ory' and not ory_hosted_ui else 'true' }}\` |"
             ;;
         QUICKSTART.md)
             sed -i "s@\`VITE_USE_MOCKS=true\`\\.@\`VITE_USE_MOCKS={{ 'true' if use_mocks else 'false' }}\`.@" "${file}"

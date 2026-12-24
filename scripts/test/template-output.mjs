@@ -141,6 +141,8 @@ function startupBlock(profile, answers) {
       `Development sign-in provider: ${answers.provider}`,
       answers.provider === 'mock'
         ? 'Use the local mock sign-in form.'
+        : answers.provider === 'ory'
+        ? `For live sign-in, set the ory public configuration as described in CONFIGURATION-GUIDE.md; its SDK is already installed. ${answers.hostedUi === 'false' ? 'Sign-in uses the local login and registration screens.' : "Sign-in uses Ory's hosted UI."} Configure production authentication separately.`
         : `For live sign-in, install the ${answers.provider} SDK and set its public configuration as described in CONFIGURATION-GUIDE.md. Configure production authentication separately.`,
       `MSW on npm run dev: ${answers.mocks === 'true' ? 'on' : 'off'}`,
       `Development API URL: ${answers.apiUrl}`,
@@ -162,13 +164,16 @@ function startupBlock(profile, answers) {
   return prefix.join('\n')
 }
 
-function assertDemo(root, provider, mocks, port = 5174) {
+function assertDemo(root, provider, mocks, hostedUi = 'true', port = 5174) {
   const description = 'Custom profile test'
   assertCommon(root, { profile: 'demo', slug: 'profile-check', description, port, apiUrl, mocks })
   const packageJson = JSON.parse(text(join(root, 'package.json')))
   const env = text(join(root, '.env.development'))
   assert.match(env, new RegExp(`^VITE_AUTH_PROVIDER=${provider}$`, 'm'))
   assert.match(env, new RegExp(`^VITE_WS_URL=${apiUrl}$`, 'm'))
+  assert.match(env, new RegExp(`^VITE_ORY_HOSTED_UI=${hostedUi}$`, 'm'))
+  assert.ok(packageJson.dependencies['@ory/client-fetch'])
+  assert.ok(packageJson.scripts['test:e2e:ory'])
   assert.ok(packageJson.scripts['test:integration'])
   assert.ok(packageJson.scripts['docker:dev'])
   assert.ok(packageJson.dependencies['socket.io-client'])
@@ -186,7 +191,12 @@ function assertMinimal(root, mocks, port = 5174) {
   const packageJson = JSON.parse(text(join(root, 'package.json')))
   const files = filesUnder(root)
   const env = text(join(root, '.env.development'))
-  assert.doesNotMatch(env, /^VITE_(?:AUTH_PROVIDER|WS_URL)=/m)
+  assert.doesNotMatch(env, /^VITE_(?:AUTH_PROVIDER|ORY_HOSTED_UI|WS_URL)=/m)
+  assert.equal(packageJson.dependencies['@ory/client-fetch'], undefined)
+  assert.equal(packageJson.scripts['test:e2e:ory'], undefined)
+  assert.doesNotMatch(text(join(root, 'src/main.tsx')), /ory/i)
+  assert.doesNotMatch(text(join(root, 'playwright.config.ts')), /ory/i)
+  assert.doesNotMatch(text(join(root, 'scripts/ci-local.sh')), /Ory flows|test:e2e:ory/)
   assert.doesNotMatch(text(join(root, '.copier-answers.yml')), /^auth_provider:/m)
   assert.equal(packageJson.scripts['test:integration'], undefined)
   assert.equal(packageJson.scripts['docker:dev'], undefined)
@@ -197,6 +207,7 @@ function assertMinimal(root, mocks, port = 5174) {
     'src/api/client.ts', 'src/api/users.ts', 'src/mocks/factories', 'src/mocks/handlers/users.ts',
     'docker', '.dockerignore', 'devspace.yaml', 'deployment', 'scripts/k3d-up.sh',
     'playwright.integration.config.ts', 'tests/integration', 'tests/types', 'INSTANCES.md',
+    'src/test/ory.tsx', 'src/mocks/fixtures', 'tests/e2e/ory.spec.ts', 'tests/e2e/ory-rejected-login.spec.ts',
   ]) assert.ok(!files.some((path) => path === rel || path.startsWith(`${rel}/`)), `minimal contains ${rel}`)
   assert.ok(files.includes('src/components/shared/ErrorBoundary.tsx'))
   assert.ok(files.includes('src/components/ui/button.tsx'))
@@ -257,6 +268,26 @@ try {
       assert.match(output, /Build and type generation use the bundled API snapshot and need no backend:/)
       assert.doesNotMatch(output, /Authentication: Disabled|Include MSW mocks/)
     }
+  }
+
+  {
+    const { destination, result } = copy('demo-ory-local', {
+      project_name: projectName,
+      project_slug: 'profile-check',
+      profile: 'demo',
+      description: 'Custom profile test',
+      port: 5174,
+      api_url: apiUrl,
+      auth_provider: 'ory',
+      ory_hosted_ui: 'false',
+      use_mocks: 'true',
+    }, { quiet: false })
+    fail(result, 'could not render the local Ory screens answer')
+    assertDemo(destination, 'ory', 'true', 'false')
+    assert.match(text(join(destination, '.copier-answers.yml')), /^ory_hosted_ui: false$/m)
+    assert.ok(`${result.stdout}\n${result.stderr}`.includes(startupBlock('demo', {
+      projectName, destination, port: 5174, provider: 'ory', hostedUi: 'false', mocks: 'true', apiUrl,
+    })), 'demo startup message differs for local Ory screens')
   }
 
   for (const mocks of ['true', 'false']) {

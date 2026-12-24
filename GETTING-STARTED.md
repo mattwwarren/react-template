@@ -54,7 +54,7 @@ Browser requests use same-origin `/api/...`; Vite strips the prefix before proxy
 
 ### Sign-in provider
 
-The demo defaults to mock sign-in. Choices `ory`, `auth0`, `keycloak` and `cognito` select their own sign-in UI and require the corresponding optional SDK and public configuration. See [CONFIGURATION-GUIDE.md](CONFIGURATION-GUIDE.md). Production authentication requires separate configuration.
+The demo defaults to mock sign-in. Choices `ory`, `auth0`, `keycloak` and `cognito` select their own sign-in UI and require public configuration. The Ory SDK is installed; the others need their optional SDK. For Ory, `ory_hosted_ui=false` selects the local login and registration screens. See [CONFIGURATION-GUIDE.md](CONFIGURATION-GUIDE.md). Production authentication requires separate configuration.
 
 ### Deployment
 

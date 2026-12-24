@@ -20,7 +20,7 @@ The environment uses `VITE_API_URL=http://localhost:8000` and `VITE_USE_MOCKS=tr
 
 The demo includes the dashboard, login and callback, user, organization, membership and document flows, realtime, seeded MSW handlers, Docker and DevSpace. Demo routes stay protected whether MSW is on or off.
 
-`auth_provider` defaults to `mock`. The external choices `ory`, `auth0`, `keycloak` and `cognito` choose their own sign-in UI and need an optional SDK and public configuration. See [CONFIGURATION-GUIDE.md](CONFIGURATION-GUIDE.md). Production authentication is configured separately.
+`auth_provider` defaults to `mock`. The external choices `ory`, `auth0`, `keycloak` and `cognito` choose their own sign-in UI and need public configuration. The Ory SDK is installed; the others need their optional SDK. Ory uses its hosted UI unless `ory_hosted_ui=false` selects the local login and registration screens. See [CONFIGURATION-GUIDE.md](CONFIGURATION-GUIDE.md). Production authentication is configured separately.
 
 ## Tests and Deployment
 

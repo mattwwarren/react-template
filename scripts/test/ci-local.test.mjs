@@ -25,6 +25,7 @@ test("the default gate keeps every check in its current order", () => {
     ["npm", "run", "build"],
     ["npm", "run", "test:coverage"],
     ["npm", "run", "test:e2e"],
+    ["npm", "run", "test:e2e:ory"],
   ]);
   const labels = [
     "==> install: node deps (lockfile)",
@@ -45,6 +46,7 @@ test("the default gate keeps every check in its current order", () => {
     "==> build: tsc -b is the real type gate",
     "==> unit tests and coverage",
     "==> e2e: playwright",
+    "==> e2e: playwright Ory flows",
   ];
   let previous = -1;
   for (const label of labels) {
@@ -153,6 +155,7 @@ test("plain and sharded e2e forward only their own Playwright arguments", () => 
   assert.deepEqual(plain.calls(), [
     ["npm", "ci"],
     ["npm", "run", "test:e2e"],
+    ["npm", "run", "test:e2e:ory"],
   ]);
 
   const shard = fixture();
@@ -161,6 +164,7 @@ test("plain and sharded e2e forward only their own Playwright arguments", () => 
   assert.deepEqual(shard.calls(), [
     ["npm", "ci"],
     ["npm", "run", "test:e2e", "--", "--shard=1/2"],
+    ["npm", "run", "test:e2e:ory"],
   ]);
   assert.match(shardResult.stdout, /e2e shard 1\/2/);
   assert.match(shardResult.stdout, /E2E elapsed: \d+s \(Playwright limit: 1800s\)/);
@@ -171,6 +175,15 @@ test("plain and sharded e2e forward only their own Playwright arguments", () => 
   assert.deepEqual(whole.calls(), [
     ["npm", "ci"],
     ["npm", "run", "test:e2e", "--", "--shard=1/1"],
+    ["npm", "run", "test:e2e:ory"],
+  ]);
+
+  const second = fixture();
+  const secondResult = second.run("e2e", "shard", "2/2");
+  assertSuccess(secondResult);
+  assert.deepEqual(second.calls(), [
+    ["npm", "ci"],
+    ["npm", "run", "test:e2e", "--", "--shard=2/2"],
   ]);
 });
 
@@ -190,11 +203,12 @@ test("shards compose with other parts in the exact caller order", () => {
   assert.deepEqual(env.calls(), [
     ["npm", "ci"],
     ["npm", "run", "test:e2e", "--", "--shard=1/2"],
+    ["npm", "run", "test:e2e:ory"],
     ["npm", "run", "test:coverage"],
     ["npm", "run", "test:e2e", "--", "--shard=2/2"],
   ]);
   assert.match(result.stdout, /GATE PARTS PASSED: e2e shard 1\/2, unit, e2e shard 2\/2/);
-  assert.equal((result.stdout.match(/E2E elapsed: \d+s \(Playwright limit: 1800s\)/g) ?? []).length, 2);
+  assert.equal((result.stdout.match(/E2E elapsed: \d+s \(Playwright limit: 1800s\)/g) ?? []).length, 3);
 });
 
 test("invalid part lists fail before installing or running any command", () => {
@@ -248,6 +262,15 @@ test("install, lint and shard failures name the failed step and stop", () => {
     ["npm", "ci"],
     ["npm", "run", "test:e2e", "--", "--shard=1/2"],
   ]);
+  const ory = fixture({ fail: "npm run test:e2e:ory" });
+  const oryResult = ory.run("e2e");
+  assert.equal(oryResult.status, 1);
+  assert.match(oryResult.stderr, /GATE FAILED at: e2e: playwright Ory flows/);
+  assert.deepEqual(ory.calls(), [
+    ["npm", "ci"],
+    ["npm", "run", "test:e2e"],
+    ["npm", "run", "test:e2e:ory"],
+  ]);
   const full = fixture({ fail: "npm run test:coverage" });
   const fullResult = full.run();
   assert.equal(fullResult.status, 1);
@@ -255,7 +278,7 @@ test("install, lint and shard failures name the failed step and stop", () => {
   assert.ok(!full.calls().some(([command, ...args]) => command === "npm" && args.includes("test:e2e")));
 
   // Neither the full-gate banner nor the partial-run banner may follow a failure.
-  for (const result of [installResult, lintResult, shardResult, fullResult]) {
+  for (const result of [installResult, lintResult, shardResult, oryResult, fullResult]) {
     assert.doesNotMatch(result.stdout, /GATE (PARTS )?PASSED/);
   }
 });

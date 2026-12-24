@@ -250,11 +250,13 @@ for file in "${ENV_TEMPLATE_FILES[@]}"; do
         -e "s|^VITE_WS_URL=.*|VITE_WS_URL={{ api_url }}|" \
         -e "s|^VITE_USE_MOCKS=.*|VITE_USE_MOCKS={{ 'true' if use_mocks else 'false' }}|" \
         -e "s|^VITE_AUTH_PROVIDER=.*|VITE_AUTH_PROVIDER={{ auth_provider }}|" \
+        -e "s|^VITE_ORY_HOSTED_UI=.*|VITE_ORY_HOSTED_UI={{ 'false' if auth_provider == 'ory' and not ory_hosted_ui else 'true' }}|" \
         "${target}"
     assert_templated "${target}" "VITE_API_URL={{ api_url }}"
     assert_templated "${target}" "VITE_WS_URL={{ api_url }}"
     assert_templated "${target}" "VITE_USE_MOCKS={{ 'true' if use_mocks else 'false' }}"
     assert_templated "${target}" "VITE_AUTH_PROVIDER={{ auth_provider }}"
+    assert_templated "${target}" "VITE_ORY_HOSTED_UI={{ 'false' if auth_provider == 'ory' and not ory_hosted_ui else 'true' }}"
     mv "${target}" "${target}.jinja"
     echo "  Templated: ${file} -> ${file}.jinja"
 done

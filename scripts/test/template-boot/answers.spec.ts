@@ -3,6 +3,7 @@ import { loadConfigFromFile } from 'vite'
 
 const profile = process.env.TEMPLATE_BOOT_EXPECTED_PROFILE
 const provider = process.env.TEMPLATE_BOOT_EXPECTED_PROVIDER ?? 'mock'
+const oryHostedUi = process.env.TEMPLATE_BOOT_EXPECTED_ORY_HOSTED_UI !== 'false'
 const projectName = process.env.TEMPLATE_BOOT_EXPECTED_NAME
 const apiUrl = process.env.TEMPLATE_BOOT_EXPECTED_API_URL
 const expectedPort = Number(process.env.TEMPLATE_BOOT_EXPECTED_PORT)
@@ -17,7 +18,6 @@ test('plain dev boots the selected generated profile without answer overrides', 
   const errors: string[] = []
   const requests: string[] = []
   const optionalSdkWarnings: Record<string, string> = {
-    ory: 'Ory SDK (@ory/client-fetch) not installed.',
     auth0: 'Auth0 SDK (@auth0/auth0-react) not installed.',
     keycloak: 'Keycloak SDK (keycloak-js) not installed.',
     cognito: 'AWS Amplify SDK not installed.',
@@ -54,17 +54,19 @@ test('plain dev boots the selected generated profile without answer overrides', 
   const proxy = loaded?.config.server?.proxy as Record<string, { target?: string }> | undefined
   expect(proxy?.['/api']?.target).toBe(apiUrl)
 
-  await expect
-    .poll(async () =>
-      page.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).length)
-    )
-    .toBe(expectedMock ? 1 : 0)
+  const expectWorkerRegistration = () =>
+    expect
+      .poll(async () =>
+        page.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).length)
+      )
+      .toBe(expectedMock ? 1 : 0)
 
   if (profile === 'minimal') {
     const main = page.getByRole('main')
     await expect(main).toHaveCount(1)
     await expect(main.getByRole('heading', { level: 1, name: projectName })).toBeVisible()
     await expect(page.getByRole('navigation')).toHaveCount(0)
+    await expectWorkerRegistration()
 
     for (const route of ['/login', '/auth/callback', '/users', '/organizations', '/documents']) {
       await page.goto(route)
@@ -84,7 +86,11 @@ test('plain dev boots the selected generated profile without answer overrides', 
     ).toBe(false)
   } else {
     await expect(page).toHaveURL(/\/login$/)
-    if (provider === 'mock') {
+    if (provider === 'ory' && !oryHostedUi) {
+      // The generated env sets no Kratos URL, so the local screen names the missing setting.
+      await expect(page.getByRole('heading', { level: 1, name: 'Sign in' })).toBeVisible()
+      await expect(page.getByRole('alert')).toContainText('VITE_ORY_SDK_URL is required')
+    } else if (provider === 'mock') {
       await expect(page.getByLabel('Email')).toBeVisible()
       await expect(page.getByRole('button', { name: /^sign in$/i })).toBeVisible()
     } else {
@@ -101,6 +107,7 @@ test('plain dev boots the selected generated profile without answer overrides', 
         .poll(() => requests.some((url) => url.includes(`/src/auth/providers/${provider}.`)))
         .toBe(true)
     }
+    await expectWorkerRegistration()
 
     if (expectedMock) {
       const response = await page.evaluate(async () => {

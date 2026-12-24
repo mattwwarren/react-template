@@ -15,6 +15,7 @@ interface OrySession {
 interface OryOptions {
   basePath: string
   credentials?: string
+  headers?: Record<string, string>
 }
 
 const sdk = vi.hoisted(() => ({
@@ -107,7 +108,9 @@ describe('Ory provider', () => {
 
     expectSnapshot(result.current, null, true, null)
     await waitFor(() => expect(sdk.toSession).toHaveBeenCalledOnce())
-    expect(sdk.configurations).toEqual([{ basePath: SDK_URL, credentials: 'include' }])
+    expect(sdk.configurations).toEqual([
+      { basePath: SDK_URL, credentials: 'include', headers: { Accept: 'application/json' } },
+    ])
 
     await act(async () => {
       releaseSession?.(session('ory-user', 'person@example.test', { first: 'Pat', last: 'Lee' }))
@@ -134,7 +137,9 @@ describe('Ory provider', () => {
 
   it('keeps 401 quiet, surfaces other failures, and clears an error after recovery', async () => {
     sdk.toSession
-      .mockRejectedValueOnce(new Error('401 session absent'))
+      .mockRejectedValueOnce(
+        Object.assign(new Error('session absent'), { response: { status: 401 } })
+      )
       .mockRejectedValueOnce(new Error('Ory session service unavailable'))
       .mockResolvedValueOnce(session('ory-user', 'fallback@example.test'))
 
@@ -144,11 +149,18 @@ describe('Ory provider', () => {
     await waitFor(() => expectSnapshot(first.result.current, null, false, null))
     first.unmount()
 
-    providerModule.resetOryAuth()
-    providerModule.createOryProvider()
+    await act(async () => {
+      providerModule.resetOryAuth()
+      providerModule.createOryProvider()
+    })
     const second = renderHook(provider.useAuthState)
     await waitFor(() =>
-      expectSnapshot(second.result.current, null, false, 'Ory session service unavailable')
+      expectSnapshot(
+        second.result.current,
+        null,
+        false,
+        'We could not verify your Ory session. Try again.'
+      )
     )
     second.unmount()
 
@@ -182,8 +194,8 @@ describe('Ory provider', () => {
     localStorage.setItem('selectedOrganizationId', 'org-1')
     await act(async () => provider.logout())
     expect(localStorage.getItem('selectedOrganizationId')).toBeNull()
-    expectSnapshot(result.current, null, false, null)
-    expect(consoleError).toHaveBeenCalledWith('Logout error:', expect.any(Error))
+    expectSnapshot(result.current, null, false, 'Sign out could not be completed.')
+    expect(consoleError).toHaveBeenCalledWith('Ory logout failed')
 
     const currentLocation = stubLocation('https://app.example.test/home')
     await act(async () => provider.logout())
@@ -197,7 +209,9 @@ describe('Ory provider', () => {
   it('ends signed out without an error when a later session check returns 401', async () => {
     sdk.toSession
       .mockResolvedValueOnce(session('ory-user', 'person@example.test'))
-      .mockRejectedValueOnce(new Error('401 session expired'))
+      .mockRejectedValueOnce(
+        Object.assign(new Error('session expired'), { response: { status: 401 } })
+      )
 
     const providerModule = await import('../ory')
     const provider = providerModule.createOryProvider()
@@ -244,8 +258,132 @@ describe('Ory provider', () => {
     const provider = providerModule.createOryProvider()
     const { result, unmount } = renderHook(provider.useAuthState)
 
-    await waitFor(() => expectSnapshot(result.current, null, false, 'Ory SDK not available'))
-    expect(consoleError).toHaveBeenCalled()
+    await waitFor(() =>
+      expectSnapshot(result.current, null, false, 'Ory authentication is unavailable.')
+    )
+    expect(consoleError).toHaveBeenCalledWith('Ory client initialization failed')
+    unmount()
+    providerModule.resetOryAuth()
+  })
+
+  it('routes local Ory login to the local sign-in screen and exposes session rechecks', async () => {
+    vi.stubEnv('VITE_AUTH_PROVIDER', 'ory')
+    vi.stubEnv('VITE_ORY_HOSTED_UI', 'false')
+    stubLocation('https://app.example.test/users?tab=active')
+
+    const providerModule = await import('../ory')
+    const provider = providerModule.createOryProvider()
+    const { unmount } = renderHook(provider.useAuthState)
+
+    await act(async () => provider.login())
+    expect(window.location.href).toBe('/login')
+    expect(providerModule.recheckOrySession).toBeTypeOf('function')
+
+    unmount()
+    providerModule.resetOryAuth()
+  })
+
+  it('keeps the newest session result when two checks finish out of order', async () => {
+    const pending: Array<{
+      resolve: (value: OrySession) => void
+      reject: (reason: Error) => void
+    }> = []
+    sdk.toSession.mockImplementation(
+      () => new Promise((resolve, reject) => pending.push({ resolve, reject }))
+    )
+
+    const providerModule = await import('../ory')
+    const provider = providerModule.createOryProvider()
+    const { result, unmount } = renderHook(provider.useAuthState)
+    await waitFor(() => expect(pending).toHaveLength(1))
+
+    let newest: ReturnType<typeof providerModule.recheckOrySession> | undefined
+    await act(async () => {
+      newest = providerModule.recheckOrySession()
+      await waitFor(() => expect(pending).toHaveLength(2))
+    })
+    await act(async () => {
+      pending[1]?.resolve(session('latest-user', 'latest@example.test'))
+      await newest
+    })
+    expectSnapshot(
+      result.current,
+      { id: 'latest-user', email: 'latest@example.test', name: 'latest' },
+      false,
+      null
+    )
+
+    await act(async () => {
+      pending[0]?.reject(Object.assign(new Error('late signed out'), { response: { status: 401 } }))
+      await Promise.resolve()
+    })
+    expectSnapshot(
+      result.current,
+      { id: 'latest-user', email: 'latest@example.test', name: 'latest' },
+      false,
+      null
+    )
+    unmount()
+    providerModule.resetOryAuth()
+  })
+
+  it('prevents a pending session response from restoring a user after logout', async () => {
+    let releaseSession: ((value: OrySession) => void) | undefined
+    sdk.toSession.mockReturnValueOnce(
+      new Promise((resolve) => {
+        releaseSession = resolve
+      })
+    )
+    sdk.createBrowserLogoutFlow.mockResolvedValueOnce({
+      logout_url: 'https://ory.example.test/logout',
+    })
+
+    const providerModule = await import('../ory')
+    const provider = providerModule.createOryProvider()
+    const { result, unmount } = renderHook(provider.useAuthState)
+    await waitFor(() => expect(sdk.toSession).toHaveBeenCalledOnce())
+    stubLocation('https://app.example.test/home')
+    await act(async () => provider.logout())
+    expectSnapshot(result.current, null, false, null)
+    await act(async () => {
+      releaseSession?.(session('stale-user', 'stale@example.test'))
+      await Promise.resolve()
+    })
+    expectSnapshot(result.current, null, false, null)
+    unmount()
+    providerModule.resetOryAuth()
+  })
+
+  it('keeps a pre-reset result from overwriting the new initialization check', async () => {
+    const pending: Array<{ resolve: (value: OrySession) => void }> = []
+    sdk.toSession.mockImplementation(() => new Promise((resolve) => pending.push({ resolve })))
+
+    const providerModule = await import('../ory')
+    const provider = providerModule.createOryProvider()
+    const { result, unmount } = renderHook(provider.useAuthState)
+    await waitFor(() => expect(pending).toHaveLength(1))
+
+    await act(async () => {
+      providerModule.resetOryAuth()
+      providerModule.createOryProvider()
+    })
+    await waitFor(() => expect(pending).toHaveLength(2))
+    await act(async () => {
+      pending[0]?.resolve(session('old-user', 'old@example.test'))
+      await Promise.resolve()
+    })
+    expectSnapshot(result.current, null, true, null)
+
+    await act(async () => {
+      pending[1]?.resolve(session('new-user', 'new@example.test'))
+      await Promise.resolve()
+    })
+    expectSnapshot(
+      result.current,
+      { id: 'new-user', email: 'new@example.test', name: 'new' },
+      false,
+      null
+    )
     unmount()
     providerModule.resetOryAuth()
   })
