@@ -22,7 +22,12 @@ export function OryExit({ exit, isBusy, onEndSession, onRetry }: OryExitProps): 
   }
   if (exit === 'end-recovery-session') {
     return (
-      <Button className="min-h-11 w-full" disabled={isBusy} onClick={onEndSession}>
+      // aria-disabled, not disabled: a failed sign-out must leave focus where it was.
+      <Button
+        className="min-h-11 w-full aria-disabled:opacity-50"
+        aria-disabled={isBusy}
+        onClick={onEndSession}
+      >
         Sign out and go to sign in
       </Button>
     )

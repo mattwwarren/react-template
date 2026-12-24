@@ -174,6 +174,11 @@ function OryActivationScreen({ operation }: OryActivationPageProps): React.React
                   {activation.fatalError}
                 </p>
               )}
+              {activation.error ? (
+                <p className="text-sm text-destructive-text" role="alert">
+                  {activation.error}
+                </p>
+              ) : null}
               {activation.canRetryLoad ? (
                 <Button className="min-h-11 w-full" onClick={activation.retryLoad}>
                   Try again

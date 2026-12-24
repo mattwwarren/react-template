@@ -322,7 +322,6 @@ export function useOryActivation(
           ? failure.message
           : 'Sign-out could not be verified. Retry cleanup to continue.'
       )
-      setPhase('cleanup')
     } finally {
       inFlight.current = false
       setBusy(false)

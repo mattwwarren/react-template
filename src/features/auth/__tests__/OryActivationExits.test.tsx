@@ -7,6 +7,7 @@ import { getOryMockCounts } from '@/mocks/handlers/ory'
 import { makeSession, setMockSession } from '@/mocks/handlers/oryState'
 import {
   cleanupOry,
+  LOGOUT_UPDATE,
   RECOVERY_FLOW,
   RECOVERY_UPDATE,
   renderOryActivation,
@@ -17,6 +18,7 @@ import {
   WHOAMI,
 } from '@/test/ory'
 import {
+  CLEANUP_RETRY_PASSWORD,
   RECOVERY_ID,
   REPLACEMENT_PASSWORD,
   redeemCode,
@@ -140,5 +142,21 @@ describe('Ory invite activation exits', () => {
     ).toBeInTheDocument()
     expect(screen.queryByText(/^password set\./i)).not.toBeInTheDocument()
     expect(writes).toBe(1)
+  })
+
+  it('announces a failed sign-out from a dead screen and keeps focus on the button', async () => {
+    const first = await reachPassword()
+    await setPassword(first.user, CLEANUP_RETRY_PASSWORD)
+    await screen.findByRole('button', { name: /retry cleanup/i })
+    first.unmount()
+    server.use(http.get(LOGOUT_UPDATE, () => new HttpResponse(null, { status: 500 })))
+    const view = renderOryActivation(`/settings?flow=${SETTINGS_ID}`)
+    const signOut = await screen.findByRole('button', { name: /sign out and go to sign in/i })
+
+    await view.user.click(signOut)
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(/sign-out could not be verified/i)
+    expect(signOut).toHaveFocus()
+    expect(screen.getByRole('heading', { name: 'Password saved' })).toBeInTheDocument()
   })
 })
