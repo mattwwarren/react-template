@@ -35,6 +35,8 @@ test('plain dev startup renders login without React runtime errors', async ({ pa
 // demo-profile:end
 
 // demo-profile:start
+// Acceptance: Vite excludes optional auth SDK IDs from dev scans and keeps them external in
+// production builds, including aws-amplify/utils, so absent SDK packages stay unbundled.
 test('Vite skips optional auth SDKs in development and externalizes them in builds', async () => {
   const configPath = fileURLToPath(new URL('../../vite.config.ts', import.meta.url))
   const [developmentConfig, productionConfig] = await Promise.all([
@@ -44,7 +46,13 @@ test('Vite skips optional auth SDKs in development and externalizes them in buil
 
   expect(developmentConfig).not.toBeNull()
   expect(productionConfig).not.toBeNull()
-  const optionalAuthSdks = ['@auth0/auth0-react', 'keycloak-js', 'aws-amplify', 'aws-amplify/auth']
+  const optionalAuthSdks = [
+    '@auth0/auth0-react',
+    'keycloak-js',
+    'aws-amplify',
+    'aws-amplify/auth',
+    'aws-amplify/utils',
+  ]
   expect(productionConfig?.config.build?.rolldownOptions?.external).toEqual(optionalAuthSdks)
   expect(developmentConfig?.config.optimizeDeps?.exclude).toEqual(optionalAuthSdks)
 
@@ -58,6 +66,7 @@ test('Vite skips optional auth SDKs in development and externalizes them in buil
   import('keycloak-js'),
   import('aws-amplify'),
   import('aws-amplify/auth'),
+  import('aws-amplify/utils'),
 ])\n`
 
   await mkdir(probeDir, { recursive: true })

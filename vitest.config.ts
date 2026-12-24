@@ -9,6 +9,7 @@ const optionalAuthSdkIds = new Set([
   'keycloak-js',
   'aws-amplify',
   'aws-amplify/auth',
+  'aws-amplify/utils',
 ])
 const optionalAuthSdkPrefix = '\0optional-auth-sdk:'
 

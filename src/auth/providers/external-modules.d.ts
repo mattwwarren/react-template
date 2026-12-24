@@ -108,7 +108,9 @@ declare module 'aws-amplify/auth' {
   export function fetchAuthSession(): Promise<AuthSession>
   export function signInWithRedirect(): Promise<void>
   export function signOut(): Promise<void>
+}
 
+declare module 'aws-amplify/utils' {
   export const Hub: {
     listen(channel: string, callback: (data: { payload: { event: string } }) => void): () => void
   }

@@ -159,9 +159,12 @@ export function createCognitoProvider(): AuthProviderImplementation {
     // Listen for auth events
     useEffect(() => {
       let cleanup = (): void => {}
+      let cancelled = false
 
-      void import('aws-amplify/auth')
+      void import('aws-amplify/utils')
         .then(({ Hub }) => {
+          // Unmounted before the import resolved: cleanup already ran, so don't subscribe
+          if (cancelled) return
           const unsubscribe = Hub.listen('auth', ({ payload }) => {
             switch (payload.event) {
               case 'signedIn':
@@ -178,7 +181,10 @@ export function createCognitoProvider(): AuthProviderImplementation {
           // SDK not available
         })
 
-      return () => cleanup()
+      return () => {
+        cancelled = true
+        cleanup()
+      }
     }, [])
 
     return {
