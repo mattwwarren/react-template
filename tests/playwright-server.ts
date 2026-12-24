@@ -59,7 +59,8 @@ export function createPlaywrightConfig(
     E2E_SERVER_ID: id,
     E2E_VITE_CACHE_DIR: join(root, 'node_modules', '.vite-playwright'),
   }
-  if (kind === 'smoke') serverEnv.VITE_AUTH_PROVIDER = 'mock'
+  // The owned demo suite always exercises mock login, independent of the generated provider answer.
+  serverEnv.VITE_AUTH_PROVIDER = 'mock'
 
   const webServer = reuse
     ? undefined
