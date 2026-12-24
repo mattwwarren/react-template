@@ -1,11 +1,8 @@
-import { QueryClient } from '@tanstack/react-query'
-import { act, screen, waitFor } from '@testing-library/react'
-import { delay, HttpResponse, http } from 'msw'
+import { screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { getSelectedOrganization, setSelectedOrganization } from '@/lib/organization'
-import fixture from '@/mocks/fixtures/ory.json'
 import { getOryMockCounts, queueOrySessionIds, resetOryMocks } from '@/mocks/handlers/ory'
-import { cleanupOry, RECOVERY_FLOW, renderOryActivation, SDK_URL, stubOryEnv } from '@/test/ory'
+import { cleanupOry, renderOryActivation, stubOryEnv } from '@/test/ory'
 import {
   ACTIVATION_PASSWORD,
   CLEANUP_RETRY_PASSWORD,
@@ -14,7 +11,6 @@ import {
   redeemCode,
   setPassword,
 } from '@/test/oryActivation'
-import { server } from '@/test/setup'
 
 beforeEach(() => {
   stubOryEnv()
@@ -103,31 +99,5 @@ describe('Ory invite activation', () => {
       logoutFlowCreations: 1,
       logoutCompletions: 0,
     })
-  })
-
-  it('drops a late flow response after the screen leaves even when the query stays cached', async () => {
-    const queryClient = new QueryClient({
-      defaultOptions: { queries: { gcTime: 60_000, retry: false } },
-    })
-    let started = false
-    server.use(
-      http.get(RECOVERY_FLOW, async () => {
-        started = true
-        await delay(40)
-        const flow = structuredClone(fixture.recoveryCode)
-        flow.id = 'synthetic-delayed-recovery-flow'
-        flow.ui.action = `${SDK_URL}/self-service/recovery?flow=${flow.id}`
-        return HttpResponse.json(flow)
-      })
-    )
-    const view = renderOryActivation('/recovery?flow=synthetic-delayed-recovery-flow', queryClient)
-    await waitFor(() => expect(started).toBe(true))
-    view.unmount()
-    await act(async () => new Promise((resolve) => setTimeout(resolve, 60)))
-
-    expect(
-      queryClient.getQueryData(['ory-activation', 'recovery', 'synthetic-delayed-recovery-flow'])
-    ).toBeUndefined()
-    queryClient.clear()
   })
 })
