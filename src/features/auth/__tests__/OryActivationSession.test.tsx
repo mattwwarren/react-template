@@ -4,6 +4,7 @@ import { delay, HttpResponse, http } from 'msw'
 import { io } from 'socket.io-client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from '@/App'
+import { recheckOrySession, resetOryAuth } from '@/auth/providers/ory'
 import { getSelectedOrganization, setSelectedOrganization } from '@/lib/organization'
 import fixture from '@/mocks/fixtures/ory.json'
 import { getOryMockCounts, queueOrySessionIds } from '@/mocks/handlers/ory'
@@ -73,9 +74,17 @@ describe('Ory invite activation session binding', () => {
       removeEventListener: () => {},
     }))
     window.history.pushState(null, '', `/recovery?flow=${RECOVERY_ID}`)
-    render(<App />)
-
+    const redeeming = render(<App />)
     await redeemCode(userEvent.setup())
+    redeeming.unmount()
+    // A full load of /settings on the recovery session, as after a reload: the app is signed in.
+    resetOryAuth()
+    window.history.pushState(null, '', `/settings?flow=${SETTINGS_ID}`)
+    render(<App />)
+    await screen.findByLabelText(/^password$/i)
+    await act(async () => {
+      await expect(recheckOrySession()).resolves.toMatchObject({ status: 'authenticated' })
+    })
 
     expect(io).not.toHaveBeenCalled()
   })
