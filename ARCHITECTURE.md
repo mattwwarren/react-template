@@ -420,14 +420,14 @@ so its cross-template check can run against an unmodified sibling `main`.
   variables override `.env.development.local`, `.env.development`, `.env.local`,
   then `.env`; restart Vite after changing values.
 - Browser code calls same-origin `/api/...`. Vite strips `/api` and proxies to
-  `VITE_API_URL`; an absent or empty value targets `http://localhost:8000`. Use
+  `VITE_API_URL`; an absent or empty value targets port `8000` on `localhost`. Use
   `VITE_USE_MOCKS=false npm run dev` for real API traffic.
 <!-- profile:demo -->
 - Production HTTP requests use configured `VITE_API_URL` when present and
   otherwise keep `/api` on the app origin. The nginx container proxies `/api/`
   to runtime `API_URL`.
 - Socket.IO URL selection is independent: `VITE_WS_URL` wins over `VITE_API_URL`,
-  then defaults to `http://localhost:8000`. Set the intended socket endpoint for
+  then defaults to port `8000` on `localhost`. Set the intended socket endpoint for
   deployed environments. The connection path is `/ws/socket.io/`.
 <!-- profile:end -->
 

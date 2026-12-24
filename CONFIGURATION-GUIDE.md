@@ -58,7 +58,7 @@ Switching from `minimal` to `demo` (`copier update --trust --data profile=demo`)
 
 Browser code calls same-origin `/api/...`. Vite removes `/api` and proxies the
 request to `VITE_API_URL`; when that variable is absent or empty, the
-development proxy uses `http://localhost:8000`. A nonempty target must be an
+development proxy uses port `8000` on `localhost`. A nonempty target must be an
 absolute HTTP(S) URL.
 <!-- profile:demo -->
 
