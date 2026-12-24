@@ -56,15 +56,31 @@ export async function probeOryExit(
   return { exit: 'end-recovery-session', binding }
 }
 
+/** The session id before a code submit: null when signed out, undefined when unreadable. */
+export async function readPriorOrySessionId(): Promise<string | null | undefined> {
+  try {
+    return (await readOrySession(await createUncachedOryClient()))?.id ?? null
+  } catch {
+    return undefined
+  }
+}
+
 export async function reconcileOryRecovery(
-  flowId: string
+  flowId: string,
+  priorSessionId: string | null | undefined
 ): Promise<{ kind: 'settings'; flowId: string } | { kind: 'flow'; flow: RecoveryFlow }> {
   const client = await createUncachedOryClient()
   const response = await client.getRecoveryFlowRaw({ id: flowId })
   const flow = parseOryActivationFlow('recovery', await response.raw.json()) as RecoveryFlow
   if (flow.state !== 'passed_challenge') return { kind: 'flow', flow }
   const session = await readOrySession(client)
-  if (!session || !isOryRecoverySession(session, session.identity?.id ?? null)) {
+  // Only a session this submit created is its result; an older one may be someone else's.
+  if (
+    priorSessionId === undefined ||
+    !session ||
+    session.id === priorSessionId ||
+    !isOryRecoverySession(session, session.identity?.id ?? null)
+  ) {
     return { kind: 'flow', flow }
   }
   const transition = settingsTransitionFlowId(flow, window.location.origin)

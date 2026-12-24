@@ -2,10 +2,20 @@ import { screen } from '@testing-library/react'
 import { HttpResponse, http } from 'msw'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { createOryProvider, recheckOrySession } from '@/auth/providers/ory'
+import fixture from '@/mocks/fixtures/ory.json'
 import { getOryMockCounts } from '@/mocks/handlers/ory'
 import { makeSession, setMockSession } from '@/mocks/handlers/oryState'
-import { cleanupOry, renderOryActivation, SETTINGS_UPDATE, stubOryEnv, WHOAMI } from '@/test/ory'
-import { RECOVERY_ID, redeemCode, SETTINGS_ID, setPassword } from '@/test/oryActivation'
+import {
+  cleanupOry,
+  RECOVERY_FLOW,
+  RECOVERY_UPDATE,
+  renderOryActivation,
+  SDK_URL,
+  SETTINGS_UPDATE,
+  stubOryEnv,
+  WHOAMI,
+} from '@/test/ory'
+import { RECOVERY_ID, redeemCode, SETTINGS_ID, setPassword, submitCode } from '@/test/oryActivation'
 import { server } from '@/test/setup'
 
 beforeEach(stubOryEnv)
@@ -63,5 +73,38 @@ describe('Ory invite activation exits', () => {
 
     expect(await screen.findByRole('button', { name: /^sign in$/i })).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: /dashboard/i })).not.toBeInTheDocument()
+  })
+
+  it('does not adopt a recovery session that existed before a lost code submit', async () => {
+    setMockSession(
+      makeSession(
+        'other@example.test',
+        'synthetic-other-recovery-session',
+        'synthetic-other-identity',
+        'code_recovery'
+      )
+    )
+    let settingsCreations = 0
+    server.use(
+      http.get(`${SDK_URL}/self-service/settings/browser`, () => {
+        settingsCreations += 1
+        return undefined
+      })
+    )
+    const view = renderOryActivation(`/recovery?flow=${RECOVERY_ID}`)
+    await screen.findByLabelText(/recovery code/i)
+    const passed = structuredClone(fixture.recoveryCode)
+    passed.state = 'passed_challenge'
+    passed.ui.action = `${SDK_URL}/self-service/recovery?flow=${passed.id}`
+    server.use(
+      http.post(RECOVERY_UPDATE, () => HttpResponse.error()),
+      http.get(RECOVERY_FLOW, () => HttpResponse.json(passed))
+    )
+
+    await submitCode(view.user)
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(/could not confirm the code/i)
+    expect(screen.queryByLabelText(/^password$/i)).not.toBeInTheDocument()
+    expect(settingsCreations).toBe(0)
   })
 })

@@ -351,7 +351,7 @@ describe('Ory invitation activation projection', () => {
         })
       )
     )
-    await expect(reconcileOryRecovery('recovery-flow-1')).resolves.toEqual({
+    await expect(reconcileOryRecovery('recovery-flow-1', null)).resolves.toEqual({
       kind: 'settings',
       flowId: 'next',
     })
@@ -373,7 +373,7 @@ describe('Ory invitation activation projection', () => {
         })
       })
     )
-    await expect(reconcileOryRecovery('recovery-flow-1')).resolves.toEqual({
+    await expect(reconcileOryRecovery('recovery-flow-1', null)).resolves.toEqual({
       kind: 'settings',
       flowId: 'created-settings',
     })

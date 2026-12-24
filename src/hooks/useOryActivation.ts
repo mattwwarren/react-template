@@ -14,7 +14,11 @@ import {
   projectOryActivationFlow,
   settingsFlowIdentity,
 } from '@/auth/oryActivation'
-import { cleanupOryActivation, reconcileOryRecovery } from '@/auth/oryActivationSession'
+import {
+  cleanupOryActivation,
+  readPriorOrySessionId,
+  reconcileOryRecovery,
+} from '@/auth/oryActivationSession'
 import { getOryConfig } from '@/auth/oryConfig'
 import { writeOryPassword } from '@/auth/oryPasswordWrite'
 import { submitOryRecovery } from '@/auth/oryRecoverySubmit'
@@ -196,12 +200,14 @@ export function useOryActivation(
       const isCurrent = () =>
         requestGeneration === generation.current && Boolean(formRef.current?.isConnected)
       if (operation === 'recovery') {
+        const priorSessionId = await readPriorOrySessionId()
+        if (!isCurrent()) return
         const result = await submitOryRecovery(client, {
           flowId: data.id,
           csrfToken: data.csrfToken,
           fields,
           isCurrent,
-          reconcile: reconcileOryRecovery,
+          reconcile: (id) => reconcileOryRecovery(id, priorSessionId),
         })
         if (result.kind === 'superseded') return
         if (result.kind === 'settings') {
