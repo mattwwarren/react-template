@@ -40,13 +40,7 @@ test('Vite skips optional auth SDKs in development and externalizes them in buil
 
   expect(developmentConfig).not.toBeNull()
   expect(productionConfig).not.toBeNull()
-  const optionalAuthSdks = [
-    '@ory/client-fetch',
-    '@auth0/auth0-react',
-    'keycloak-js',
-    'aws-amplify',
-    'aws-amplify/auth',
-  ]
+  const optionalAuthSdks = ['@auth0/auth0-react', 'keycloak-js', 'aws-amplify', 'aws-amplify/auth']
   expect(productionConfig?.config.build?.rolldownOptions?.external).toEqual(optionalAuthSdks)
   expect(developmentConfig?.config.optimizeDeps?.exclude).toEqual(optionalAuthSdks)
 
@@ -103,6 +97,10 @@ test('Vite skips optional auth SDKs in development and externalizes them in buil
     )
   )
   expect(bundledSdkModules).toEqual([])
+  const bundledOryModules = chunks.flatMap((chunk) =>
+    Object.keys(chunk.modules).filter((moduleId) => isPackageModule(moduleId, '@ory/client-fetch'))
+  )
+  expect(bundledOryModules.length).toBeGreaterThan(0)
 
   const vendorChunk = chunks.find((chunk) => !chunk.isEntry && chunk.name === 'vendor')
   const queryChunk = chunks.find((chunk) => !chunk.isEntry && chunk.name === 'query')

@@ -83,7 +83,16 @@ Set these environment variables:
 {% if auth_provider == 'ory' %}
 ```bash
 VITE_ORY_SDK_URL=https://your-project.projects.oryapis.com
+VITE_ORY_HOSTED_UI={{ 'true' if ory_hosted_ui else 'false' }}
 ```
+`VITE_ORY_SDK_URL` is the public browser URL for Kratos, including any path
+prefix. The default keeps Ory's hosted UI. Set `VITE_ORY_HOSTED_UI=false` to
+use the local `/login` and `/registration` screens. For local screens, set
+Kratos login and registration UI URLs to those same app paths, allow the app
+origin with credentialed CORS, and configure the session cookie for the app's
+site so browser requests can include it. The template writes your choice only to
+the development env files: a production build must set `VITE_ORY_HOSTED_UI=false`
+itself (for example in `.env.production`).
 {% elif auth_provider == 'auth0' %}
 ```bash
 VITE_AUTH0_DOMAIN=your-tenant.auth0.com
@@ -113,11 +122,9 @@ All routes except `/login` require authentication. The `ProtectedRoute` componen
 
 **Default provider**: Mock
 
-Provider SDKs are not installed by default. To use a real authentication provider, first install its SDK:
+Only the Ory SDK ships with the project. To use Auth0, Keycloak or Cognito, install its SDK first:
 
 ```bash
-# Ory
-npm install @ory/client-fetch
 # Auth0
 npm install @auth0/auth0-react
 # Keycloak
@@ -131,7 +138,22 @@ Then set `VITE_AUTH_PROVIDER` (`ory`, `auth0`, `keycloak` or `cognito`) and that
 ```bash
 VITE_AUTH_PROVIDER=ory
 VITE_ORY_SDK_URL=https://your-project.projects.oryapis.com
+VITE_ORY_HOSTED_UI=true
 ```
+
+Use `VITE_ORY_HOSTED_UI=false` for local Kratos browser flows. Kratos must set
+its login and registration UI URLs to `https://your-app.example/login` and
+`https://your-app.example/registration`. Configure credentialed CORS for the
+app origin and a same-site session cookie. Local forms support password login
+and registration, Kratos input labels and messages, and dotted identity-trait
+fields. Other methods are explained as unavailable; a complete password form
+stays usable. A registration that succeeds without a session shows confirmation
+and a sign-in link.
+
+Production builds must set `VITE_ORY_HOSTED_UI=false` themselves (for example in
+`.env.production`); only the development env files carry it. See the
+[Ory section of the configuration guide](./CONFIGURATION-GUIDE.md) for the
+one-step registration setting and the container's `ORY_SDK_ORIGIN`.
 
 The other providers use these credential variables:
 

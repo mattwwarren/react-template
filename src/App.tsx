@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { lazy, Suspense, useEffect, useMemo } from 'react'
 import { BrowserRouter, Route, Routes } from 'react-router-dom'
 import { AuthProvider } from '@/auth'
+import { isLocalOryMode } from '@/auth/oryConfig'
 import { Layout } from '@/components/layout'
 import { ErrorBoundary, LoadingSpinner } from '@/components/shared'
 import { Toaster } from '@/components/ui/sonner'
@@ -17,6 +18,7 @@ const OrganizationDetailPage = lazy(() => import('@/features/organizations/Organ
 const DocumentsPage = lazy(() => import('@/features/documents/DocumentsPage'))
 const NotFoundPage = lazy(() => import('@/features/not-found/NotFoundPage'))
 const LoginPage = lazy(() => import('@/features/auth/LoginPage'))
+const OryFlowPage = lazy(() => import('@/features/auth/OryFlowPage'))
 const AuthCallback = lazy(() => import('@/features/auth/AuthCallback'))
 
 function App(): React.ReactElement {
@@ -67,7 +69,18 @@ function App(): React.ReactElement {
                 <Routes>
                   {/* Public routes - no layout, no auth required */}
                   <Route>
-                    <Route path="/login" element={<LoginPage />} />
+                    <Route
+                      path="/login"
+                      element={
+                        isLocalOryMode() ? <OryFlowPage key="login" mode="login" /> : <LoginPage />
+                      }
+                    />
+                    {isLocalOryMode() ? (
+                      <Route
+                        path="/registration"
+                        element={<OryFlowPage key="registration" mode="registration" />}
+                      />
+                    ) : null}
                     <Route path="/auth/callback" element={<AuthCallback />} />
                   </Route>
 

@@ -118,6 +118,12 @@ auth_provider:
   validator: "{% if auth_enabled and auth_provider == 'none' %}Choose an authentication provider when authentication is enabled{% endif %}"
   when: "{{ auth_enabled }}"
 
+ory_hosted_ui:
+  type: bool
+  help: "Use Ory's hosted login UI? Turn off to use the template's local login and registration screens."
+  default: true
+  when: "{{ auth_enabled and auth_provider == 'ory' }}"
+
 use_mocks:
   type: bool
   help: "Include MSW mocks for standalone development?"

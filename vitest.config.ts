@@ -5,7 +5,6 @@ import { defineConfig } from 'vitest/config'
 
 const noExperimentalWebStorage = '--no-experimental-webstorage'
 const optionalAuthSdkIds = new Set([
-  '@ory/client-fetch',
   '@auth0/auth0-react',
   'keycloak-js',
   'aws-amplify',

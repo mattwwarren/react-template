@@ -115,6 +115,7 @@ directory with its own Git repository.
 | `api_url` | string | "http://localhost:8000" | Backend API URL |
 | `auth_enabled` | bool | false | Enable authentication |
 | `auth_provider` | choice | none | Auth provider: none, ory, auth0, keycloak, cognito |
+| `ory_hosted_ui` | bool | true | Use hosted Ory login; false adds local Kratos login and registration screens |
 | `use_mocks` | bool | true | Include MSW mocks for standalone development |
 
 ### Troubleshooting Template Generation

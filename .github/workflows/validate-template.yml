@@ -34,7 +34,7 @@ jobs:
             data_args: ""
             expect_k8s_label: "test-project"
             expect_package_slug: "test-project"
-            expect_env: "VITE_AUTH_PROVIDER=mock|VITE_USE_MOCKS=true|VITE_API_URL=http://localhost:8000"
+            expect_env: "VITE_AUTH_PROVIDER=mock|VITE_ORY_HOSTED_UI=true|VITE_USE_MOCKS=true|VITE_API_URL=http://localhost:8000"
             expect_devspace: "VITE_USE_MOCKS=true|API_URL_DEFAULT=http://localhost:8000"
             expect_description: "A React frontend application"
           - name: auth-ory
@@ -42,7 +42,13 @@ jobs:
             data_args: "--data auth_enabled=true --data auth_provider=ory"
             expect_k8s_label: "test-project"
             expect_package_slug: "test-project"
-            expect_env: "VITE_AUTH_PROVIDER=ory"
+            expect_env: "VITE_AUTH_PROVIDER=ory|VITE_ORY_HOSTED_UI=true"
+          - name: auth-ory-local
+            full_gate: false
+            data_args: "--data auth_enabled=true --data auth_provider=ory --data ory_hosted_ui=false"
+            expect_k8s_label: "test-project"
+            expect_package_slug: "test-project"
+            expect_env: "VITE_AUTH_PROVIDER=ory|VITE_ORY_HOSTED_UI=false"
           - name: no-mocks
             full_gate: true
             data_args: "--data use_mocks=false"

@@ -12,7 +12,8 @@ Complete reference for all environment variables and feature configuration optio
 | `VITE_USE_MOCKS` | bool | false | ❌ | Enable MSW mock handlers |
 | `VITE_AUTH_ENABLED` | bool | false | ❌ | Enable authentication UI |
 | `VITE_AUTH_PROVIDER` | str | mock | ❌ | Auth provider (mock, ory, auth0, keycloak, cognito) |
-| `VITE_ORY_URL` | str | - | ⚠️ If ory | Ory API endpoint |
+| `VITE_ORY_SDK_URL` | str | - | ⚠️ If ory | Public browser URL for Kratos, including any path prefix |
+| `VITE_ORY_HOSTED_UI` | bool | true | ❌ | Keep Ory hosted UI or use local Kratos login and registration screens |
 | `VITE_AUTH0_DOMAIN` | str | - | ⚠️ If auth0 | Auth0 tenant domain |
 | `VITE_AUTH0_CLIENT_ID` | str | - | ⚠️ If auth0 | Auth0 application client ID |
 | `VITE_KEYCLOAK_URL` | str | - | ⚠️ If keycloak | Keycloak server URL |
@@ -105,13 +106,50 @@ Ory is an open-source identity platform, recommended for multi-tenant SaaS.
 # .env.production
 VITE_AUTH_ENABLED=true
 VITE_AUTH_PROVIDER=ory
-VITE_ORY_URL=https://your-project.projects.oryapis.com
+VITE_ORY_SDK_URL=https://your-kratos-instance.example
+VITE_ORY_HOSTED_UI=true
 ```
 
 **Prerequisites**:
 1. Create Ory project at https://console.ory.sh
 2. Configure allowed redirect URIs
-3. Get your project URL
+3. Set `VITE_ORY_SDK_URL` to the public browser URL for Kratos.
+
+Set `VITE_ORY_HOSTED_UI=false` to use local `/login` and `/registration`
+routes. Set Kratos login and registration UI URLs to the matching app paths,
+allow the app origin with credentialed CORS, and configure a same-site session
+cookie. Local screens support password flows, server-provided field labels and
+validation, and nested identity traits (text, number and checkbox). Other
+methods are explained as unavailable; the form is blocked only when the password
+step itself is incomplete. Registration without an active session ends with
+account-created confirmation and a sign-in link.
+
+For local screens also:
+
+- Set `VITE_ORY_HOSTED_UI=false` in the production build (for example in
+  `.env.production`). Only the development env files carry the template answer.
+- Use one-step registration. Kratos 1.3 asks for the profile first by default,
+  which these screens do not support. On 1.3 set
+  `selfservice.flows.registration.enable_legacy_one_step: true`; for other
+  versions see the Kratos registration configuration.
+- With the production container, set `ORY_SDK_ORIGIN` at runtime to the Kratos
+  origin (for example `https://auth.example.com`) when it differs from the app
+  origin. It is added to the CSP `connect-src`; without it the browser blocks
+  every Kratos request. Hosted mode needs it too for the session check.
+
+To use the Ory mock with `npm run dev:mock`, set these three values (for example
+in `.env.development.local`):
+
+```bash
+VITE_AUTH_PROVIDER=ory
+VITE_ORY_HOSTED_UI=false
+VITE_ORY_SDK_URL=/api/__ory
+```
+
+The mock handlers answer under `/__ory` on the development API base `/api`, so
+any other SDK URL is not mocked. The Ory mock accepts any credentials except the
+password `wrong-password` (rejected sign-in) and the email `taken@example.test`
+(rejected registration).
 
 ---
 
@@ -173,7 +211,8 @@ VITE_USE_MOCKS=false
 VITE_API_URL=/api
 VITE_AUTH_ENABLED=true
 VITE_AUTH_PROVIDER=ory
-VITE_ORY_URL=https://your-project.projects.oryapis.com
+VITE_ORY_SDK_URL=https://your-kratos-instance.example
+VITE_ORY_HOSTED_UI=true
 ```
 
 Production `/api` resolves to an absolute browser-origin URL; explicit
