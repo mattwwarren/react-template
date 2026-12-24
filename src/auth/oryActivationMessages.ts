@@ -1,6 +1,6 @@
 import { activationSafeMessage } from './oryActivation'
 import { ORY_EARLIER_PASSWORD_SAVED, OryFormError } from './oryForm'
-import { isOryTransportFailure, oryResponseStatus } from './oryResponse'
+import { oryResponseStatus } from './oryResponse'
 
 // What the invitation screens say about an outcome.
 export const ACTIVATION_LOAD_RETRY =
@@ -47,9 +47,8 @@ export function activationLoadFailure(failure: unknown): {
   retryable: boolean
 } {
   const status = oryResponseStatus(failure)
-  const retryable =
-    !(failure instanceof OryFormError) &&
-    (isOryTransportFailure(failure) || (status !== undefined && status >= 500))
+  // Only our own verdicts and Kratos refusals are final; an unreadable answer may not repeat.
+  const retryable = !(failure instanceof OryFormError) && (status === undefined || status >= 500)
   return {
     message: retryable
       ? ACTIVATION_LOAD_RETRY

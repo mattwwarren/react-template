@@ -45,6 +45,12 @@ async function reachPassword() {
   return view
 }
 
+async function reachSettings() {
+  const view = renderOryActivation(`/recovery?flow=${RECOVERY_ID}`)
+  await submitCode(view.user)
+  return view
+}
+
 function refuseWrite(status: number, id: string) {
   server.use(http.post(SETTINGS_UPDATE, () => HttpResponse.json({ error: { id } }, { status })))
 }
@@ -277,6 +283,15 @@ describe('Ory invite activation failures', () => {
 
     expect(await screen.findByLabelText(/recovery code/i)).toBeInTheDocument()
     expect(getOryMockCounts().recoverySubmissions).toBe(0)
+  })
+
+  it('offers a retry when a settings flow answer is not JSON', async () => {
+    server.use(http.get(SETTINGS_FLOW, () => HttpResponse.text('<html>'), { once: true }))
+    const view = await reachSettings()
+
+    await view.user.click(await screen.findByRole('button', { name: /^try again$/i }))
+
+    expect(await screen.findByLabelText(/^password$/i)).toBeInTheDocument()
   })
 
   it('offers no retry for an expired flow', async () => {
