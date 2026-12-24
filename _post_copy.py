@@ -190,10 +190,7 @@ def main() -> int:
 
     replace_placeholders(project_name)
     copy_env_file()
-    if (
-        not run_npm_install()
-        and os.environ.get("TEMPLATE_REQUIRE_NPM_INSTALL") == "1"
-    ):
+    if not run_npm_install() and os.environ.get("TEMPLATE_REQUIRE_NPM_INSTALL") == "1":
         log_error("Strict template validation requires a successful npm install")
         return 1
     init_git()

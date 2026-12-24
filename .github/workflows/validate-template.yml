@@ -94,6 +94,13 @@ jobs:
         if: matrix.name == 'default'
         run: pipx install uv
 
+      - name: Lint and format Copier task
+        if: matrix.name == 'default'
+        run: |
+          set -euo pipefail
+          uvx ruff@0.14.10 check _post_copy.py tests/test_tasks.py
+          uvx ruff@0.14.10 format --check _post_copy.py tests/test_tasks.py
+
       - name: Run _post_copy.py unit tests
         if: matrix.name == 'default'
         run: uvx --with pytest pytest tests/test_tasks.py -v --tb=short
@@ -784,6 +791,17 @@ jobs:
         run: |
           set -euo pipefail
 
+          # EXIT handler for smoke_test's subshell; reads that subshell's $cid.
+          cleanup() {
+            local result=$?
+            trap - EXIT
+            if [ -n "$cid" ] && ! docker rm -f "$cid" >/dev/null; then
+              echo "ERROR: failed to remove captured container $cid" >&2
+              result=1
+            fi
+            exit "$result"
+          }
+
           # A subshell body gives each project its own EXIT trap and container.
           smoke_test() (
             echo "Smoke testing the production image from $1"
@@ -791,15 +809,6 @@ jobs:
 
             image_id="$(docker build -f docker/Dockerfile --target prod -q .)"
             cid=""
-            cleanup() {
-              local result=$?
-              trap - EXIT
-              if [ -n "$cid" ] && ! docker rm -f "$cid" >/dev/null; then
-                echo "ERROR: failed to remove captured container $cid" >&2
-                result=1
-              fi
-              exit "$result"
-            }
             trap cleanup EXIT
 
             cid="$(docker run -d -p 127.0.0.1::8080 "$image_id")"
@@ -880,7 +889,7 @@ jobs:
               fail "GET /health failed for mapped port $host_port"
             fi
             http_status="${response##*$'\n'}"
-            http_body="${response%$'\n'$http_status}"
+            http_body="${response%$'\n'"$http_status"}"
             if [ "$http_status" != "200" ] || {
               [ "$http_body" != "OK" ] && [ "$http_body" != $'OK\n' ];
             }; then

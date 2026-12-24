@@ -69,9 +69,7 @@ class PostGenerationTaskTests(unittest.TestCase):
         }
         if preinstall is not None:
             package["scripts"] = {"preinstall": preinstall}
-        (project / "package.json").write_text(
-            json.dumps(package), encoding="utf-8"
-        )
+        (project / "package.json").write_text(json.dumps(package), encoding="utf-8")
         return project
 
     def run_main(self, project: Path) -> tuple[int, str, str]:

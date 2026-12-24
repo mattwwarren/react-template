@@ -267,6 +267,18 @@ Template variables:
 - `project_slug` - Package name (hyphens)
 - `auth_enabled` - Enable auth UI
 - `auth_provider` - ory/auth0/keycloak/cognito
+
+### Quality Gates
+
+Run these commands from the repository root after installing `uv` with `pipx install uv`:
+
+```bash
+uvx ruff@0.14.10 check _post_copy.py tests/test_tasks.py
+uvx ruff@0.14.10 format --check _post_copy.py tests/test_tasks.py
+uvx --with pytest pytest tests/test_tasks.py -v --tb=short
+```
+
+This Node template has no Python project dependency for Ruff, so use pinned `uvx` commands for these checks. Keep the `0.14.10` pin aligned with `.github/workflows/validate-template.yml`.
 <!-- template-only:end -->
 
 ## Related Files
