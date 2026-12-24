@@ -150,6 +150,31 @@ describe('OryFlowPage session verification', () => {
     expect(second).not.toBe(first)
   })
 
+  it('announces a repeated initial verification failure again', async () => {
+    let release: () => void = () => {}
+    const held = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    let checks = 0
+    server.use(
+      http.get(WHOAMI, async () => {
+        checks += 1
+        if (checks > 1) await held
+        return new HttpResponse(null, { status: 500 })
+      })
+    )
+    const view = renderOry('/login')
+    const first = await view.findByRole('alert')
+
+    await view.user.click(view.getByRole('button', { name: /retry verification/i }))
+
+    expect(view.queryByRole('alert')).not.toBeInTheDocument()
+    release()
+    const second = await view.findByRole('alert')
+    expect(second).toHaveTextContent(/verify/i)
+    expect(second).not.toBe(first)
+  })
+
   it.each(['login', 'registration'] as const)(
     'offers to retry verification once when the %s session check fails',
     async (mode) => {

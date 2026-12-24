@@ -287,9 +287,12 @@ function OryFlowScreen({ mode }: OryFlowPageProps): React.ReactElement {
             </Button>
           ) : initialCheckState === 'failed' ? (
             <div className="space-y-4">
-              <p className="text-sm text-destructive-text" role="alert">
-                {initialCheckError ?? 'We could not verify your Ory session. Try again.'}
-              </p>
+              {/* Removed while retrying, so an identical failure is announced again. */}
+              {initialCheckError ? (
+                <p className="text-sm text-destructive-text" role="alert">
+                  {initialCheckError}
+                </p>
+              ) : null}
               <Button
                 className="min-h-11 w-full aria-disabled:opacity-50"
                 aria-disabled={busy || verifying}
