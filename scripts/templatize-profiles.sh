@@ -22,7 +22,9 @@ const optionalAuthSdkFallback: import('vite').Plugin = {
   },
   load(id) {
     if (!id.startsWith(optionalAuthSdkPrefix)) return null
-    return `throw new Error('Optional auth SDK is not installed: ${id.slice(optionalAuthSdkPrefix.length)}')`
+    const specifier = id.slice(optionalAuthSdkPrefix.length)
+    // The providers match "Cannot find module" to show their install instructions.
+    return `throw new Error(${JSON.stringify(`Cannot find module '${specifier}' (optional auth SDK is not installed)`)})`
   },
 }
 
