@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { assertRedactedReport, gatewayReport } from '../../../tests/integration/ory-report'
+import {
+  assertRedactedReport,
+  gatewayReport,
+  newGatewayCorrelationId,
+} from '../../../tests/integration/ory-report'
 
 const observed = {
   frontendSourceRevision: 'a'.repeat(40),
@@ -19,7 +23,7 @@ const observed = {
 describe('gateway evidence report', () => {
   it('passes its own redaction guard with every field filled', () => {
     const report = gatewayReport({
-      correlationId: 'synthetic-run',
+      correlationId: newGatewayCorrelationId(),
       observed,
       publicRegistrationRequests: 0,
       replacement: { logoutFlowCreates: 0, logoutCompletions: 0, selectionSurvived: true },

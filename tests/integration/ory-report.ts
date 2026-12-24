@@ -1,4 +1,5 @@
 // The gateway run's retained evidence. No Playwright import, so the unit tier checks its shape.
+import { randomUUID } from 'node:crypto'
 import type {
   DisconnectEvidence,
   GatewayEvent,
@@ -16,6 +17,12 @@ export interface GatewayReportInput {
   reconnectAttempts: number
   disconnect: DisconnectEvidence
   events: GatewayEvent[]
+}
+
+/** The run-scoped correlation ID the harness hands the companion adapter and the report. */
+export function newGatewayCorrelationId(): string {
+  // Undashed, so the report's UUID guard stays strict for everything the harness returns.
+  return randomUUID().replaceAll('-', '')
 }
 
 /** Copies only named fields, so nothing the harness adds reaches the report by accident. */

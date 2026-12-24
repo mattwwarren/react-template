@@ -1,7 +1,7 @@
-import { randomUUID } from 'node:crypto'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { type Browser, expect, type Page } from '@playwright/test'
+import { newGatewayCorrelationId } from './ory-report'
 
 export type OrganizationAlias = 'org-a' | 'org-b' | 'nonmember'
 
@@ -309,7 +309,7 @@ export async function loadOryGatewayHarness(
   if (!harness.trustedFrontendOrigins.includes(frontendUrl.origin)) {
     throw new Error('FRONTEND_URL origin is not in the companion harness trusted-origin set.')
   }
-  const correlationId = randomUUID()
+  const correlationId = newGatewayCorrelationId()
   const run = await harness.createRun({ frontendUrl: frontendUrl.toString(), correlationId })
   if (!run || run.correlationId !== correlationId) {
     throw new Error('The companion harness did not bind the run to its supplied correlation ID.')
