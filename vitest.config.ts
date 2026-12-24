@@ -10,25 +10,26 @@ const optionalAuthSdkIds = new Set([
   'aws-amplify',
   'aws-amplify/auth',
   'aws-amplify/utils',
-  await (async () => {
-    const manifestValue: unknown = JSON.parse(
-      (await import('node:fs')).readFileSync(path.resolve(__dirname, 'package.json'), 'utf8')
-    )
-    const isRecord = (value: unknown): value is Record<string, unknown> =>
-      typeof value === 'object' && value !== null && !Array.isArray(value)
-    if (
-      !isRecord(manifestValue) ||
-      !isRecord(manifestValue.dependencies) ||
-      !isRecord(manifestValue.devDependencies)
-    ) {
-      throw new Error('package.json must declare dependency objects for SDK resolution.')
-    }
-    return Object.hasOwn(manifestValue.dependencies, '@ory/client-fetch') ||
-      Object.hasOwn(manifestValue.devDependencies, '@ory/client-fetch')
-      ? ''
-      : '@ory/client-fetch'
-  })(),
 ])
+const manifest = JSON.parse(
+  (await import('node:fs')).readFileSync(path.resolve(__dirname, 'package.json'), 'utf8')
+) as { dependencies?: Record<string, unknown>; devDependencies?: Record<string, unknown> }
+if (!manifest.dependencies || !manifest.devDependencies) {
+  throw new Error('package.json must declare dependency objects for SDK resolution.')
+}
+// Projects without the Ory SDK resolve it like the other optional SDKs and skip the suites
+// that execute its converters or client. An SDK that is declared but missing still fails.
+const realOrySdkSuites: string[] = []
+if (
+  !Object.hasOwn(manifest.dependencies, '@ory/client-fetch') &&
+  !Object.hasOwn(manifest.devDependencies, '@ory/client-fetch')
+) {
+  optionalAuthSdkIds.add('@ory/client-fetch')
+  realOrySdkSuites.push(
+    'src/auth/__tests__/ory{Activation,Form,Sdk}.test.ts',
+    'src/features/auth/__tests__/Ory*.test.tsx'
+  )
+}
 const optionalAuthSdkPrefix = '\0optional-auth-sdk:'
 
 const optionalAuthSdkResolver = {
@@ -67,6 +68,7 @@ export default defineConfig(({ mode }) => ({
       'src/**/*.{test,spec}.{js,mjs,cjs,ts,mts,cts,jsx,tsx}',
       'docs/examples/session-logout.test.tsx',
     ],
+    exclude: realOrySdkSuites,
     coverage: {
       provider: 'v8',
       reporter: ['text', 'json', 'html'],

@@ -227,6 +227,9 @@ if count != 1:
 vitest_text, count = re.subn(r"^\s*optionalAuthSdkResolver,\n", "", vitest_text, flags=re.M)
 if count != 1:
     raise SystemExit("expected optional auth SDK Vitest resolver plugin")
+if vitest_text.count("    exclude: realOrySdkSuites,\n") != 1:
+    raise SystemExit("expected the SDK-free Vitest suite exclusion")
+vitest_text = vitest_text.replace("    exclude: realOrySdkSuites,\n", "")
 include = '''    include: [
       'src/**/*.{test,spec}.{js,mjs,cjs,ts,mts,cts,jsx,tsx}',
     ],'''

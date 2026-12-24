@@ -12,9 +12,9 @@ export declare class Configuration {
 }
 
 export interface UiText {
-  id?: number
-  text?: string
-  type?: string
+  id: number
+  text: string
+  type: string
 }
 
 export interface UiNodeInputAttributes {
@@ -80,6 +80,7 @@ export interface RecoveryFlow extends BrowserFlow {
 }
 
 export interface SettingsFlow extends BrowserFlow {
+  active?: string
   identity: Identity
 }
 

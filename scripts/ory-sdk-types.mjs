@@ -27,9 +27,9 @@ export declare class Configuration {
 }
 
 export interface UiText {
-  id?: number
-  text?: string
-  type?: string
+  id: number
+  text: string
+  type: string
 }
 
 export interface UiNodeInputAttributes {
@@ -95,6 +95,7 @@ export interface RecoveryFlow extends BrowserFlow {
 }
 
 export interface SettingsFlow extends BrowserFlow {
+  active?: string
   identity: Identity
 }
 
@@ -220,6 +221,28 @@ async function readJson(filePath) {
   return JSON.parse(await readFile(filePath, 'utf8'))
 }
 
+function assertNoDiagnostics(program) {
+  const diagnostics = ts.getPreEmitDiagnostics(program)
+  if (diagnostics.length === 0) return
+  throw new Error(ts.formatDiagnosticsWithColorAndContext(diagnostics, {
+    getCurrentDirectory: () => root,
+    getCanonicalFileName: (fileName) => fileName,
+    getNewLine: () => '\n',
+  }))
+}
+
+function appProgramAgainstFallback() {
+  const configPath = path.join(root, 'tsconfig.app.json')
+  const { config, error } = ts.readConfigFile(configPath, ts.sys.readFile)
+  if (error) throw new Error(ts.flattenDiagnosticMessageText(error.messageText, '\n'))
+  const parsed = ts.parseJsonConfigFileContent(config, ts.sys, root)
+  return ts.createProgram(parsed.fileNames, {
+    ...parsed.options,
+    noEmit: true,
+    paths: { ...parsed.options.paths, '@ory/client-fetch': [snapshotPath] },
+  })
+}
+
 async function validateInstalledSdk(manifest) {
   const version = manifest.dependencies?.['@ory/client-fetch'] ?? manifest.devDependencies?.['@ory/client-fetch']
   if (version === undefined) return
@@ -249,14 +272,7 @@ async function validateInstalledSdk(manifest) {
     types: [],
   }
   const program = ts.createProgram([consumerPath], options)
-  const diagnostics = ts.getPreEmitDiagnostics(program)
-  if (diagnostics.length > 0) {
-    throw new Error(ts.formatDiagnosticsWithColorAndContext(diagnostics, {
-      getCurrentDirectory: () => root,
-      getCanonicalFileName: (fileName) => fileName,
-      getNewLine: () => '\n',
-    }))
-  }
+  assertNoDiagnostics(program)
 
   const checker = program.getTypeChecker()
   const sdkSource = program.getSourceFiles().find((sourceFile) =>
@@ -283,14 +299,9 @@ async function validateFallbackSnapshot() {
     paths: { '@ory/client-fetch': [snapshotPath] },
   }
   const program = ts.createProgram([consumerPath, snapshotPath], options)
-  const diagnostics = ts.getPreEmitDiagnostics(program)
-  if (diagnostics.length > 0) {
-    throw new Error(ts.formatDiagnosticsWithColorAndContext(diagnostics, {
-      getCurrentDirectory: () => root,
-      getCanonicalFileName: (fileName) => fileName,
-      getNewLine: () => '\n',
-    }))
-  }
+  assertNoDiagnostics(program)
+  // SDK-free projects type-check the whole app against the fallback, so this does too.
+  assertNoDiagnostics(appProgramAgainstFallback())
   const sourceFile = program.getSourceFiles().find((file) => path.resolve(file.fileName) === snapshotPath)
   const moduleSymbol = sourceFile ? program.getTypeChecker().getSymbolAtLocation(sourceFile) : undefined
   if (!moduleSymbol) throw new Error('TypeScript did not load the generated Ory fallback declarations.')
