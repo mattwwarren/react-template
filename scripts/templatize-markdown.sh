@@ -21,6 +21,87 @@ strip_template_only_blocks() {
     fi
 }
 
+# Source documents are plain Markdown describing the runnable demo. Profile
+# variants are HTML comments, turned into Jinja here:
+#   <!-- profile:demo -->    demo text, visible in the source checkout
+#   <!-- profile:minimal     optional; minimal text stays hidden in the source
+#   -->
+#   <!-- profile:end -->
+# A line ending in <!-- demo-row --> (a table row) is demo-only.
+convert_profile_markers() {
+    local markdown_file="$1"
+    grep -qE '<!-- (profile:|demo-row)' "${markdown_file}" || return 0
+    python3 - "${markdown_file}" <<'PY'
+import sys
+from pathlib import Path
+
+path = Path(sys.argv[1])
+row_marker = " <!-- demo-row -->"
+demo_if = "{% if profile == 'demo' %}"
+output, pending, state = [], "", None
+
+
+def fail(number, message):
+    raise SystemExit(f"ERROR: {message} at {path}:{number}")
+
+
+# Tags prefix the next content line, so they never add blank lines to the output.
+for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+    marker = line.strip()
+    if marker == "<!-- profile:demo -->":
+        if state is not None:
+            fail(number, "nested profile block")
+        state, pending = "demo", pending + demo_if
+    elif marker == "<!-- profile:minimal":
+        if state != "demo":
+            fail(number, "minimal block without a demo block")
+        state, pending = "minimal", pending + "{% else %}"
+    elif marker == "-->" and state == "minimal":
+        state = "closed"
+    elif marker == "<!-- profile:end -->":
+        if state not in ("demo", "closed"):
+            fail(number, "unmatched profile end marker")
+        state, pending = None, pending + "{% endif %}"
+    elif state == "closed":
+        fail(number, "text between a minimal block and its end marker")
+    elif line.endswith(row_marker):
+        output.append(pending + demo_if + line.removesuffix(row_marker))
+        pending = "{% endif %}"
+    else:
+        output.append(pending + line)
+        pending = ""
+
+if state is not None:
+    fail("end", "unterminated profile block")
+if pending:
+    output.append(pending)
+path.write_text("\n".join(output) + "\n", encoding="utf-8")
+PY
+}
+
+# Root documents state the source defaults; point each one at its Copier answer.
+template_document_answers() {
+    local name="$1" file="$2"
+    sed -i \
+        -e 's@\b5173\b@{{ port }}@g' \
+        -e 's@http://localhost:8000@{{ api_url }}@g' \
+        "${file}"
+    case "${name}" in
+        CONFIGURATION-GUIDE.md)
+            sed -i \
+                -e "/| \`VITE_USE_MOCKS\` |/ s@\`true\`@\`{{ 'true' if use_mocks else 'false' }}\`@" \
+                -e '/| `VITE_AUTH_PROVIDER` |/ s@`mock`@`{{ auth_provider }}`@' \
+                "${file}"
+            assert_templated "${file}" "| \`{{ 'true' if use_mocks else 'false' }}\` |"
+            assert_templated "${file}" '| `{{ auth_provider }}` |'
+            ;;
+        QUICKSTART.md)
+            sed -i "s@\`VITE_USE_MOCKS=true\`\\.@\`VITE_USE_MOCKS={{ 'true' if use_mocks else 'false' }}\`.@" "${file}"
+            assert_templated "${file}" "VITE_USE_MOCKS={{ 'true' if use_mocks else 'false' }}"
+            ;;
+    esac
+}
+
 # $1 is the output directory, $2 and $3 the sed replacements for slug and name.
 template_documentation() {
     local OUTPUT_DIR="$1" SED_SLUG="$2" SED_NAME="$3"
@@ -34,18 +115,12 @@ template_documentation() {
     for mdfile in "${OUTPUT_DIR}"/*.md; do
         if [[ -f "$mdfile" ]]; then
             template_deployment_defaults "$(basename "$mdfile")" "$mdfile"
+            convert_profile_markers "$mdfile"
+            template_document_answers "$(basename "$mdfile")" "$mdfile"
             # Check for any Jinja2 or project references
-            if grep -qE "react-template|React Template|5173|\{\{|\{%" "$mdfile" 2>/dev/null; then
+            if grep -qE "react-template|React Template|\{\{|\{%" "$mdfile" 2>/dev/null; then
                 sed -i "s/react-template/${SED_SLUG}/g" "$mdfile"
                 sed -i "s/React Template/${SED_NAME}/g" "$mdfile"
-                sed -i \
-                    -e 's@http://localhost:5173@http://localhost:{{ port }}@g' \
-                    -e 's@http://127.0.0.1:5173@http://127.0.0.1:{{ port }}@g' \
-                    -e 's@--port 5173@--port {{ port }}@g' \
-                    -e 's@-p 5173:5173@-p {{ port }}:{{ port }}@g' \
-                    -e 's@5173:80@{{ port }}:80@g' \
-                    -e 's@5173 for UI@{{ port }} for UI@g' \
-                    "$mdfile"
                 mv "$mdfile" "${mdfile}.jinja"
                 ((MD_COUNT++)) || true
                 echo "  Templated: $(basename "$mdfile") -> $(basename "$mdfile").jinja"

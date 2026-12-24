@@ -31,18 +31,9 @@ CI=1 scripts/ci-local.sh
 npm run dev
 ```
 
-Open `http://localhost:{{ port }}`. Plain `npm run dev` respects the generated `use_mocks` answer. `npm run dev:mock` is an explicit MSW override. For a backend, set `VITE_API_URL` and `VITE_USE_MOCKS=false`; see [CONFIGURATION-GUIDE.md](CONFIGURATION-GUIDE.md).
+Open `http://localhost:5173`. Plain `npm run dev` respects the saved `use_mocks` answer. `npm run dev:mock` is an explicit MSW override. For a backend, set `VITE_API_URL` and `VITE_USE_MOCKS=false`; see [CONFIGURATION-GUIDE.md](CONFIGURATION-GUIDE.md).
 
-{% if profile == 'minimal' %}
-This minimal profile opens a public home page with no sign-in, redirects, demo data requests or socket connection. MSW starts with no handlers when `use_mocks=true`; add handlers under `src/mocks/handlers/` as needed. No backend is required to view the page.
-
-The generated project keeps React, TypeScript, Vite, design tokens, shadcn/ui, error handling, query/router infrastructure, the development proxy, offline API types and the full quality harness. It omits demo CRUD, authentication and deployment files.
-
-## Development Workflow
-
-Use `npm run dev` for the selected MSW default, or set `VITE_USE_MOCKS=false` for a backend. The app proxies same-origin `/api` requests to `VITE_API_URL` and does not make requests on its own.
-
-{% else %}
+<!-- profile:demo -->
 This demo profile keeps its example routes protected. The `auth_provider` answer chooses the development sign-in provider directly; `mock` is the default. `auth_enabled` is not a supported answer. Turning MSW off never makes demo routes public.
 
 ## Development Workflow
@@ -68,13 +59,23 @@ The demo defaults to mock sign-in. Choices `ory`, `auth0`, `keycloak` and `cogni
 ### Deployment
 
 The demo includes Docker and DevSpace. See [INSTANCES.md](INSTANCES.md) for deployment and template update guidance.
-{% endif %}
+<!-- profile:minimal
+This minimal profile opens a public home page with no sign-in, redirects, demo data requests or socket connection. MSW starts with no handlers when `use_mocks=true`; add handlers under `src/mocks/handlers/` as needed. No backend is required to view the page.
+
+The project keeps React, TypeScript, Vite, design tokens, shadcn/ui, error handling, query/router infrastructure, the development proxy, offline API types and the full quality harness. It omits demo CRUD, authentication and deployment files.
+
+## Development Workflow
+
+Use `npm run dev` for the selected MSW default, or set `VITE_USE_MOCKS=false` for a backend. The app proxies same-origin `/api` requests to `VITE_API_URL` and does not make requests on its own.
+
+-->
+<!-- profile:end -->
 
 ## Available Scripts
 
 | Script | Description |
 |--------|-------------|
-| `npm run dev` | Start Vite on the generated port with the saved MSW default |
+| `npm run dev` | Start Vite on the configured port with the saved MSW default |
 | `npm run dev:mock` | Start Vite with MSW explicitly enabled |
 | `npm run build` | Create a production build |
 | `npm run preview` | Preview the production build |
@@ -83,10 +84,9 @@ The demo includes Docker and DevSpace. See [INSTANCES.md](INSTANCES.md) for depl
 | `npm run lint` | Run Biome |
 | `npm run generate:types` | Generate types from the bundled OpenAPI subset |
 | `npm run check:types` | Verify the API snapshot without changing it |
-{% if profile == 'demo' %}| `npm run test:integration` | Run backend integration tests against DevSpace |
-| `npm run docker:dev` | Build the development image |
-| `npm run docker:prod` | Build the production image |
-{% endif %}
+| `npm run test:integration` | Run backend integration tests against DevSpace | <!-- demo-row -->
+| `npm run docker:dev` | Build the development image | <!-- demo-row -->
+| `npm run docker:prod` | Build the production image | <!-- demo-row -->
 
 ## API Type Generation
 
@@ -99,19 +99,20 @@ npm run generate:types
 
 For a project using a local backend export, pass the same `OPENAPI_FILE` to generation and checking. Review schema changes before replacing the bundled fixture or snapshot.
 
-{% if profile == 'demo' %}
+<!-- profile:demo -->
 ## Project Structure
 
 The demo includes `src/auth/`, `src/features/`, `src/realtime/`, API clients, query hooks, mutable MSW resource handlers and Faker factories. The full directory map is in [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## DevSpace and Docker
 
-Use `devspace dev` for the Kubernetes development stack. Docker's development target follows the generated port; the production image serves nginx on port 8080 and keeps `/api` configurable at runtime.
-{% else %}
+Use `devspace dev` for the Kubernetes development stack. Docker's development target follows the configured port; the production image serves nginx on port 8080 and keeps `/api` configurable at runtime.
+<!-- profile:minimal
 ## Project Structure
 
 Minimal keeps `src/main.tsx`, `src/App.tsx`, tokens and UI components, `ErrorBoundary`, the generated API snapshot, shared utilities, and empty MSW handlers. It contains no auth, feature, socket, CRUD or deployment modules.
-{% endif %}
+-->
+<!-- profile:end -->
 
 ## Testing
 

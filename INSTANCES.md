@@ -23,11 +23,15 @@ copier copy .templatized my-local-frontend --trust \
 
 `--trust` allows the reviewed post-copy setup task to create an initial Git commit and install dependencies. The generated project saves its answers in `.copier-answers.yml`.
 
-## Update an Instance
-
-From a generated project, run `copier update --trust` after choosing the intended template revision. Copier updates preserve local files and respect the saved profile answer. Keep local env overrides in `.env.development.local`; `_post_copy.py` never overwrites that file.
-
 <!-- template-only:end -->
+
+## Update from the Template
+
+Run `copier update --trust` after choosing the intended template revision. Updates respect the saved answers and keep files you added. Switching profiles is the exception: `--data profile=minimal` deletes the demo and deployment files, including ones you edited. Commit first and review `git status` for deletions.
+
+Change an answer with `copier update --trust --data <answer>=<value>`, for example `--data auth_provider=keycloak`.
+
+`.env.development.local` is never overwritten and takes precedence over `.env.development`. After changing `api_url`, `use_mocks` or `auth_provider`, edit or remove the matching `VITE_*` keys there. See [CONFIGURATION-GUIDE.md](CONFIGURATION-GUIDE.md) for the legacy answer mapping.
 
 ## DevSpace Deployment
 
@@ -36,7 +40,7 @@ npm install
 devspace dev
 ```
 
-The local frontend forwards on `http://localhost:{{ port }}`. DevSpace keeps the Kubernetes service on port 80. `API_URL` and the mock setting are sourced from the selected environment, with DevSpace env overrides taking precedence.
+The local frontend forwards on `http://localhost:5173`. DevSpace keeps the Kubernetes service on port 80. `API_URL` and the mock setting are sourced from the selected environment, with DevSpace env overrides taking precedence.
 
 For the complete stack, start the backend in the shared cluster and set `API_URL` to its in-cluster service URL. Do not put credentials in Copier answers or committed `.env` files.
 
@@ -60,4 +64,8 @@ npx playwright install --with-deps
 CI=1 scripts/ci-local.sh
 ```
 
-The full gate checks the generated project's own inventory. Demo validation also builds the production image, checks Docker health, runs `nginx -t`, and probes `/health`.
+The full gate checks this project's own inventory.
+
+<!-- template-only:start -->
+Template validation also builds the production image, checks Docker health, runs `nginx -t`, and probes `/health`.
+<!-- template-only:end -->

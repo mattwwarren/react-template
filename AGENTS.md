@@ -4,19 +4,19 @@
 
 - React 19 frontend with TypeScript strict mode and Vite 8
 - TanStack Query, shadcn/ui, Tailwind tokens, Vitest and Playwright
-- Generated project profile: `{{ profile }}`
-{% if profile == 'demo' %}
+<!-- profile:demo -->
 - Protected dashboard, login/callback, user, organization, membership and document flows
 - Directly selected development auth provider, realtime, seeded mutable MSW handlers, Docker and DevSpace
-{% else %}
+<!-- profile:minimal
 - Public home page with no auth, demo CRUD, sockets or deployment files
 - Empty MSW handler list; shared API types, UI and full quality harness remain
-{% endif %}
+-->
+<!-- profile:end -->
 
 ## Key commands
 
 - Install dependencies: `npm install`
-- Run development server: `npm run dev` (saved `use_mocks` answer, port `{{ port }}`)
+- Run development server: `npm run dev` (saved `use_mocks` answer, port `5173`)
 - Explicitly start MSW: `npm run dev:mock`
 - Run unit tests: `npm test`
 - Run deterministic mock-backed browser suite: `npm run test:e2e`
@@ -26,7 +26,7 @@
 
 ## Layout
 
-{% if profile == 'demo' %}
+<!-- profile:demo -->
 - `src/api/` API client and generated types
 - `src/auth/` Auth context and provider implementations
 - `src/components/ui/` shadcn/ui components
@@ -37,14 +37,15 @@
 - `src/mocks/factories/` seeded Faker.js data
 - `src/mocks/handlers/` mutable MSW CRUD handlers
 - `docker/`, `devspace.yaml`, `deployment/` development and production deployment
-{% else %}
+<!-- profile:minimal
 - `src/main.tsx`, `src/App.tsx`, `src/index.css` public application shell
 - `src/api/generated/` offline OpenAPI types; do not edit generated files
 - `src/components/ui/` shadcn/ui components and `src/components/shared/` ErrorBoundary
 - `src/lib/` shared utilities and pagination
 - `src/mocks/browser.ts` service worker with an empty typed `src/mocks/handlers/` list
 - `src/test/`, `tests/e2e/`, `scripts/` retained unit, browser and quality harness
-{% endif %}
+-->
+<!-- profile:end -->
 
 ## Conventions
 
@@ -52,7 +53,10 @@
 - Use shadcn/ui components and design tokens. Do not suppress checks, add axe allowlist entries, or raise ratchets.
 - Use TanStack Query for server data where the selected profile includes data features; do not add manual fetch/useEffect data paths.
 - MSW is the only mock system. Keep the handler list resettable and seed demo data with 12345.
-- E2E runs with deterministic mock auth and MSW. The separate generated boot check uses plain `npm run dev` without overriding profile answers.
+- E2E runs with deterministic mock auth and MSW.
+<!-- template-only:start -->
+- The separate generated boot check uses plain `npm run dev` without overriding profile answers.
+<!-- template-only:end -->
 
 ## Interface development and review
 
