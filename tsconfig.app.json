@@ -29,9 +29,13 @@
     /* Path aliases */
     "baseUrl": ".",
     "paths": {
-      "@/*": ["./src/*"]
+      "@/*": ["./src/*"],
+      "@ory/client-fetch": [
+        "./node_modules/@ory/client-fetch/dist/index.d.ts",
+        "./tests/types/ory-sdk-fallback.d.ts"
+      ]
     }
   },
-  "include": ["src", "tests/types/task-events.spec.ts"],
+  "include": ["src", "tests/types/task-events.spec.ts", "tests/types/ory-sdk.spec.ts"],
   "exclude": ["src/test/**/*", "src/**/*.test.*", "src/**/*.spec.*"]
 }

@@ -26,6 +26,7 @@ _exclude:
   - "scripts/templatize-deployment.sh"
   - "scripts/templatize-markdown.sh"
   - "scripts/templatize-verify.sh"
+  - "scripts/templatize-vite.sh"
   - "scripts/test/copier-update-profiles.sh"
   - "scripts/test/copier-answers.py"
   - "scripts/test/copier-update.sh"
@@ -118,6 +119,12 @@ ory_hosted_ui:
   help: "Use Ory's hosted login UI? Turn off to use the template's local login and registration screens."
   default: true
   when: "{{ profile == 'demo' and auth_provider == 'ory' }}"
+
+ory_registration_enabled:
+  type: bool
+  help: "Enable public registration in local Ory deployments? New local Ory deployments default to invitation-only."
+  default: false
+  when: "{{ profile == 'demo' and auth_provider == 'ory' and not ory_hosted_ui }}"
 
 use_mocks:
   type: bool

@@ -96,6 +96,7 @@ EXCLUDE_PATTERNS=(
     "scripts/templatize-deployment.sh"
     "scripts/templatize-markdown.sh"
     "scripts/templatize-verify.sh"
+    "scripts/templatize-vite.sh"
     "scripts/profiles"
     "scripts/test/template-boot"
     "scripts/test/template-output.mjs"
@@ -174,6 +175,8 @@ source "${SCRIPT_DIR}/templatize-markdown.sh"
 source "${SCRIPT_DIR}/templatize-profiles.sh"
 # shellcheck source=scripts/templatize-verify.sh
 source "${SCRIPT_DIR}/templatize-verify.sh"
+# shellcheck source=scripts/templatize-vite.sh
+source "${SCRIPT_DIR}/templatize-vite.sh"
 
 # Step 2: Replace references in config files that become .jinja templates
 echo -e "${GREEN}[2/7] Templating config files (.jinja)...${NC}"
@@ -213,6 +216,24 @@ for file in "${JINJA_TEMPLATE_FILES[@]}"; do
         fi
         # Rename to .jinja
         mv "${OUTPUT_DIR}/${file}" "${OUTPUT_DIR}/${file}.jinja"
+        if [[ "${file}" == "package.json" ]]; then
+            python3 - "${OUTPUT_DIR}/${file}.jinja" <<'PY'
+import sys
+from pathlib import Path
+
+path = Path(sys.argv[1])
+text = path.read_text(encoding="utf-8")
+line = '    "@ory/client-fetch": "1.22.66",\n'
+template = (
+    "{% if profile == 'demo' and auth_provider == 'ory' %}\n"
+    + line
+    + "{% endif %}\n"
+)
+if text.count(line) != 1:
+    raise SystemExit("expected the exact pinned Ory SDK dependency once in package.json")
+path.write_text(text.replace(line, template), encoding="utf-8")
+PY
+        fi
         echo "  Templated: ${file} -> ${file}.jinja"
     else
         echo -e "${RED}ERROR: required template input missing: ${OUTPUT_DIR}/${file}${NC}" >&2
@@ -251,12 +272,14 @@ for file in "${ENV_TEMPLATE_FILES[@]}"; do
         -e "s|^VITE_USE_MOCKS=.*|VITE_USE_MOCKS={{ 'true' if use_mocks else 'false' }}|" \
         -e "s|^VITE_AUTH_PROVIDER=.*|VITE_AUTH_PROVIDER={{ auth_provider }}|" \
         -e "s|^VITE_ORY_HOSTED_UI=.*|VITE_ORY_HOSTED_UI={{ 'false' if auth_provider == 'ory' and not ory_hosted_ui else 'true' }}|" \
+        -e "s|^VITE_ORY_REGISTRATION_ENABLED=.*|VITE_ORY_REGISTRATION_ENABLED={{ 'true' if profile == 'demo' and auth_provider == 'ory' and not ory_hosted_ui and ory_registration_enabled else 'false' }}|" \
         "${target}"
     assert_templated "${target}" "VITE_API_URL={{ api_url }}"
     assert_templated "${target}" "VITE_WS_URL={{ api_url }}"
     assert_templated "${target}" "VITE_USE_MOCKS={{ 'true' if use_mocks else 'false' }}"
     assert_templated "${target}" "VITE_AUTH_PROVIDER={{ auth_provider }}"
     assert_templated "${target}" "VITE_ORY_HOSTED_UI={{ 'false' if auth_provider == 'ory' and not ory_hosted_ui else 'true' }}"
+    assert_templated "${target}" "VITE_ORY_REGISTRATION_ENABLED={{ 'true' if profile == 'demo' and auth_provider == 'ory' and not ory_hosted_ui and ory_registration_enabled else 'false' }}"
     mv "${target}" "${target}.jinja"
     echo "  Templated: ${file} -> ${file}.jinja"
 done

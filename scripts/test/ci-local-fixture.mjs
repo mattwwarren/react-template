@@ -6,6 +6,11 @@ import { tempDir, write } from "./fixture.mjs";
 
 const SCRIPT_SOURCE = join(import.meta.dirname, "..", "ci-local.sh");
 export const GENERATED_TYPES = "src/api/generated/types.ts";
+export const SDK_MANIFEST_CHECK = [
+  "node",
+  "-e",
+  'const p=require("./package.json");const has=o=>o&&Object.hasOwn(o,"@ory/client-fetch");if(!p.dependencies||!p.devDependencies){process.stderr.write("package.json must declare dependency objects for SDK resolution.\\n");process.exit(2)}process.exit(has(p.dependencies)||has(p.devDependencies)?0:1)',
+];
 
 function commandStub(name, body = "") {
   return `#!/bin/sh
@@ -19,13 +24,17 @@ exit 0
 `;
 }
 
-export function fixture({ fail = "", withGeneratedTypes = true, generatorMode = "success" } = {}) {
+export function fixture({ fail = "", withGeneratedTypes = true, generatorMode = "success", withOrySdk = true } = {}) {
   const root = tempDir("ci-local-test-");
   const bin = join(root, "bin");
   const trace = join(root, "trace");
   const scriptPath = join(root, "scripts", "ci-local.sh");
 
   write(root, "scripts/ci-local.sh", readFileSync(SCRIPT_SOURCE, "utf8"));
+  write(root, "package.json", JSON.stringify({
+    dependencies: withOrySdk ? { "@ory/client-fetch": "1.22.66" } : {},
+    devDependencies: {},
+  }));
   chmodSync(scriptPath, 0o755);
   write(
     root,
@@ -129,4 +138,6 @@ export const LINT_CALLS = [
 export const TYPE_SUPPORT_CALLS = [
   ["node", "--test", "scripts/test/generate-types.test.mjs"],
   ["npm", "run", "check:types"],
+  SDK_MANIFEST_CHECK,
+  ["npm", "run", "check:ory-sdk-types"],
 ];

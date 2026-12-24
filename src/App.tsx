@@ -1,8 +1,8 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { lazy, Suspense, useEffect, useMemo } from 'react'
-import { BrowserRouter, Route, Routes } from 'react-router-dom'
+import { BrowserRouter, Outlet, Route, Routes } from 'react-router-dom'
 import { AuthProvider } from '@/auth'
-import { isLocalOryMode } from '@/auth/oryConfig'
+import { isLocalOryMode, isLocalOryRegistrationEnabled } from '@/auth/oryConfig'
 import { Layout } from '@/components/layout'
 import { ErrorBoundary, LoadingSpinner } from '@/components/shared'
 import { Toaster } from '@/components/ui/sonner'
@@ -20,6 +20,8 @@ const NotFoundPage = lazy(() => import('@/features/not-found/NotFoundPage'))
 const LoginPage = lazy(() => import('@/features/auth/LoginPage'))
 const OryFlowPage = lazy(() => import('@/features/auth/OryFlowPage'))
 const AuthCallback = lazy(() => import('@/features/auth/AuthCallback'))
+const OryActivationPage = lazy(() => import('@/features/auth/OryActivationPage'))
+const OryNoticePage = lazy(() => import('@/features/auth/OryNoticePage'))
 
 function App(): React.ReactElement {
   // QueryClient created inside component with useMemo for React StrictMode safety.
@@ -57,34 +59,72 @@ function App(): React.ReactElement {
     <ErrorBoundary>
       <QueryClientProvider client={queryClient}>
         <AuthProvider>
-          <SocketProvider>
-            <BrowserRouter>
-              <Suspense
-                fallback={
-                  <div className="flex h-screen items-center justify-center">
-                    <LoadingSpinner />
-                  </div>
-                }
-              >
-                <Routes>
-                  {/* Public routes - no layout, no auth required */}
-                  <Route>
+          <BrowserRouter>
+            <Suspense
+              fallback={
+                <div className="flex h-screen items-center justify-center">
+                  <LoadingSpinner />
+                </div>
+              }
+            >
+              <Routes>
+                {/* Public routes - no layout, no auth required */}
+                <Route>
+                  <Route
+                    path="/login"
+                    element={
+                      isLocalOryMode() ? <OryFlowPage key="login" mode="login" /> : <LoginPage />
+                    }
+                  />
+                  {isLocalOryRegistrationEnabled() ? (
                     <Route
-                      path="/login"
+                      path="/registration"
+                      element={<OryFlowPage key="registration" mode="registration" />}
+                    />
+                  ) : isLocalOryMode() ? (
+                    <Route
+                      path="/registration"
                       element={
-                        isLocalOryMode() ? <OryFlowPage key="login" mode="login" /> : <LoginPage />
+                        <OryNoticePage
+                          title="Registration unavailable"
+                          message="This deployment accepts operator-issued invitations only."
+                        />
                       }
                     />
-                    {isLocalOryMode() ? (
+                  ) : null}
+                  {isLocalOryMode() ? (
+                    <>
                       <Route
-                        path="/registration"
-                        element={<OryFlowPage key="registration" mode="registration" />}
+                        path="/recovery"
+                        element={<OryActivationPage operation="recovery" />}
                       />
-                    ) : null}
-                    <Route path="/auth/callback" element={<AuthCallback />} />
-                  </Route>
+                      <Route
+                        path="/settings"
+                        element={<OryActivationPage operation="settings" />}
+                      />
+                      {/* Kratos's `?id=` names server detail that a visitor is not shown. */}
+                      <Route
+                        path="/error"
+                        element={
+                          <OryNoticePage
+                            title="Sign-in problem"
+                            message="We could not complete that request. Your account may be disabled. Contact your administrator for help."
+                          />
+                        }
+                      />
+                    </>
+                  ) : null}
+                  <Route path="/auth/callback" element={<AuthCallback />} />
+                </Route>
 
-                  {/* Protected routes - require authentication */}
+                {/* Protected routes - require authentication */}
+                <Route
+                  element={
+                    <SocketProvider>
+                      <Outlet />
+                    </SocketProvider>
+                  }
+                >
                   <Route element={<ProtectedRoute />}>
                     <Route element={<Layout />}>
                       <Route path="/" element={<DashboardPage />} />
@@ -96,10 +136,10 @@ function App(): React.ReactElement {
                       <Route path="*" element={<NotFoundPage />} />
                     </Route>
                   </Route>
-                </Routes>
-              </Suspense>
-            </BrowserRouter>
-          </SocketProvider>
+                </Route>
+              </Routes>
+            </Suspense>
+          </BrowserRouter>
           <Toaster />
         </AuthProvider>
       </QueryClientProvider>

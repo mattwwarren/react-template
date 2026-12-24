@@ -106,7 +106,7 @@ describe('OryFlowPage session verification', () => {
       release = resolve
     })
     const failing = () => new HttpResponse(null, { status: 500 })
-    const { view } = await submitThenVerify('login', [
+    const { view, writes } = await submitThenVerify('login', [
       failing,
       async () => {
         checks += 1
@@ -124,6 +124,19 @@ describe('OryFlowPage session verification', () => {
     release()
     expect(await view.findByRole('heading', { name: 'Users' })).toBeInTheDocument()
     expect(checks).toBe(1)
+    expect(writes.count).toBe(1)
+  })
+
+  it('recovers from a transport failure without writing again', async () => {
+    const { view, writes } = await submitThenVerify('login', [
+      () => HttpResponse.error(),
+      sessionResponse,
+    ])
+
+    await view.user.click(await view.findByRole('button', { name: /retry verification/i }))
+
+    expect(await view.findByRole('heading', { name: 'Users' })).toBeInTheDocument()
+    expect(writes.count).toBe(1)
   })
 
   it('announces a repeated retry failure by inserting the alert again', async () => {
@@ -132,7 +145,7 @@ describe('OryFlowPage session verification', () => {
       release = resolve
     })
     const failing = () => new HttpResponse(null, { status: 500 })
-    const { view } = await submitThenVerify('login', [
+    const { view, writes } = await submitThenVerify('login', [
       failing,
       async () => {
         await held
@@ -147,6 +160,32 @@ describe('OryFlowPage session verification', () => {
     release()
     const second = await view.findByRole('alert')
     expect(second).toHaveTextContent(/could not verify your ory session/i)
+    expect(second).not.toBe(first)
+    expect(writes.count).toBe(1)
+  })
+
+  it('announces a repeated initial verification failure again', async () => {
+    let release: () => void = () => {}
+    const held = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    let checks = 0
+    server.use(
+      http.get(WHOAMI, async () => {
+        checks += 1
+        if (checks > 1) await held
+        return new HttpResponse(null, { status: 500 })
+      })
+    )
+    const view = renderOry('/login')
+    const first = await view.findByRole('alert')
+
+    await view.user.click(view.getByRole('button', { name: /retry verification/i }))
+
+    expect(view.queryByRole('alert')).not.toBeInTheDocument()
+    release()
+    const second = await view.findByRole('alert')
+    expect(second).toHaveTextContent(/verify/i)
     expect(second).not.toBe(first)
   })
 

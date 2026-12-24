@@ -1,0 +1,221 @@
+import { useCallback, useEffect, useRef } from 'react'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
+import {
+  createUncachedOryClient,
+  isOryRecoverySession,
+  type OryActivationOperation,
+} from '@/auth/oryActivation'
+import { SESSION_CHANGED } from '@/auth/oryActivationMessages'
+import { LoadingSpinner } from '@/components/shared'
+import { Button } from '@/components/ui/button'
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { type OrySavedPassword, useOryActivation } from '@/hooks/useOryActivation'
+import { OryExit } from './components/OryExit'
+import { OryForm } from './components/OryForm'
+
+interface OryActivationPageProps {
+  operation: OryActivationOperation
+}
+
+export function OryActivationPage({ operation }: OryActivationPageProps): React.ReactElement {
+  const location = useLocation()
+  return (
+    <OryActivationScreen
+      key={`${operation}:${location.key}:${location.search}`}
+      operation={operation}
+    />
+  )
+}
+
+function OryActivationScreen({ operation }: OryActivationPageProps): React.ReactElement {
+  const location = useLocation()
+  const navigate = useNavigate()
+  const formRef = useRef<HTMLFormElement | null>(null)
+  const flowId = new URLSearchParams(location.search).get('flow')
+  const navigateToSettings = useCallback(
+    async (nextFlowId: string): Promise<void> => {
+      const session = await (await createUncachedOryClient()).toSession()
+      if (!isOryRecoverySession(session, session.identity?.id ?? null)) {
+        throw new Error('The invitation was not verified. Ask the operator for a new invitation.')
+      }
+      formRef.current?.reset()
+      navigate(`/settings?flow=${encodeURIComponent(nextFlowId)}`, { replace: true })
+    },
+    [navigate]
+  )
+  const navigateToLogin = useCallback(
+    (saved: OrySavedPassword): void => {
+      navigate('/login', { replace: true, state: saved ? { passwordSet: saved } : null })
+    },
+    [navigate]
+  )
+  const restartSettings = useCallback(
+    async (nextFlowId: string): Promise<void> => {
+      navigate(`/settings?flow=${encodeURIComponent(nextFlowId)}`, {
+        replace: true,
+        state: { formReset: true },
+      })
+    },
+    [navigate]
+  )
+  const activation = useOryActivation(
+    operation,
+    flowId,
+    formRef,
+    navigateToLogin,
+    navigateToSettings,
+    restartSettings,
+    location.state?.formReset === true
+      ? 'Nothing was changed because the form was out of date. Enter your new password again.'
+      : null
+  )
+
+  useEffect(() => {
+    const params = new URLSearchParams(location.search)
+    let changed = false
+    for (const name of ['token', 'recovery_token', 'code']) {
+      if (params.has(name)) {
+        params.delete(name)
+        changed = true
+      }
+    }
+    if (changed) {
+      const query = params.toString()
+      navigate(`${location.pathname}${query ? `?${query}` : ''}`, {
+        replace: true,
+        state: location.state,
+      })
+    }
+  }, [location.pathname, location.search, location.state, navigate])
+
+  const saved = activation.phase === 'form' && activation.isAlreadySaved
+  const isTerminal = activation.phase !== 'form' || activation.fatalError !== null
+  const title = saved
+    ? 'Password saved'
+    : operation === 'recovery'
+      ? 'Redeem invitation'
+      : 'Set your password'
+  const formDescription =
+    operation === 'recovery'
+      ? 'Enter the recovery code from the invitation issued by your operator.'
+      : 'Choose a password for your account.'
+  const description = saved ? 'Your password is set.' : isTerminal ? null : formDescription
+  const heading = useRef<HTMLHeadingElement>(null)
+
+  useEffect(() => {
+    if (document.activeElement === document.body) heading.current?.focus()
+  })
+
+  return (
+    <main className="flex min-h-screen items-center justify-center bg-muted/40 p-4">
+      <Card className="flex w-full min-w-0 max-w-md flex-col break-words">
+        <CardHeader className="space-y-2 text-center">
+          <CardTitle>
+            <h1 ref={heading} tabIndex={-1} className="focus:outline-none">
+              {activation.phase === 'cleanup' ? 'Finishing invitation setup' : title}
+            </h1>
+          </CardTitle>
+          {description ? <CardDescription>{description}</CardDescription> : null}
+        </CardHeader>
+        {/* Mounted while empty so screen readers announce the text when it arrives. */}
+        <p
+          className={saved ? 'px-6 pb-6 text-center text-sm text-muted-foreground' : 'sr-only'}
+          role="status"
+          aria-live="polite"
+        >
+          {activation.isLoading
+            ? 'Loading invitation details…'
+            : activation.isSubmitting
+              ? activation.phase === 'cleanup' || saved
+                ? 'Ending the temporary invitation session…'
+                : 'Working…'
+              : saved
+                ? activation.fatalError
+                : activation.phase === 'complete'
+                  ? 'Invitation setup complete. Sign in with your new password.'
+                  : ''}
+        </p>
+        <CardContent className="space-y-5">
+          {activation.isLoading ? (
+            <div className="flex justify-center" role="status">
+              <LoadingSpinner />
+              <span className="sr-only">Loading invitation details…</span>
+            </div>
+          ) : activation.phase === 'session-changed' ? (
+            <div className="space-y-4">
+              <p className="text-sm text-destructive-text" role="alert">
+                {[activation.savedNotice, SESSION_CHANGED].filter(Boolean).join(' ')}
+              </p>
+              <Link
+                className="inline-flex min-h-11 items-center text-sm font-medium text-primary underline"
+                to="/login"
+              >
+                Go to sign in
+              </Link>
+            </div>
+          ) : activation.phase === 'cleanup' ? (
+            <div className="space-y-4">
+              <p className="text-sm text-muted-foreground" role="status">
+                {activation.savedNotice}{' '}
+                {activation.signOutError ??
+                  'Ending the temporary invitation session before sign-in.'}
+              </p>
+              {activation.signOutError && !activation.isSubmitting ? (
+                <Button className="min-h-11 w-full" onClick={() => void activation.retryCleanup()}>
+                  Retry cleanup
+                </Button>
+              ) : null}
+            </div>
+          ) : activation.phase === 'complete' ? (
+            <Button asChild className="min-h-11 w-full">
+              <Link to="/login">Sign in</Link>
+            </Button>
+          ) : activation.fatalError ? (
+            <div className="space-y-4">
+              {saved ? null : (
+                <p className="text-sm text-destructive-text" role="alert">
+                  {activation.fatalError}
+                </p>
+              )}
+              {activation.signOutError ? (
+                <p className="text-sm text-destructive-text" role="alert">
+                  {activation.signOutError}
+                </p>
+              ) : null}
+              {activation.canRetryLoad ? (
+                <Button className="min-h-11 w-full" onClick={activation.retryLoad}>
+                  Try again
+                </Button>
+              ) : null}
+              <OryExit
+                exit={activation.exit}
+                isBusy={activation.isSubmitting}
+                onEndSession={() => void activation.endSession()}
+                onRetry={activation.retryExit}
+              />
+            </div>
+          ) : activation.flow ? (
+            <>
+              <OryForm
+                flow={activation.flow}
+                formRef={formRef}
+                isSubmitting={activation.isSubmitting}
+                error={activation.formError}
+                onSubmit={() => void activation.submit()}
+              />
+              <p className="text-center text-sm text-muted-foreground">
+                Need an invitation? Contact your operator.
+              </p>
+            </>
+          ) : (
+            <p className="text-sm text-destructive-text" role="alert">
+              Use an invitation issued by your operator to continue.
+            </p>
+          )}
+        </CardContent>
+      </Card>
+    </main>
+  )
+}
+
+export default OryActivationPage

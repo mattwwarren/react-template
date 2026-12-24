@@ -16,6 +16,10 @@ export function isLocalOryMode(): boolean {
   )
 }
 
+export function isLocalOryRegistrationEnabled(): boolean {
+  return isLocalOryMode() && import.meta.env.VITE_ORY_REGISTRATION_ENABLED === 'true'
+}
+
 export function getOryConfig(): OryConfig {
   const configuredUrl = import.meta.env.VITE_ORY_SDK_URL?.trim()
   if (!configuredUrl) throw new OryConfigError(SDK_URL_REQUIRED)

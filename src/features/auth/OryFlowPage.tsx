@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, Navigate, useLocation } from 'react-router-dom'
-import type { OryFlowMode } from '@/auth/oryForm'
+import { isLocalOryRegistrationEnabled } from '@/auth/oryConfig'
+import { ORY_EARLIER_PASSWORD_SAVED, type OryFlowMode } from '@/auth/oryForm'
 import { type OrySessionCheckOutcome, recheckOrySession } from '@/auth/providers/ory'
 import { useAuth } from '@/auth/useAuth'
 import { LoadingSpinner } from '@/components/shared'
@@ -53,10 +54,12 @@ function OryFlowScreen({ mode }: OryFlowPageProps): React.ReactElement {
   const location = useLocation()
   const formRef = useRef<HTMLFormElement | null>(null) as OryFlowFormHandle
   const flowId = new URLSearchParams(location.search).get('flow')
-  const { isAuthenticated, isLoading: isCheckingSession } = useAuth()
-  // Latches: later rechecks set the store loading again and must not unmount the form.
-  const [sessionChecked, setSessionChecked] = useState(false)
-  if (!isCheckingSession && !sessionChecked) setSessionChecked(true)
+  const { isAuthenticated, isLoading: isCheckingSession, error: authError } = useAuth()
+  const [initialCheckState, setInitialCheckState] = useState<'pending' | 'ready' | 'failed'>(
+    'pending'
+  )
+  const [initialCheckError, setInitialCheckError] = useState<string | null>(null)
+  const initialCheckResolved = useRef(false)
   const [verifying, setVerifying] = useState(false)
   const verifySession = useCallback(async () => {
     setVerifying(true)
@@ -66,7 +69,13 @@ function OryFlowScreen({ mode }: OryFlowPageProps): React.ReactElement {
       setVerifying(false)
     }
   }, [])
-  const flow = useOryFlow(mode, flowId, formRef, sessionChecked && !isAuthenticated, verifySession)
+  const flow = useOryFlow(
+    mode,
+    flowId,
+    formRef,
+    initialCheckState === 'ready' && !isAuthenticated,
+    verifySession
+  )
   const mounted = useRef(false)
   const [complete, setComplete] = useState(false)
   const [completeMessage, setCompleteMessage] = useState<string | null>(null)
@@ -78,6 +87,13 @@ function OryFlowScreen({ mode }: OryFlowPageProps): React.ReactElement {
   // Kratos refused a flow for a session that the check then could not find.
   const [sessionLost, setSessionLost] = useState(false)
   const sessionExists = flow.sessionExists
+
+  useEffect(() => {
+    if (isCheckingSession || initialCheckResolved.current) return
+    initialCheckResolved.current = true
+    setInitialCheckState(authError ? 'failed' : 'ready')
+    setInitialCheckError(authError)
+  }, [authError, isCheckingSession])
 
   // Late submit and session results from a replaced screen are dropped.
   useEffect(() => {
@@ -159,6 +175,23 @@ function OryFlowScreen({ mode }: OryFlowPageProps): React.ReactElement {
     else settleSubmission(session)
   }
 
+  async function retryInitialVerification(): Promise<void> {
+    setVerifying(true)
+    setInitialCheckError(null)
+    try {
+      const session = await recheckOrySession()
+      if (!mounted.current || session.status === 'superseded') return
+      if (session.status === 'failed') {
+        setInitialCheckState('failed')
+        setInitialCheckError(session.message)
+      } else {
+        setInitialCheckState('ready')
+      }
+    } finally {
+      setVerifying(false)
+    }
+  }
+
   function startOver(): void {
     setSessionLost(false)
     flow.restart()
@@ -170,22 +203,25 @@ function OryFlowScreen({ mode }: OryFlowPageProps): React.ReactElement {
   const otherLabel = mode === 'login' ? 'Create account' : 'Sign in'
   const otherText = mode === 'login' ? 'New to this app?' : 'Already have an account?'
 
-  const isLoading = !sessionChecked || flow.isLoading
+  const isLoading =
+    initialCheckState === 'pending' || (initialCheckState === 'ready' && flow.isLoading)
   const view = isLoading
     ? 'loading'
     : complete
       ? 'complete'
       : flow.unknownOutcome
         ? 'unknown'
-        : flow.fatalError
-          ? 'fatal'
-          : verificationFailed
-            ? 'unverified'
-            : sessionLost
-              ? 'session-lost'
-              : sessionExists
-                ? 'checking'
-                : 'form'
+        : initialCheckState === 'failed'
+          ? 'initial-verification-failed'
+          : flow.fatalError
+            ? 'fatal'
+            : verificationFailed
+              ? 'unverified'
+              : sessionLost
+                ? 'session-lost'
+                : sessionExists
+                  ? 'checking'
+                  : 'form'
   const headingRef = useRef<HTMLHeadingElement>(null)
 
   // A swapped view unmounts the focused control; keep focus off the body.
@@ -195,7 +231,15 @@ function OryFlowScreen({ mode }: OryFlowPageProps): React.ReactElement {
 
   if (isAuthenticated) return <Navigate to={safeReturnTo(location.state)} replace />
 
-  const statusText = isLoading
+  // Activation passes a flag, never wording, so only this fixed sentence can be shown.
+  const saved = mode === 'login' ? location.state?.passwordSet : undefined
+  const passwordNotice =
+    saved === 'earlier'
+      ? `${ORY_EARLIER_PASSWORD_SAVED} Sign in with the earlier password.`
+      : saved === 'current'
+        ? 'Password set. Sign in with your new password.'
+        : null
+  const progressText = isLoading
     ? `Loading ${mode === 'login' ? 'sign-in' : 'registration'} options…`
     : verifying
       ? 'Checking your session…'
@@ -206,6 +250,7 @@ function OryFlowScreen({ mode }: OryFlowPageProps): React.ReactElement {
             ? 'Signing in…'
             : 'Creating your account…'
           : null
+  const statusText = progressText ?? passwordNotice
 
   return (
     <main className="flex min-h-screen items-center justify-center bg-muted/40 p-4">
@@ -228,7 +273,7 @@ function OryFlowScreen({ mode }: OryFlowPageProps): React.ReactElement {
           className={cn(
             !statusText && 'sr-only',
             statusText && 'px-6 pb-6 text-center text-sm text-muted-foreground',
-            !complete && 'order-last'
+            !complete && !(passwordNotice && !progressText) && 'order-last'
           )}
           role="status"
         >
@@ -245,6 +290,22 @@ function OryFlowScreen({ mode }: OryFlowPageProps): React.ReactElement {
                 Sign in
               </Link>
             </Button>
+          ) : initialCheckState === 'failed' ? (
+            <div className="space-y-4">
+              {/* Removed while retrying, so an identical failure is announced again. */}
+              {initialCheckError ? (
+                <p className="text-sm text-destructive-text" role="alert">
+                  {initialCheckError}
+                </p>
+              ) : null}
+              <Button
+                className="min-h-11 w-full aria-disabled:opacity-50"
+                aria-disabled={busy || verifying}
+                onClick={() => void exclusively(retryInitialVerification)}
+              >
+                Retry verification
+              </Button>
+            </div>
           ) : flow.unknownOutcome ? (
             <div className="space-y-4">
               <p className="text-sm text-destructive-text" role="alert">
@@ -300,16 +361,18 @@ function OryFlowScreen({ mode }: OryFlowPageProps): React.ReactElement {
                 error={flow.submitError}
                 onSubmit={() => void exclusively(finishSubmission)}
               />
-              <p className="text-center text-sm text-muted-foreground">
-                {otherText}{' '}
-                <Link
-                  className="inline-flex min-h-11 items-center font-medium text-primary underline underline-offset-4"
-                  to={otherPath}
-                  state={location.state}
-                >
-                  {otherLabel}
-                </Link>
-              </p>
+              {mode === 'registration' || isLocalOryRegistrationEnabled() ? (
+                <p className="text-center text-sm text-muted-foreground">
+                  {otherText}{' '}
+                  <Link
+                    className="inline-flex min-h-11 items-center font-medium text-primary underline underline-offset-4"
+                    to={otherPath}
+                    state={location.state}
+                  >
+                    {otherLabel}
+                  </Link>
+                </p>
+              ) : null}
             </>
           ) : null}
           {completeMessage && !complete && !verificationFailed ? (

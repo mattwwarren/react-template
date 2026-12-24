@@ -1,44 +1,6 @@
 # shellcheck shell=bash
 # Build minimal as a fresh, explicitly selected subset of the shared demo staging tree.
 
-template_demo_optional_auth_sdk_fallback() {
-    local config_path="$1"
-    python3 - "${config_path}" <<'PY'
-import sys
-from pathlib import Path
-
-path = Path(sys.argv[1])
-text = path.read_text(encoding="utf-8")
-anchor = "function getDevApiTarget(apiUrl: string | undefined): string {"
-plugin = r'''const optionalAuthSdkPrefix = '\0react-template-optional-auth:'
-const optionalAuthSdkFallback: import('vite').Plugin = {
-  name: 'react-template-optional-auth-sdk-fallback',
-  enforce: 'pre',
-  apply: 'serve',
-  async resolveId(source, importer) {
-    if (!optionalAuthSdks.includes(source)) return null
-    const resolved = await this.resolve(source, importer, { skipSelf: true })
-    return resolved ?? `${optionalAuthSdkPrefix}${source}`
-  },
-  load(id) {
-    if (!id.startsWith(optionalAuthSdkPrefix)) return null
-    const specifier = id.slice(optionalAuthSdkPrefix.length)
-    // The providers match "Cannot find module" to show their install instructions.
-    return `throw new Error(${JSON.stringify(`Cannot find module '${specifier}' (optional auth SDK is not installed)`)})`
-  },
-}
-
-'''
-if text.count(anchor) != 1 or text.count("      react(),\n") != 1:
-    raise SystemExit("expected one Vite config plugin insertion point")
-if "react-template-optional-auth-sdk-fallback" in text:
-    raise SystemExit("optional auth SDK fallback already exists in Vite config")
-text = text.replace(anchor, plugin + anchor)
-text = text.replace("    plugins: [\n      react(),\n", "    plugins: [\n      optionalAuthSdkFallback,\n      react(),\n")
-path.write_text(text, encoding="utf-8")
-PY
-}
-
 prepare_profile_root() {
     local project_root="$1" output_root="$2" config="${2}/copier.yaml"
     cp "${project_root}/copier.yaml" "${config}"
@@ -187,7 +149,14 @@ for name in ("test:e2e:ory", "test:integration", "docker:dev", "docker:build", "
     text, count = re.subn(rf'^\s*"{re.escape(name)}":.*\n', "", text, flags=re.M)
     if count != 1:
         raise SystemExit(f"expected one {name} script to remove from minimal package")
-for name in ("@ory/client-fetch", "socket.io-client", "@faker-js/faker"):
+for name in ("generate:ory-sdk-types", "check:ory-sdk-types"):
+    text, count = re.subn(rf'^\s*"{re.escape(name)}":.*\n', "", text, flags=re.M)
+    if count != 1:
+        raise SystemExit(f"expected one {name} script to remove from minimal package")
+text, count = re.subn(r'^\{% if [^\n]*%\}\n\s*"@ory/client-fetch":.*\n\{% endif %\}\n', "", text, flags=re.M)
+if count != 1:
+    raise SystemExit("expected one conditional @ory/client-fetch dependency to remove from minimal package")
+for name in ("socket.io-client", "@faker-js/faker"):
     text, count = re.subn(rf'^\s*"{re.escape(name)}":.*\n', "", text, flags=re.M)
     if count != 1:
         raise SystemExit(f"expected one {name} dependency to remove from minimal package")
@@ -196,28 +165,50 @@ package.write_text(text, encoding="utf-8")
 for path in (".env.development.jinja", ".env.example.jinja", ".env.production"):
     file = root / path
     lines = file.read_text(encoding="utf-8").splitlines()
-    kept = [line for line in lines if not line.startswith(("VITE_AUTH_PROVIDER=", "VITE_ORY_HOSTED_UI=", "VITE_WS_URL="))]
+    kept = [line for line in lines if not line.startswith((
+        "VITE_AUTH_PROVIDER=", "VITE_ORY_HOSTED_UI=", "VITE_ORY_REGISTRATION_ENABLED=",
+        "# Local Ory screens only", "VITE_WS_URL=",
+    ))]
     file.write_text("\n".join(kept) + "\n", encoding="utf-8")
 
 # Local Ory screens and their isolated E2E run are demo-only.
 replace_once("src/main.tsx", "import { isLocalOryMode } from './auth/oryConfig'\n", "")
 replace_once("src/main.tsx", "    quiet: isLocalOryMode(),\n", "")
-replace_once(
-    "scripts/ci-local.sh",
-    """    if [[ "$shard" == 1/* ]]; then
-      run_timed 'e2e: playwright Ory flows' npm run test:e2e:ory
-    fi
-""",
-    "",
-)
-replace_once("scripts/ci-local.sh", "    run_timed 'e2e: playwright Ory flows' npm run test:e2e:ory\n", "")
+gate = root / "scripts/ci-local.sh"
+gate_text = gate.read_text(encoding="utf-8")
+for pattern, expected_count in (
+    (r"^has_ory_sdk_dependency\(\) \{\n.*?^\}\n\n", 1),
+    (r"^  if has_ory_sdk_dependency; then\n    run 'Ory SDK.*?^  fi\n", 1),
+    (r'^    if \[\[ "\$shard" == 1/\* \]\]; then\n      if has_ory_sdk_dependency; then\n.*?^      fi\n    fi\n', 1),
+    (r"^    if has_ory_sdk_dependency; then\n      run_timed .*?^    fi\n", 1),
+):
+    gate_text, count = re.subn(pattern, "", gate_text, flags=re.M | re.S)
+    if count != expected_count:
+        raise SystemExit(f"expected {expected_count} Ory gate block(s) matching {pattern!r}, found {count}")
+gate.write_text(gate_text, encoding="utf-8")
+(root / "scripts/ory-sdk-types.mjs").unlink()
 (root / "playwright.config.ts.jinja").write_text(
     "import { createPlaywrightConfig } from './tests/playwright-server.ts'\n\n"
     "export default createPlaywrightConfig('mock')\n",
     encoding="utf-8",
 )
 
-replace_once("tsconfig.app.json", '"include": ["src", "tests/types/task-events.spec.ts"],', '"include": ["src"],')
+replace_once(
+    "tsconfig.app.json",
+    '"include": ["src", "tests/types/task-events.spec.ts", "tests/types/ory-sdk.spec.ts"],',
+    '"include": ["src"],',
+)
+replace_once(
+    "tsconfig.app.json",
+    """      "@/*": ["./src/*"],
+      "@ory/client-fetch": [
+        "./node_modules/@ory/client-fetch/dist/index.d.ts",
+        "./tests/types/ory-sdk-fallback.d.ts"
+      ]
+""",
+    """      "@/*": ["./src/*"]
+""",
+)
 
 vitest = root / "vitest.config.ts"
 vitest_text = vitest.read_text(encoding="utf-8")
@@ -236,6 +227,9 @@ if count != 1:
 vitest_text, count = re.subn(r"^\s*optionalAuthSdkResolver,\n", "", vitest_text, flags=re.M)
 if count != 1:
     raise SystemExit("expected optional auth SDK Vitest resolver plugin")
+if vitest_text.count("    exclude: realOrySdkSuites,\n") != 1:
+    raise SystemExit("expected the SDK-free Vitest suite exclusion")
+vitest_text = vitest_text.replace("    exclude: realOrySdkSuites,\n", "")
 include = '''    include: [
       'src/**/*.{test,spec}.{js,mjs,cjs,ts,mts,cts,jsx,tsx}',
     ],'''
@@ -264,7 +258,7 @@ if count != 1:
 vite_text, count = re.subn(
     r"// These SDKs are installed only for the selected auth provider, so skip packages\n"
     r"// that may be absent during Vite's dev dependency scan and keep them external in builds\.\n"
-    r"const optionalAuthSdks = \[.*?\]\n\n",
+    r"(?:const manifestValue: .*?\n)?const optionalAuthSdks = \[.*?\n\]\n\n",
     "",
     vite_text,
     count=1,
@@ -279,6 +273,10 @@ for old in (
     if vite_text.count(old) != 1:
         raise SystemExit(f"expected optional auth SDK Vite config: {old!r}")
     vite_text = vite_text.replace(old, "")
+manifest_import = "import { readFileSync, realpathSync } from 'node:fs'\n"
+if vite_text.count(manifest_import) != 1:
+    raise SystemExit("expected the Vite manifest reader import")
+vite_text = vite_text.replace(manifest_import, "import { realpathSync } from 'node:fs'\n")
 vite.write_text(vite_text, encoding="utf-8")
 
 ci = root / ".github/workflows/ci.yml"
@@ -290,6 +288,12 @@ ci.write_text(ci_text[:ci_text.index(marker)].rstrip() + "\n", encoding="utf-8")
 
 smoke = root / "tests/smoke/dev-start.spec.ts"
 smoke_text = smoke.read_text(encoding="utf-8")
+smoke_import = "import { copyFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises'\n"
+if smoke_text.count(smoke_import) != 1:
+    raise SystemExit("expected the smoke filesystem import")
+smoke_text = smoke_text.replace(
+    smoke_import, "import { copyFile, mkdir, rm, writeFile } from 'node:fs/promises'\n"
+)
 demo_tests = list(re.finditer(r"^// demo-profile:start\n.*?^// demo-profile:end\n", smoke_text, re.M | re.S))
 if len(demo_tests) != 2:
     raise SystemExit("expected the demo-only login and optional-SDK smoke tests")

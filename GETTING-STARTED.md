@@ -54,7 +54,17 @@ Browser requests use same-origin `/api/...`; Vite strips the prefix before proxy
 
 ### Sign-in provider
 
-The demo defaults to mock sign-in. Choices `ory`, `auth0`, `keycloak` and `cognito` select their own sign-in UI and require public configuration. The Ory SDK is installed; the others need their optional SDK. For Ory, `ory_hosted_ui=false` selects the local login and registration screens. See [CONFIGURATION-GUIDE.md](CONFIGURATION-GUIDE.md). Production authentication requires separate configuration.
+The demo defaults to mock sign-in. Choices `ory`, `auth0`, `keycloak` and `cognito` select their own sign-in UI and require public configuration. Generated Ory projects install `@ory/client-fetch@1.22.66`; other generated profiles leave it out. For Ory, `ory_hosted_ui=false` selects local login, recovery and settings screens. Registration stays hidden unless `ory_registration_enabled=true`. See [CONFIGURATION-GUIDE.md](CONFIGURATION-GUIDE.md). Production authentication requires separate configuration.
+
+With local Ory, the operator sends an invitation handoff. Open `/recovery` to
+enter its code or follow the issued link, set a password on `/settings`, then
+sign in at `/login`. Activation returns to login only after its temporary
+recovery session ends. If another tab replaces that session, activation stops
+and leaves the current sign-in and organization selection alone. A cleanup
+retry checks that the original session is still current; it never repeats the
+password update or signs out a replacement. Keep signup disabled for
+invite-only deployments. An existing deployment that needs public signup must
+opt in explicitly.
 
 ### Deployment
 
@@ -84,6 +94,8 @@ Use `npm run dev` for the selected MSW default, or set `VITE_USE_MOCKS=false` fo
 | `npm run lint` | Run Biome |
 | `npm run generate:types` | Generate types from the bundled OpenAPI subset |
 | `npm run check:types` | Verify the API snapshot without changing it |
+| `npm run generate:ory-sdk-types` | Refresh the Ory SDK 1.22.66 type-only snapshot | <!-- demo-row -->
+| `npm run check:ory-sdk-types` | Check the Ory SDK snapshot and consumer contract | <!-- demo-row -->
 | `npm run test:integration` | Run backend integration tests against DevSpace | <!-- demo-row -->
 | `npm run docker:dev` | Build the development image | <!-- demo-row -->
 | `npm run docker:prod` | Build the production image | <!-- demo-row -->
