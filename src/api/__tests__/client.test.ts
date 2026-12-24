@@ -178,13 +178,14 @@ describe('API client', () => {
     const loadApiBase = async (dev: boolean, apiUrl?: string) => {
       vi.unstubAllEnvs()
       vi.stubEnv('DEV', dev)
-      if (apiUrl !== undefined) vi.stubEnv('VITE_API_URL', apiUrl)
+      vi.stubEnv('VITE_API_URL', apiUrl)
       vi.resetModules()
       return (await import('../client')).API_BASE_URL
     }
 
-    it.each([undefined, ''] as const)('keeps development on /api with API URL %s', async (apiUrl) =>
-      expect(await loadApiBase(true, apiUrl)).toBe('/api')
+    it.each([undefined, '', 'https://api.example.test/v1'] as const)(
+      'keeps development on /api with API URL %s',
+      async (apiUrl) => expect(await loadApiBase(true, apiUrl)).toBe('/api')
     )
 
     it('resolves an explicit production API base and trims trailing slashes', async () => {
