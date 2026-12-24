@@ -4,8 +4,17 @@ import type userEvent from '@testing-library/user-event'
 import { delay, HttpResponse, http } from 'msw'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { getSelectedOrganization, setSelectedOrganization } from '@/lib/organization'
-import { getOryMockCounts, resetOryMocks } from '@/mocks/handlers/ory'
-import { cleanupOry, RECOVERY_FLOW, renderOryActivation, stubOryEnv } from '@/test/ory'
+import fixture from '@/mocks/fixtures/ory.json'
+import { getOryMockCounts, queueOrySessionIds, resetOryMocks } from '@/mocks/handlers/ory'
+import {
+  cleanupOry,
+  RECOVERY_FLOW,
+  renderOryActivation,
+  SDK_URL,
+  SETTINGS_FLOW,
+  SETTINGS_UPDATE,
+  stubOryEnv,
+} from '@/test/ory'
 import { server } from '@/test/setup'
 
 const RECOVERY_ID = 'synthetic-recovery-flow-123'
@@ -84,6 +93,67 @@ describe('Ory invite activation', () => {
       logoutFlowCreations: 2,
       logoutCompletionRequests: 2,
       logoutCompletions: 1,
+    })
+  })
+
+  it.each([
+    [403, 'security_csrf_violation'],
+    [403, 'session_refresh_required'],
+    [410, 'self_service_flow_expired'],
+  ])('stops offering the password form after a %i %s rejection', async (status, id) => {
+    server.use(http.post(SETTINGS_UPDATE, () => HttpResponse.json({ error: { id } }, { status })))
+    const view = renderOryActivation(`/recovery?flow=${RECOVERY_ID}`)
+    await redeemCode(view.user)
+    await setPassword(view.user, ACTIVATION_PASSWORD)
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(/password was not changed/i)
+    expect(screen.queryByLabelText(/^password$/i)).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /return to sign in/i })).toBeInTheDocument()
+    expect(getOryMockCounts().logoutFlowCreations).toBe(0)
+  })
+
+  it('reports an interrupted activation when the reloaded settings flow already succeeded', async () => {
+    server.use(
+      http.get(SETTINGS_FLOW, () =>
+        HttpResponse.json({
+          ...fixture.settingsSuccess,
+          ui: {
+            ...fixture.settingsSuccess.ui,
+            action: `${SDK_URL}/self-service/settings?flow=next`,
+          },
+        })
+      )
+    )
+    renderOryActivation('/settings?flow=synthetic-settings-flow-456')
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(/activation was interrupted/i)
+    expect(screen.queryByLabelText(/^password$/i)).not.toBeInTheDocument()
+  })
+
+  // Each entry lists the session reads after the password is submitted: the pre-write check,
+  // then the cleanup reads in order.
+  it.each([
+    ['before the cleanup retry', ['same', 'same', 'same', 'same', 'other'], CLEANUP_RETRY_PASSWORD],
+    ['between logout creation and completion', ['same', 'same', 'other'], ACTIVATION_PASSWORD],
+  ])('leaves a session replaced %s signed in', async (_when, reads, password) => {
+    setSelectedOrganization('org-original')
+    const view = renderOryActivation(`/recovery?flow=${RECOVERY_ID}`)
+    await redeemCode(view.user)
+    const ids = reads.map((read) =>
+      read === 'other' ? 'synthetic-replacement-session-222' : 'synthetic-recovery-session-111'
+    )
+    queueOrySessionIds(ids)
+    await setPassword(view.user, password)
+    if (password === CLEANUP_RETRY_PASSWORD) {
+      await view.user.click(await screen.findByRole('button', { name: /retry cleanup/i }))
+    }
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(/sign-in changed during activation/i)
+    expect(getSelectedOrganization()).toBe('org-original')
+    expect(getOryMockCounts()).toMatchObject({
+      passwordSubmissions: 1,
+      logoutFlowCreations: 1,
+      logoutCompletions: 0,
     })
   })
 

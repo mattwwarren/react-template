@@ -112,6 +112,10 @@ cleanup retry checks the original session first and cannot sign out its
 replacement. Password setup is not replayed during cleanup retry. Invitation
 issuance stays in the private FastAPI #157 operator flow.
 
+If Kratos refuses the password write (its CSRF cookie changed, the session is no
+longer privileged or signed in, or the flow expired), the screen asks for a new
+invitation. Re-reading that settings flow cannot recover it.
+
 The local screens support password flows, server-provided field labels and validation, and nested identity traits (text, number and checkbox). Other methods are explained as unavailable; the form is blocked only when the password step itself is incomplete. Registration without an active session ends with an account-created confirmation and a sign-in link.
 
 For local screens also:

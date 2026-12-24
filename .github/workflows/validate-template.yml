@@ -434,6 +434,20 @@ jobs:
           git -C "$project" cat-file -e 'HEAD:src/api/generated/types.ts'
           cmp "$project/.env.example" "$project/.env.development.local"
 
+      - name: Assert a declared but missing Ory SDK fails validation
+        if: matrix.provider == 'ory'
+        run: |
+          set -euo pipefail
+          cd /tmp/test-project
+          hold="$(mktemp -d)"
+          mv node_modules/@ory/client-fetch "$hold/client-fetch"
+          trap 'mv "$hold/client-fetch" node_modules/@ory/client-fetch' EXIT
+          if output="$(npm run check:ory-sdk-types 2>&1)"; then
+            echo "SDK check passed without the declared SDK"
+            exit 1
+          fi
+          grep -F 'is not installed' <<< "$output" >/dev/null
+
       - name: Assert generated projects carry no maintainer content
         run: |
           set -euo pipefail

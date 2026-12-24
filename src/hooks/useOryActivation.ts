@@ -59,6 +59,7 @@ export function useOryActivation(
   const [bindingReady, setBindingReady] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [deadForm, setDeadForm] = useState<string | null>(null)
   const queryKey = ['ory-activation', operation, flowId ?? 'missing'] as const
   const clientQuery = useQuery<ActivationData>({
     queryKey,
@@ -76,15 +77,16 @@ export function useOryActivation(
         throw new ActivationError(
           'This invitation screen is no longer current. Open the invitation again.'
         )
+      // Kratos points a completed settings flow's action at a new flow, so check before projecting.
+      if (operation === 'settings' && String(flow.state) === 'success') {
+        throw new ActivationError(
+          'This activation was interrupted. Ask the operator for a new invitation.'
+        )
+      }
       const projected = projectOryActivationFlow(operation, flow, getOryConfig().sdkUrl)
       const requestGeneration = generation.current
 
       if (operation === 'settings') {
-        if (projected.state === 'success') {
-          throw new ActivationError(
-            'This activation was interrupted. Ask the operator for a new invitation.'
-          )
-        }
         const session = await (await createUncachedOryClient()).toSession()
         if (requestGeneration !== generation.current || !activeForm.current) {
           throw new ActivationError(
@@ -252,6 +254,15 @@ export function useOryActivation(
           markSessionChanged()
           return
         }
+        // Kratos refuses every further write to this form: a rotated CSRF cookie, an
+        // unprivileged or ended session, or an expired flow. Re-reading it cannot recover.
+        if (status === 401 || status === 403 || status === 410) {
+          formRef.current.reset()
+          setDeadForm(
+            'Your password was not changed and this form can no longer be used. Ask the operator for a new invitation.'
+          )
+          return
+        }
         try {
           const refreshed = await client.getSettingsFlowRaw({ id: data.id })
           const latest = parseOryActivationFlow(
@@ -343,13 +354,15 @@ export function useOryActivation(
     navigate(operation === 'recovery' ? '/recovery' : '/settings')
   }, [navigate, operation, queryClient, queryKey])
   const queryError = clientQuery.error
-  const fatalError = queryError
-    ? queryError instanceof ActivationError
-      ? queryError.message
-      : activationSafeMessage(oryResponseStatus(queryError))
-    : flowId
-      ? null
-      : 'Use the invitation link from your operator to continue.'
+  const fatalError = deadForm
+    ? deadForm
+    : queryError
+      ? queryError instanceof ActivationError
+        ? queryError.message
+        : activationSafeMessage(oryResponseStatus(queryError))
+      : flowId
+        ? null
+        : 'Use the invitation link from your operator to continue.'
 
   return {
     flow: data?.form ?? null,
