@@ -422,14 +422,16 @@ so its cross-template check can run against an unmodified sibling `main`.
 - Browser code calls same-origin `/api/...`. Vite strips `/api` and proxies to
   `VITE_API_URL`; an absent or empty value targets `http://localhost:8000`. Use
   `VITE_USE_MOCKS=false npm run dev` for real API traffic.
+<!-- profile:demo -->
 - Production HTTP requests use configured `VITE_API_URL` when present and
   otherwise keep `/api` on the app origin. The nginx container proxies `/api/`
   to runtime `API_URL`.
 - Socket.IO URL selection is independent: `VITE_WS_URL` wins over `VITE_API_URL`,
   then defaults to `http://localhost:8000`. Set the intended socket endpoint for
   deployed environments. The connection path is `/ws/socket.io/`.
+<!-- profile:end -->
 
-### OpenAPI export and task events
+### OpenAPI export
 
 The bundled OpenAPI snapshot supports offline `npm run generate:types` and
 `npm run check:types`. To use the FastAPI export, run
@@ -437,6 +439,9 @@ The bundled OpenAPI snapshot supports offline `npm run generate:types` and
 shared `../specs/openapi.json`. From the React project root, run
 `OPENAPI_FILE=../specs/openapi.json npm run generate:types`, then
 `OPENAPI_FILE=../specs/openapi.json npm run check:types`.
+<!-- profile:demo -->
+
+### Task events
 
 The generated event catalog supplies the task event types consumed by `useTaskEvents()`:
 
@@ -458,6 +463,7 @@ omits socket auth. React does not acquire, store, or forward JWTs. In gateway
 mode, the trusted gateway supplies the upstream JWT and FastAPI verifies
 identity and membership before joining `org:<org_id>`. A connection without a
 selected organization does not establish room access.
+<!-- profile:end -->
 
 ## Invariants (the short list)
 

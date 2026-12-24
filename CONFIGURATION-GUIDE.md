@@ -59,9 +59,12 @@ Switching from `minimal` to `demo` (`copier update --trust --data profile=demo`)
 Browser code calls same-origin `/api/...`. Vite removes `/api` and proxies the
 request to `VITE_API_URL`; when that variable is absent or empty, the
 development proxy uses `http://localhost:8000`. A nonempty target must be an
-absolute HTTP(S) URL. The production HTTP client keeps `/api` on the deployed
-app origin when its build URL is absent or empty, and nginx sends that route to
-runtime `API_URL`.
+absolute HTTP(S) URL.
+<!-- profile:demo -->
+
+The production HTTP client keeps `/api` on the deployed app origin when its
+build URL is absent or empty, and nginx sends that route to runtime `API_URL`.
+<!-- profile:end -->
 
 For a local backend:
 
