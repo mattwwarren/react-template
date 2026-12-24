@@ -24,7 +24,7 @@ NC='\033[0m' # No Color
 
 # Script directory (resolve symlinks)
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-PROJECT_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
+PROJECT_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd -P)"
 
 # Default output directory
 OUTPUT_ROOT="${1:-.templatized}"
@@ -37,6 +37,14 @@ fi
 mkdir -p "$(dirname "${OUTPUT_ROOT}")"
 OUTPUT_ROOT="$(cd "$(dirname "${OUTPUT_ROOT}")" && pwd)/$(basename "${OUTPUT_ROOT}")"
 OUTPUT_DIR="${OUTPUT_ROOT}/demo"
+
+# The output directory is deleted below, so it must never be the source tree or
+# one of its ancestors. Resolve symlinks and dot segments before comparing.
+RESOLVED_OUTPUT="$(realpath -m -- "${OUTPUT_ROOT}")"
+if [[ "${PROJECT_ROOT}/" == "${RESOLVED_OUTPUT%/}/"* ]]; then
+    echo -e "${RED}ERROR: output directory cannot be the runnable source root or one of its parents${NC}" >&2
+    exit 1
+fi
 
 echo -e "${GREEN}=== React Template - Templatization Script ===${NC}"
 echo "Source: ${PROJECT_ROOT}"
@@ -77,6 +85,7 @@ EXCLUDE_PATTERNS=(
     ".claude/cw-context.json*"
     ".claude/review-verdict.*"
     ".claude/prep-pr-state.json*"
+    ".claude/settings.local.json"
     ".claude/commands/ship-it.md"
     "*.log"
     # Template infrastructure files (not for generated projects)
@@ -99,15 +108,11 @@ EXCLUDE_PATTERNS=(
     ".claude/prep-pr-state.json*"
 )
 
-case "${OUTPUT_ROOT}" in
-    "${PROJECT_ROOT}")
-        echo -e "${RED}ERROR: output directory cannot be the runnable source root${NC}" >&2
-        exit 1
-        ;;
-    "${PROJECT_ROOT}"/*)
-        EXCLUDE_PATTERNS+=("${OUTPUT_ROOT#"${PROJECT_ROOT}/"}")
-        ;;
-esac
+# Anchored with a leading slash so an output name never excludes a same-named
+# source directory deeper in the tree.
+if [[ "${RESOLVED_OUTPUT}" == "${PROJECT_ROOT}/"* ]]; then
+    EXCLUDE_PATTERNS+=("/${RESOLVED_OUTPUT#"${PROJECT_ROOT}/"}")
+fi
 
 # Build rsync exclude arguments
 RSYNC_EXCLUDES=()
@@ -204,6 +209,9 @@ for file in "${JINJA_TEMPLATE_FILES[@]}"; do
         # Rename to .jinja
         mv "${OUTPUT_DIR}/${file}" "${OUTPUT_DIR}/${file}.jinja"
         echo "  Templated: ${file} -> ${file}.jinja"
+    else
+        echo -e "${RED}ERROR: required template input missing: ${OUTPUT_DIR}/${file}${NC}" >&2
+        exit 1
     fi
 done
 
