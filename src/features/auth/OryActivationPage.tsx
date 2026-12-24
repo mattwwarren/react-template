@@ -1,130 +1,15 @@
-import type { RecoveryFlow, Session, SettingsFlow } from '@ory/client-fetch'
 import { useCallback, useEffect, useRef } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import {
-  compareOryActivationSession,
   createUncachedOryClient,
   isOryRecoverySession,
-  type OryActivationBinding,
   type OryActivationOperation,
-  parseOryActivationFlow,
-  settingsFlowIdentity,
-  settingsTransitionFlowId,
 } from '@/auth/oryActivation'
-import { recheckOrySession } from '@/auth/providers/ory'
 import { LoadingSpinner } from '@/components/shared'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import { type OryActivationCleanupResult, useOryActivation } from '@/hooks/useOryActivation'
-import { oryResponseStatus } from '@/hooks/useOryFlow'
-import { clearSelectedOrganization, getSelectedOrganization } from '@/lib/organization'
+import { useOryActivation } from '@/hooks/useOryActivation'
 import { OryForm } from './components/OryForm'
-
-export async function reconcileOryRecovery(
-  flowId: string
-): Promise<{ kind: 'settings'; flowId: string } | { kind: 'flow'; flow: RecoveryFlow }> {
-  const client = await createUncachedOryClient()
-  const response = await client.getRecoveryFlowRaw({ id: flowId })
-  const flow = parseOryActivationFlow('recovery', await response.raw.json()) as RecoveryFlow
-  const session = await client.toSession()
-  if (
-    flow.state !== 'passed_challenge' ||
-    !isOryRecoverySession(session, session.identity?.id ?? null)
-  ) {
-    return { kind: 'flow', flow }
-  }
-  const transition = settingsTransitionFlowId(flow, window.location.origin)
-  if (transition) return { kind: 'settings', flowId: transition }
-  const settingsResponse = await client.createBrowserSettingsFlowRaw({})
-  const settings = parseOryActivationFlow(
-    'settings',
-    await settingsResponse.raw.json()
-  ) as SettingsFlow
-  if (settingsFlowIdentity(settings) !== session.identity?.id)
-    throw new Error('The invitation session did not match the password flow.')
-  return { kind: 'settings', flowId: settings.id }
-}
-
-async function cleanupOryActivation(
-  binding: OryActivationBinding,
-  isCurrent: () => boolean
-): Promise<OryActivationCleanupResult> {
-  try {
-    const client = await createUncachedOryClient()
-    if (!isCurrent()) return { status: 'superseded' }
-    const readSession = async (): Promise<Session | null> => {
-      try {
-        return await client.toSession()
-      } catch (failure) {
-        if (oryResponseStatus(failure) === 401) return null
-        throw failure
-      }
-    }
-    const first = await readSession()
-    if (!isCurrent()) return { status: 'superseded' }
-    if (first && compareOryActivationSession(binding, first) !== 'match')
-      return { status: 'session-changed' }
-    if (first) {
-      const logout = await client.createBrowserLogoutFlow()
-      if (!isCurrent()) return { status: 'superseded' }
-      if (!logout.logout_token)
-        return { status: 'failed', message: 'The sign-out flow was incomplete. Retry cleanup.' }
-      const beforeCompletion = await readSession()
-      if (!isCurrent()) return { status: 'superseded' }
-      if (beforeCompletion && compareOryActivationSession(binding, beforeCompletion) !== 'match')
-        return { status: 'session-changed' }
-      if (beforeCompletion) {
-        try {
-          await client.updateLogoutFlow({ token: logout.logout_token })
-        } catch {
-          const afterFailure = await readSession()
-          if (!isCurrent()) return { status: 'superseded' }
-          if (afterFailure && compareOryActivationSession(binding, afterFailure) !== 'match')
-            return { status: 'session-changed' }
-          if (afterFailure)
-            return { status: 'failed', message: 'Sign-out could not be verified. Retry cleanup.' }
-        }
-      }
-    }
-
-    const ordered = await recheckOrySession()
-    if (!isCurrent()) return { status: 'superseded' }
-    if (ordered.status === 'authenticated') {
-      const current = await readSession()
-      if (!isCurrent()) return { status: 'superseded' }
-      if (current && compareOryActivationSession(binding, current) !== 'match')
-        return { status: 'session-changed' }
-      return { status: 'failed', message: 'The invitation session is still active. Retry cleanup.' }
-    }
-    if (ordered.status !== 'signed-out')
-      return {
-        status: 'failed',
-        message:
-          ordered.status === 'failed'
-            ? ordered.message
-            : 'Sign-out verification changed. Retry cleanup to continue.',
-      }
-    const finalRead = await readSession()
-    if (!isCurrent()) return { status: 'superseded' }
-    if (finalRead && compareOryActivationSession(binding, finalRead) !== 'match')
-      return { status: 'session-changed' }
-    if (finalRead)
-      return { status: 'failed', message: 'The invitation session is still active. Retry cleanup.' }
-    if (
-      binding.organizationId &&
-      binding.selectionValid &&
-      getSelectedOrganization() === binding.organizationId
-    ) {
-      clearSelectedOrganization()
-    }
-    return { status: 'complete' }
-  } catch {
-    return {
-      status: 'failed',
-      message: 'Sign-out could not be verified. Retry cleanup to continue.',
-    }
-  }
-}
 
 interface OryActivationPageProps {
   operation: OryActivationOperation
@@ -161,9 +46,7 @@ function OryActivationScreen({ operation }: OryActivationPageProps): React.React
     flowId,
     formRef,
     (path) => navigate(path, { replace: true }),
-    navigateToSettings,
-    reconcileOryRecovery,
-    cleanupOryActivation
+    navigateToSettings
   )
 
   useEffect(() => {

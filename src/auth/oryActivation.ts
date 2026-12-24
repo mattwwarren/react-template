@@ -72,6 +72,17 @@ function normalizePayload(payload: unknown): Record<string, unknown> {
   return { ...payload, ui: { ...ui, nodes } }
 }
 
+export function oryResponseStatus(error: unknown): number | undefined {
+  if (typeof error !== 'object' || error === null || !('response' in error)) return undefined
+  const response = error.response
+  return typeof response === 'object' &&
+    response !== null &&
+    'status' in response &&
+    typeof response.status === 'number'
+    ? response.status
+    : undefined
+}
+
 export function parseOryActivationFlow(
   operation: OryActivationOperation,
   payload: unknown

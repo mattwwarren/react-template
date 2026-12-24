@@ -5,6 +5,7 @@ import {
   activationSafeMessage,
   buildOryRecoveryCodeBody,
   type OryRecoverySubmitResult,
+  oryResponseStatus,
   parseOryActivationFlow,
   recoveryRedirectFlowId,
   settingsTransitionFlowId,
@@ -35,17 +36,6 @@ export type OrySubmissionResult =
 
 export interface OryFlowFormHandle {
   current: HTMLFormElement | null
-}
-
-export function oryResponseStatus(error: unknown): number | undefined {
-  if (typeof error !== 'object' || error === null || !('response' in error)) return undefined
-  const response = error.response
-  return typeof response === 'object' &&
-    response !== null &&
-    'status' in response &&
-    typeof response.status === 'number'
-    ? response.status
-    : undefined
 }
 
 class OrySessionExistsError extends Error {}

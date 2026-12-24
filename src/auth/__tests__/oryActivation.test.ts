@@ -1,6 +1,6 @@
 import { HttpResponse, http } from 'msw'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { reconcileOryRecovery } from '@/features/auth/OryActivationPage'
+import { reconcileOryRecovery } from '@/auth/oryActivationSession'
 import { server } from '@/test/setup'
 import {
   bindOryActivationSession,

@@ -12,12 +12,14 @@ import {
   type OryActivationBinding,
   type OryActivationOperation,
   type OryActivationProjection,
+  oryResponseStatus,
   parseOryActivationFlow,
   projectOryActivationFlow,
 } from '@/auth/oryActivation'
+import { cleanupOryActivation, reconcileOryRecovery } from '@/auth/oryActivationSession'
 import { getOryConfig } from '@/auth/oryConfig'
 import { createOryFrontendApi } from '@/auth/providers/ory'
-import { oryResponseBody, oryResponseStatus, submitOryRecovery } from '@/hooks/useOryFlow'
+import { oryResponseBody, submitOryRecovery } from '@/hooks/useOryFlow'
 import { getSelectedOrganization, subscribeSelectedOrganization } from '@/lib/organization'
 
 interface FormHandle {
@@ -29,25 +31,12 @@ type ActivationPhase = 'form' | 'cleanup' | 'complete' | 'session-changed'
 
 class ActivationError extends Error {}
 
-export type OryActivationCleanupResult =
-  | { status: 'complete' }
-  | { status: 'session-changed' }
-  | { status: 'superseded' }
-  | { status: 'failed'; message: string }
-
 export function useOryActivation(
   operation: OryActivationOperation,
   flowId: string | null,
   formRef: FormHandle,
   navigate: (path: string) => void,
-  navigateToSettings: (flowId: string) => Promise<void>,
-  reconcileRecovery: (
-    flowId: string
-  ) => Promise<{ kind: 'settings'; flowId: string } | { kind: 'flow'; flow: RecoveryFlow }>,
-  runCleanup: (
-    binding: OryActivationBinding,
-    isCurrent: () => boolean
-  ) => Promise<OryActivationCleanupResult>
+  navigateToSettings: (flowId: string) => Promise<void>
 ) {
   const queryClient = useQueryClient()
   const generation = useRef(0)
@@ -183,7 +172,7 @@ export function useOryActivation(
           fields,
           isCurrent: () =>
             requestGeneration === generation.current && Boolean(formRef.current?.isConnected),
-          reconcile: reconcileRecovery,
+          reconcile: reconcileOryRecovery,
         })
         if (result.kind === 'superseded') return
         if (result.kind === 'settings') {
@@ -296,16 +285,7 @@ export function useOryActivation(
       inFlight.current = false
       setBusy(false)
     }
-  }, [
-    data,
-    formRef,
-    installFlow,
-    markSessionChanged,
-    navigateToSettings,
-    operation,
-    reconcileRecovery,
-    setSafeFlow,
-  ])
+  }, [data, formRef, installFlow, markSessionChanged, navigateToSettings, operation, setSafeFlow])
   const cleanup = useCallback(async (): Promise<void> => {
     const original = binding.current
     if (inFlight.current || !original || original.generation !== generation.current) {
@@ -317,7 +297,10 @@ export function useOryActivation(
     setError(null)
     const requestGeneration = generation.current
     try {
-      const result = await runCleanup(original, () => requestGeneration === generation.current)
+      const result = await cleanupOryActivation(
+        original,
+        () => requestGeneration === generation.current
+      )
       if (result.status === 'superseded') return
       if (result.status === 'session-changed') {
         markSessionChanged()
@@ -341,7 +324,7 @@ export function useOryActivation(
       inFlight.current = false
       setBusy(false)
     }
-  }, [markSessionChanged, navigate, phase, runCleanup])
+  }, [markSessionChanged, navigate, phase])
   cleanupRef.current = cleanup
   const retryCleanup = cleanup
   const restart = useCallback((): void => {
