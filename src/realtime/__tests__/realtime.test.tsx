@@ -159,6 +159,7 @@ describe('SocketProvider URL precedence', () => {
   })
 
   it.each([
+    { apiUrl: undefined, wsUrl: undefined, expected: 'http://localhost:8000' },
     { apiUrl: '', wsUrl: '', expected: 'http://localhost:8000' },
     {
       apiUrl: 'https://api.example.test/v1',
