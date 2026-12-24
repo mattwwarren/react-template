@@ -162,10 +162,8 @@ export function projectOryActivationFlow(
   const secrets = flowSecrets(flow, csrfToken)
   const settingsIdentity = operation === 'settings' && 'identity' in flow ? flow.identity : null
   const identityId = settingsIdentity?.id || null
-  const identifiers =
-    settingsIdentity?.traits && typeof settingsIdentity.traits.email === 'string'
-      ? [settingsIdentity.traits.email]
-      : []
+  const traits = settingsIdentity?.traits as Record<string, unknown> | undefined
+  const identifiers = typeof traits?.email === 'string' ? [traits.email] : []
   const nodes: OryFlowNode[] = []
   let canSubmit = false
   let submitLabel = operation === 'recovery' ? 'Continue' : 'Set password'
