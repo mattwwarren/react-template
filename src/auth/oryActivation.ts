@@ -192,7 +192,9 @@ export function projectOryActivationFlow(
       if (supported && attributes.disabled !== true) {
         canSubmit = true
         const label = isRecord(node.meta) && isRecord(node.meta.label) ? node.meta.label.text : null
-        if (typeof label === 'string' && label.trim()) submitLabel = label
+        // Kratos labels the password submit "Save", which does not say what it does here.
+        if (operation === 'recovery' && typeof label === 'string' && label.trim())
+          submitLabel = label
       }
       continue
     }

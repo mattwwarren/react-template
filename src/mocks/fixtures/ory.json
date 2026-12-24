@@ -14,6 +14,7 @@
     "sessionExistsFlowId": "ory-existing-session-flow",
     "sessionCheckingFlowId": "ory-existing-session-checking-flow",
     "recoveryCode": "123456",
+    "usedRecoveryCode": "999999",
     "settingsCsrf": "synthetic-settings-csrf-333",
     "logoutToken": "synthetic-logout-token-555",
     "replacementPassword": "Synthetic-activation-password-7182",
@@ -113,6 +114,34 @@
       ]
     }
   },
+  "recoveryUsedNodes": [
+    {
+      "type": "input",
+      "group": "code",
+      "attributes": {
+        "name": "email",
+        "type": "email",
+        "required": true,
+        "disabled": false,
+        "node_type": "input"
+      },
+      "messages": [],
+      "meta": { "label": { "id": 1070007, "text": "Email", "type": "info" } }
+    },
+    {
+      "type": "input",
+      "group": "code",
+      "attributes": {
+        "name": "method",
+        "type": "submit",
+        "value": "code",
+        "disabled": false,
+        "node_type": "input"
+      },
+      "messages": [],
+      "meta": { "label": { "id": 1070009, "text": "Continue", "type": "info" } }
+    }
+  ],
   "settings": {
     "id": "synthetic-settings-flow-456",
     "type": "browser",
@@ -191,7 +220,7 @@
             "node_type": "input"
           },
           "messages": [],
-          "meta": { "label": { "id": 1070003, "text": "Set password", "type": "info" } }
+          "meta": { "label": { "id": 1070003, "text": "Save", "type": "info" } }
         }
       ]
     }
