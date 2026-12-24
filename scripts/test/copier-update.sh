@@ -245,6 +245,23 @@ copy_template "$LEGACY_REPOSITORY" "$LEGACY_PROJECT" \
     || fail "copier update from the legacy template output failed"
 LEGACY_UNMERGED=$(git -C "$LEGACY_PROJECT" ls-files -u) || fail "could not inspect legacy project index"
 [[ -z "$LEGACY_UNMERGED" ]] || fail "legacy update left unmerged index entries: $LEGACY_UNMERGED"
+# A saved external provider must survive the legacy answer migration.
+LEGACY_AUTH_PROJECT="$TEMP_ROOT/legacy-auth-project"
+copy_template "$LEGACY_REPOSITORY" "$LEGACY_AUTH_PROJECT" \
+    --quiet --defaults --trust --vcs-ref v0.0.1 --data project_name="Test Project" \
+    --data auth_enabled=true --data auth_provider=auth0 \
+    || fail "could not generate the legacy external-provider project"
+grep -qxF 'auth_provider: auth0' "$LEGACY_AUTH_PROJECT/.copier-answers.yml" \
+    || fail "legacy external-provider project did not save auth0"
+(cd "$LEGACY_AUTH_PROJECT" && copier update --quiet --defaults --trust --vcs-ref HEAD) \
+    || fail "copier update of the legacy external-provider project failed"
+grep -qxF 'auth_provider: auth0' "$LEGACY_AUTH_PROJECT/.copier-answers.yml" \
+    || fail "legacy update lost the saved auth0 provider"
+grep -qxF 'profile: demo' "$LEGACY_AUTH_PROJECT/.copier-answers.yml" \
+    || fail "legacy update did not map the project to the demo profile"
+grep -qxF 'VITE_AUTH_PROVIDER=auth0' "$LEGACY_AUTH_PROJECT/.env.development" \
+    || fail "legacy update lost VITE_AUTH_PROVIDER=auth0"
+
 for maintainer_file in _tasks.py _post_copy.py .copier-config.json; do
     for project_directory in "$FRESH_PROJECT" "$LEGACY_PROJECT"; do
         [[ ! -e "$project_directory/$maintainer_file" ]] \
@@ -392,5 +409,23 @@ if grep -qF "$CUSTOM_MARKER" "$CUSTOM_DESTINATION/index.html"; then
 fi
 assert_clean_conflicts "$CUSTOM_DESTINATION"
 
-printf 'Copier updates passed: %s -> HEAD (%s -> %s), plus minimal and external-provider fixtures\n' \
+# Switching profiles removes demo files, edited ones included, as the guides warn.
+# Files the project added itself must survive.
+SWITCH_PROJECT="$TEMP_ROOT/switch-project"
+copy_template "$CUSTOM_TEMPLATE" "$SWITCH_PROJECT" --quiet --defaults --trust --skip-tasks --vcs-ref HEAD \
+    --data project_name="Profile Switch" --data profile=demo --data auth_provider=mock \
+    || fail "could not generate the profile-switch project"
+printf '\n# local edit\n' >> "$SWITCH_PROJECT/docker/Dockerfile"
+printf "export const mine = 'keep'\n" > "$SWITCH_PROJECT/src/features/mine.ts"
+git -C "$SWITCH_PROJECT" init -q || fail "could not initialize the profile-switch project"
+git -C "$SWITCH_PROJECT" add -A || fail "could not stage the profile-switch project"
+git -C "$SWITCH_PROJECT" commit -q -m "Customize the demo" || fail "could not commit the profile-switch project"
+(cd "$SWITCH_PROJECT" && copier update --quiet --defaults --trust --skip-tasks --vcs-ref HEAD --data profile=minimal) \
+    || fail "profile switch update failed"
+grep -qxF 'profile: minimal' "$SWITCH_PROJECT/.copier-answers.yml" || fail "profile switch was not saved"
+[[ ! -e "$SWITCH_PROJECT/docker/Dockerfile" ]] || fail "profile switch kept the demo Dockerfile"
+[[ -f "$SWITCH_PROJECT/src/features/mine.ts" ]] || fail "profile switch removed a downstream-owned file"
+assert_clean_conflicts "$SWITCH_PROJECT"
+
+printf 'Copier updates passed: %s -> HEAD (%s -> %s), plus minimal, external-provider and profile-switch fixtures\n' \
     "$PREVIOUS_TAG" "$PREVIOUS_REVISION" "$HEAD_REVISION"
