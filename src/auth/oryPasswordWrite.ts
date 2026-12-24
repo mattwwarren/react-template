@@ -4,13 +4,16 @@ import {
   buildOryPasswordBody,
   compareOryActivationSession,
   createUncachedOryClient,
+  isOryRecoverySession,
   type OryActivationBinding,
   parseOryActivationFlow,
+  projectOryActivationFlow,
   settingsFlowIdentity,
 } from './oryActivation'
 import { readOrySession } from './oryActivationSession'
+import { getOryConfig } from './oryConfig'
 import type { OryFormFieldValue } from './oryForm'
-import { oryResponseBody, oryResponseStatus } from './oryResponse'
+import { isOryTransportFailure, oryResponseBody, oryResponseStatus } from './oryResponse'
 
 export type OryPasswordOutcome =
   | { kind: 'saved' }
@@ -21,6 +24,8 @@ export type OryPasswordOutcome =
   | { kind: 'dead'; unconfirmed?: boolean }
   /** The CSRF cookie rotated: only a new settings flow can take a write. */
   | { kind: 'restart'; flowId: string }
+  /** Creating the replacement failed temporarily; no password write was repeated. */
+  | { kind: 'replacement-retryable' }
   | { kind: 'unconfirmed' }
   | { kind: 'session-changed' }
   | { kind: 'superseded' }
@@ -44,6 +49,99 @@ async function readSettingsFlow(client: FrontendApi, id: string): Promise<Settin
 async function isCsrfViolation(failure: unknown): Promise<boolean> {
   const body = (await oryResponseBody(failure)) as { error?: { id?: unknown } } | null
   return body?.error?.id === 'security_csrf_violation'
+}
+
+export type OrySettingsReplacementOutcome =
+  | { kind: 'restart'; flowId: string }
+  | { kind: 'retryable' }
+  | { kind: 'dead' }
+  | { kind: 'session-changed' }
+  | { kind: 'superseded' }
+
+export interface OrySettingsReplacementRetryInput {
+  client: FrontendApi
+  binding: OryActivationBinding
+  isCurrent: () => boolean
+}
+
+function isRetryableFailure(failure: unknown): boolean {
+  const status = oryResponseStatus(failure)
+  return isOryTransportFailure(failure) || (status !== undefined && status >= 500)
+}
+
+/** Rechecks the original session around creation of a fresh settings flow. */
+export async function createOrySettingsReplacement(
+  client: FrontendApi,
+  binding: OryActivationBinding,
+  isCurrent: () => boolean
+): Promise<OrySettingsReplacementOutcome> {
+  if (!isCurrent()) return { kind: 'superseded' }
+
+  let before: Awaited<ReturnType<typeof readOrySession>>
+  try {
+    before = await readOrySession(await createUncachedOryClient())
+  } catch (failure) {
+    return isCurrent()
+      ? isRetryableFailure(failure)
+        ? { kind: 'retryable' }
+        : { kind: 'dead' }
+      : { kind: 'superseded' }
+  }
+  if (!isCurrent()) return { kind: 'superseded' }
+  if (!before) return { kind: 'dead' }
+  if (
+    compareOryActivationSession(binding, before) !== 'match' ||
+    !isOryRecoverySession(before, binding.identityId)
+  ) {
+    return { kind: 'session-changed' }
+  }
+
+  let response: Awaited<ReturnType<FrontendApi['createBrowserSettingsFlowRaw']>>
+  try {
+    response = await client.createBrowserSettingsFlowRaw({})
+  } catch (failure) {
+    return isCurrent()
+      ? isRetryableFailure(failure)
+        ? { kind: 'retryable' }
+        : { kind: 'dead' }
+      : { kind: 'superseded' }
+  }
+  if (!isCurrent()) return { kind: 'superseded' }
+
+  let next: SettingsFlow
+  try {
+    next = parseOryActivationFlow('settings', await response.raw.json()) as SettingsFlow
+  } catch {
+    return { kind: 'dead' }
+  }
+  if (!next.id) return { kind: 'dead' }
+  if (settingsFlowIdentity(next) !== binding.identityId) return { kind: 'session-changed' }
+  try {
+    projectOryActivationFlow('settings', next, getOryConfig().sdkUrl)
+  } catch {
+    return { kind: 'dead' }
+  }
+  if (!isCurrent()) return { kind: 'superseded' }
+
+  let after: Awaited<ReturnType<typeof readOrySession>>
+  try {
+    after = await readOrySession(await createUncachedOryClient())
+  } catch (failure) {
+    return isCurrent()
+      ? isRetryableFailure(failure)
+        ? { kind: 'retryable' }
+        : { kind: 'dead' }
+      : { kind: 'superseded' }
+  }
+  if (!isCurrent()) return { kind: 'superseded' }
+  if (!after) return { kind: 'dead' }
+  if (
+    compareOryActivationSession(binding, after) !== 'match' ||
+    !isOryRecoverySession(after, binding.identityId)
+  ) {
+    return { kind: 'session-changed' }
+  }
+  return { kind: 'restart', flowId: next.id }
 }
 
 export async function writeOryPassword(input: OryPasswordWrite): Promise<OryPasswordOutcome> {
@@ -74,9 +172,10 @@ export async function writeOryPassword(input: OryPasswordWrite): Promise<OryPass
 }
 
 async function reconcileFailedWrite(
-  { client, flowId, binding }: OryPasswordWrite,
+  input: OryPasswordWrite,
   failure: unknown
 ): Promise<OryPasswordOutcome> {
+  const { client, flowId, binding, isCurrent } = input
   const status = oryResponseStatus(failure)
   if (status === 400) {
     try {
@@ -95,15 +194,9 @@ async function reconcileFailedWrite(
   if (session && compareOryActivationSession(binding, session) !== 'match')
     return { kind: 'session-changed' }
   if (status === 403 && session && (await isCsrfViolation(failure))) {
-    try {
-      const response = await client.createBrowserSettingsFlowRaw({})
-      const next = parseOryActivationFlow('settings', await response.raw.json()) as SettingsFlow
-      return settingsFlowIdentity(next) === binding.identityId
-        ? { kind: 'restart', flowId: next.id }
-        : { kind: 'session-changed' }
-    } catch {
-      return { kind: 'dead' }
-    }
+    const replacement = await createOrySettingsReplacement(client, binding, isCurrent)
+    if (replacement.kind === 'retryable') return { kind: 'replacement-retryable' }
+    return replacement
   }
   // An unprivileged or ended session, or an expired flow: re-reading cannot recover.
   if (status === 401 || status === 403 || status === 410) return { kind: 'dead' }

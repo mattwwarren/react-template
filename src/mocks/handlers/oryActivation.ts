@@ -14,6 +14,9 @@ import {
 } from './oryState'
 import { apiUrl } from './utils'
 
+const SESSION_READ_FAILURE_CODE = '000001'
+const REPLACEMENT_FLOW_CREATE_FAILURE_PASSWORD = 'synthetic-activation-password-csrf-create-failure'
+
 function activationFlow(operation: 'recovery' | 'settings', success = false): MockFlow {
   const value = structuredClone(
     operation === 'recovery'
@@ -55,6 +58,10 @@ function usedRecoveryFlow(): MockFlow {
 /** Writes that do not land, chosen by the password typed. */
 function refusedWrite(password: unknown): Response | null {
   if (password === scenario.lostWritePassword) return HttpResponse.error()
+  if (password === REPLACEMENT_FLOW_CREATE_FAILURE_PASSWORD) {
+    state.failNextSettingsFlowCreation = 503
+    return HttpResponse.json({ error: { id: 'security_csrf_violation' } }, { status: 403 })
+  }
   if (password === scenario.csrfRotatedPassword)
     return HttpResponse.json({ error: { id: 'security_csrf_violation' } }, { status: 403 })
   if (password !== scenario.deadWritePassword && password !== scenario.deadUncheckedPassword)
@@ -116,6 +123,11 @@ export const oryActivationHandlers = [
   http.get(apiUrl('/__ory/self-service/settings/browser'), () => {
     if (!state.currentUser)
       return HttpResponse.json({ error: { id: 'session_inactive' } }, { status: 401 })
+    state.settingsFlowCreations += 1
+    const creationFailure = state.failNextSettingsFlowCreation
+    state.failNextSettingsFlowCreation = null
+    if (creationFailure === 'network') return HttpResponse.error()
+    if (creationFailure !== null) return new HttpResponse(null, { status: creationFailure })
     const flow = activationFlow('settings')
     rename(flow, scenario.restartedSettingsId)
     return HttpResponse.json(flow)
@@ -158,8 +170,11 @@ export const oryActivationHandlers = [
     ) {
       return bodyError()
     }
+    if (body.code === SESSION_READ_FAILURE_CODE) {
+      state.failNextSessionCheck = true
+    }
     if (body.code === scenario.usedRecoveryCode) return HttpResponse.json(usedRecoveryFlow())
-    if (body.code !== scenario.recoveryCode)
+    if (body.code !== scenario.recoveryCode && body.code !== SESSION_READ_FAILURE_CODE)
       return HttpResponse.json(activationFlow('recovery', true))
     setMockSession(
       makeSession(

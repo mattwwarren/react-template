@@ -118,6 +118,43 @@ describe('Ory invite activation exits', () => {
     expect(settingsCreations).toBe(0)
   })
 
+  it('keeps a refused unsaved form visible after manual sign-out fails', async () => {
+    const view = await reachPassword()
+    let logoutAttempts = 0
+    let passwordAttempts = 0
+    server.use(
+      http.post(SETTINGS_UPDATE, () => {
+        passwordAttempts += 1
+        return HttpResponse.json({ error: { id: 'self_service_flow_expired' } }, { status: 410 })
+      }),
+      http.get(LOGOUT_UPDATE, () => {
+        logoutAttempts += 1
+        return new HttpResponse(null, { status: 500 })
+      })
+    )
+    await setPassword(view.user)
+    const original = await screen.findByRole('alert')
+
+    await view.user.click(
+      await screen.findByRole('button', { name: /sign out and go to sign in/i })
+    )
+
+    expect(original).toHaveTextContent(
+      'Your password was not changed and this form can no longer be used.'
+    )
+    expect(
+      await screen.findByText(
+        'Sign-out could not be verified. Select Sign out and go to sign in to try signing out again.'
+      )
+    ).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Set your password' })).toBeInTheDocument()
+    expect(
+      screen.queryByRole('heading', { name: 'Finishing invitation setup' })
+    ).not.toBeInTheDocument()
+    expect(logoutAttempts).toBe(1)
+    expect(passwordAttempts).toBe(1)
+  })
+
   it('says the newly typed password was not applied when the earlier one had been saved', async () => {
     const view = await reachPassword()
     let writes = 0
@@ -155,11 +192,59 @@ describe('Ory invite activation exits', () => {
 
     await view.user.click(signOut)
 
-    expect(await screen.findByRole('alert')).toHaveTextContent(/sign-out could not be verified/i)
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Sign-out could not be verified. Select Sign out and go to sign in to try signing out again.'
+    )
     // This screen has no cleanup button to send anyone looking for.
     expect(screen.getByRole('alert')).not.toHaveTextContent(/retry cleanup/i)
     expect(signOut).toHaveFocus()
     expect(screen.getByRole('heading', { name: 'Password saved' })).toBeInTheDocument()
+  })
+
+  it('keeps load retry and manual sign-out separate on a transient settings failure', async () => {
+    setMockSession(
+      makeSession(
+        'invitee@example.test',
+        'synthetic-bound-recovery-session',
+        'synthetic-identity-789',
+        'code_recovery'
+      )
+    )
+    let logoutAttempts = 0
+    server.use(
+      http.get(SETTINGS_FLOW, () => new HttpResponse(null, { status: 500 }), { once: true }),
+      http.get(LOGOUT_UPDATE, () => {
+        logoutAttempts += 1
+        return new HttpResponse(null, { status: 500 })
+      })
+    )
+    const view = renderOryActivation(`/settings?flow=${SETTINGS_ID}`)
+    const signOut = await screen.findByRole('button', { name: /sign out and go to sign in/i })
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'We could not load your invitation details. Select Try again to reload them.'
+    )
+
+    await view.user.click(signOut)
+
+    expect(
+      await screen.findByText(
+        'Sign-out could not be verified. Select Sign out and go to sign in to try signing out again.'
+      )
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText(
+        'We could not load your invitation details. Select Try again to reload them.'
+      )
+    ).toBeInTheDocument()
+    expect(signOut).toHaveFocus()
+    expect(screen.getByRole('button', { name: /^try again$/i })).toBeInTheDocument()
+    expect(logoutAttempts).toBe(1)
+
+    await view.user.click(screen.getByRole('button', { name: /^try again$/i }))
+
+    expect(await screen.findByLabelText(/^password$/i)).toBeInTheDocument()
+    expect(logoutAttempts).toBe(1)
+    expect(getOryMockCounts().passwordSubmissions).toBe(0)
   })
 
   it('ends on a safe exit when the settings flow expired while the screen was open', async () => {

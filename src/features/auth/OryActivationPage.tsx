@@ -1,11 +1,6 @@
 import { useCallback, useEffect, useRef } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
-import {
-  createUncachedOryClient,
-  isOryRecoverySession,
-  type OryActivationOperation,
-} from '@/auth/oryActivation'
-import { SESSION_CHANGED } from '@/auth/oryActivationMessages'
+import type { OryActivationOperation } from '@/auth/oryActivation'
 import { LoadingSpinner } from '@/components/shared'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -34,10 +29,6 @@ function OryActivationScreen({ operation }: OryActivationPageProps): React.React
   const flowId = new URLSearchParams(location.search).get('flow')
   const navigateToSettings = useCallback(
     async (nextFlowId: string): Promise<void> => {
-      const session = await (await createUncachedOryClient()).toSession()
-      if (!isOryRecoverySession(session, session.identity?.id ?? null)) {
-        throw new Error('The invitation was not verified. Ask the operator for a new invitation.')
-      }
       formRef.current?.reset()
       navigate(`/settings?flow=${encodeURIComponent(nextFlowId)}`, { replace: true })
     },
@@ -123,17 +114,19 @@ function OryActivationScreen({ operation }: OryActivationPageProps): React.React
           role="status"
           aria-live="polite"
         >
-          {activation.isLoading
-            ? 'Loading invitation details…'
-            : activation.isSubmitting
-              ? activation.phase === 'cleanup' || saved
-                ? 'Ending the temporary invitation session…'
-                : 'Working…'
-              : saved
-                ? activation.fatalError
-                : activation.phase === 'complete'
-                  ? 'Invitation setup complete. Sign in with your new password.'
-                  : ''}
+          {activation.phase === 'cleanup'
+            ? ''
+            : activation.isLoading
+              ? 'Loading invitation details…'
+              : activation.isSubmitting
+                ? saved
+                  ? 'Ending the temporary invitation session before sign-in.'
+                  : 'Working…'
+                : saved
+                  ? activation.fatalError
+                  : activation.phase === 'complete'
+                    ? 'Invitation setup complete. Sign in with your new password.'
+                    : ''}
         </p>
         <CardContent className="space-y-5">
           {activation.isLoading ? (
@@ -144,7 +137,7 @@ function OryActivationScreen({ operation }: OryActivationPageProps): React.React
           ) : activation.phase === 'session-changed' ? (
             <div className="space-y-4">
               <p className="text-sm text-destructive-text" role="alert">
-                {[activation.savedNotice, SESSION_CHANGED].filter(Boolean).join(' ')}
+                {activation.sessionChangedMessage}
               </p>
               <Link
                 className="inline-flex min-h-11 items-center text-sm font-medium text-primary underline"
@@ -156,12 +149,21 @@ function OryActivationScreen({ operation }: OryActivationPageProps): React.React
           ) : activation.phase === 'cleanup' ? (
             <div className="space-y-4">
               <p className="text-sm text-muted-foreground" role="status">
-                {activation.savedNotice}{' '}
-                {activation.signOutError ??
-                  'Ending the temporary invitation session before sign-in.'}
+                {activation.isSubmitting
+                  ? 'Ending the temporary invitation session…'
+                  : activation.savedNotice}
               </p>
+              {activation.signOutError ? (
+                <p className="text-sm text-destructive-text" role="alert">
+                  {activation.signOutError}
+                </p>
+              ) : null}
               {activation.signOutError && !activation.isSubmitting ? (
-                <Button className="min-h-11 w-full" onClick={() => void activation.retryCleanup()}>
+                <Button
+                  className="min-h-11 w-full aria-disabled:opacity-50"
+                  aria-disabled={activation.isSubmitting}
+                  onClick={() => void activation.retryCleanup()}
+                >
                   Retry cleanup
                 </Button>
               ) : null}
@@ -185,6 +187,15 @@ function OryActivationScreen({ operation }: OryActivationPageProps): React.React
               {activation.canRetryLoad ? (
                 <Button className="min-h-11 w-full" onClick={activation.retryLoad}>
                   Try again
+                </Button>
+              ) : null}
+              {activation.replacementUnavailable ? (
+                <Button
+                  className="min-h-11 w-full aria-disabled:opacity-50"
+                  aria-disabled={activation.isSubmitting}
+                  onClick={() => void activation.retryReplacement()}
+                >
+                  Retry loading password form
                 </Button>
               ) : null}
               <OryExit

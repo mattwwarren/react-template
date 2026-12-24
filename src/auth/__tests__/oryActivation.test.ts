@@ -12,6 +12,7 @@ import {
   recoveryRedirectFlowId,
   settingsTransitionFlowId,
 } from '../oryActivation'
+import { OryFormError } from '../oryForm'
 
 const SDK_BASE = 'https://identity.example.test/kratos'
 const APP_ORIGIN = 'https://app.example.test'
@@ -217,6 +218,13 @@ describe('Ory invitation activation projection', () => {
     expect(() =>
       buildOryRecoveryCodeBody([{ name: 'email', value: 'person@example.test' }], 'csrf')
     ).toThrow(/recovery code/)
+    expect(() => buildOryRecoveryCodeBody([{ name: 'code', value: '   ' }], 'csrf')).toThrow(
+      OryFormError
+    )
+    expect(() => buildOryPasswordBody([], 'csrf')).toThrow(OryFormError)
+    expect(() => buildOryPasswordBody([{ name: 'password', value: 'new-secret' }], '')).toThrow(
+      OryFormError
+    )
     expect(buildOryRecoveryCodeBody([{ name: 'code', value: '123456' }], '')).toEqual({
       method: 'code',
       code: '123456',

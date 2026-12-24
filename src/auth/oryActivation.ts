@@ -15,6 +15,7 @@ import { getOryConfig } from './oryConfig'
 import {
   isSafeOryFlowAction,
   type OryFlowNode,
+  OryFormError,
   type OryFormFieldValue,
   type OryFormView,
   redactOryMessages,
@@ -64,11 +65,11 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function normalizePayload(payload: unknown): Record<string, unknown> {
   if (!isRecord(payload) || !isRecord(payload.ui) || !Array.isArray(payload.ui.nodes)) {
-    throw new Error('The Ory activation flow response is invalid.')
+    throw new OryFormError('The Ory activation flow response is invalid.')
   }
   const ui = payload.ui
   const nodes = (ui.nodes as unknown[]).map((node) => {
-    if (!isRecord(node)) throw new Error('The Ory activation flow response is invalid.')
+    if (!isRecord(node)) throw new OryFormError('The Ory activation flow response is invalid.')
     return node.messages === null ? { ...node, messages: [] } : node
   })
   return { ...payload, ui: { ...ui, nodes } }
@@ -124,7 +125,8 @@ function csrfValue(nodes: UiNode[], required: boolean): string {
   })
   const value = node ? inputAttributes(node)?.value : undefined
   if (typeof value !== 'string' || value.length === 0) {
-    if (required) throw new Error('The Ory activation flow did not include a browser CSRF token.')
+    if (required)
+      throw new OryFormError('The Ory activation flow did not include a browser CSRF token.')
     return ''
   }
   return value
@@ -158,7 +160,7 @@ export function projectOryActivationFlow(
   sdkBase: string
 ): OryActivationProjection {
   if (flow.type !== 'browser' || !safeFlowAction(operation, flow, sdkBase)) {
-    throw new Error('The Ory activation flow action is not trusted.')
+    throw new OryFormError('The Ory activation flow action is not trusted.')
   }
   const csrfToken = csrfValue(flow.ui.nodes, operation === 'settings')
   const secrets = flowSecrets(flow, csrfToken)
@@ -260,7 +262,7 @@ export function buildOryRecoveryCodeBody(
 ): UpdateRecoveryFlowBody {
   const code = fields.find((field) => field.name === 'code' && !field.disabled)?.value
   if (typeof code !== 'string' || !code.trim()) {
-    throw new Error('Enter the recovery code from your invitation.')
+    throw new OryFormError('Enter the recovery code from your invitation.')
   }
   return {
     method: 'code',
@@ -275,8 +277,8 @@ export function buildOryPasswordBody(
 ): UpdateSettingsFlowBody {
   const password = fields.find((field) => field.name === 'password' && !field.disabled)?.value
   if (typeof password !== 'string' || !password)
-    throw new Error('Enter a new password to continue.')
-  if (!csrfToken) throw new Error('The Ory browser CSRF token is missing.')
+    throw new OryFormError('Enter a new password to continue.')
+  if (!csrfToken) throw new OryFormError('The Ory browser CSRF token is missing.')
   return { method: 'password', password, csrf_token: csrfToken }
 }
 

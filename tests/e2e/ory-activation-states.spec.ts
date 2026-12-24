@@ -11,12 +11,18 @@ import {
   VIEWPORTS,
 } from './support/ory'
 
+const SESSION_READ_FAILURE_CODE = '000001'
+const REPLACEMENT_FLOW_CREATE_FAILURE_PASSWORD = 'synthetic-activation-password-csrf-create-failure'
+
 // Acceptance: a rejected code or password moves focus to the message, every time, and can be corrected.
 // Acceptance: a used or expired invitation says to ask for a new one and offers the way back.
+// Acceptance: cleanup progress stays separate from a destructive sign-out error, and retry writes no second password.
 // Acceptance: a failed sign-out can be retried; a reload after the save signs out only on request.
 // Acceptance: a direct or unauthorized /settings visit never offers the password form.
 // Acceptance: a failed load or session check is retried from the keyboard.
+// Acceptance: session verification after code redemption retries the settings read without redeeming again.
 // Acceptance: an out-of-date or unconfirmed write says so, and can be submitted again.
+// Acceptance: a temporary replacement-flow creation failure retries creation, then asks for one explicit new password submit.
 // Acceptance: a refused write leaves no form and one way out.
 // Acceptance: going back after activation offers no password or code form and no dashboard.
 // Acceptance: a password saved by an earlier attempt is said so, even when sign-out then fails.
@@ -45,6 +51,18 @@ for (const { size, width, height } of VIEWPORTS) {
         await expect(alert).toBeFocused()
       }
       await inspect(page, testInfo, `activation-code-rejected-${size}`)
+    })
+
+    test('native code pattern blocks whitespace before submission', async ({ page }) => {
+      const requests = trackOryRequests(page)
+      await page.goto(`/recovery?flow=${RECOVERY_FLOW_ID}`)
+      const code = page.getByLabel(/recovery code/i)
+      await code.fill('      ')
+      await expect
+        .poll(() => code.evaluate((input: HTMLInputElement) => input.validity.patternMismatch))
+        .toBe(true)
+      await page.getByRole('button', { name: /continue/i }).click()
+      expect(requests.recoverySubmissions).toBe(0)
     })
 
     test('a used code is a dead end with a way back', async ({ page }, testInfo) => {
@@ -100,6 +118,12 @@ for (const { size, width, height } of VIEWPORTS) {
       )
       const retry = page.getByRole('button', { name: /retry cleanup/i })
       await expect(retry).toBeVisible()
+      await expect(page.getByRole('status').filter({ hasText: 'Password set.' })).toHaveText(
+        'Password set.'
+      )
+      await expect(page.getByRole('alert')).toHaveText(
+        'Sign-out could not be verified. Select Retry cleanup to try signing out again.'
+      )
       await expectNoHorizontalOverflow(page)
       await inspect(page, testInfo, `activation-cleanup-failed-${size}`)
       await tabTo(page, retry)
@@ -156,6 +180,63 @@ for (const { size, width, height } of VIEWPORTS) {
       await tabTo(page, again)
       await page.keyboard.press('Enter')
       await expect(page.getByLabel(/recovery code/i)).toBeVisible()
+    })
+
+    test('a failed session verification keeps the settings flow for read retry', async ({
+      page,
+    }, testInfo) => {
+      const requests = trackOryRequests(page)
+      await page.goto(`/recovery?flow=${RECOVERY_FLOW_ID}`)
+      await submitValue(page, /recovery code/i, SESSION_READ_FAILURE_CODE, /continue/i)
+
+      await expect(page).toHaveURL(`/settings?flow=${SETTINGS_FLOW_ID}`)
+      await expect(page.getByRole('alert')).toHaveText(
+        'We could not load your invitation details. Select Try again to reload them.'
+      )
+      await expect(page.getByLabel(/^password$/i)).toHaveCount(0)
+      const retry = page.getByRole('button', { name: /^try again$/i })
+      await expect(retry).toBeVisible()
+      await inspect(page, testInfo, `activation-settings-session-read-failed-${size}`)
+      await tabTo(page, retry)
+      await page.keyboard.press('Enter')
+
+      await expect(page.getByLabel(/^password$/i)).toBeVisible()
+      expect(requests.recoverySubmissions).toBe(1)
+      expect(requests.settingsFlowRequests).toBe(2)
+    })
+
+    test('a temporary replacement-flow creation failure retries without replaying the password', async ({
+      page,
+    }, testInfo) => {
+      const requests = trackOryRequests(page)
+      await reachPassword(page)
+      await submitValue(
+        page,
+        /^password$/i,
+        REPLACEMENT_FLOW_CREATE_FAILURE_PASSWORD,
+        /set password/i
+      )
+
+      await expect(page.getByRole('alert')).toHaveText(
+        'Your password was not changed. We could not load a new password form. Select Retry loading password form to try again.'
+      )
+      await expect(page.getByLabel(/^password$/i)).toHaveCount(0)
+      const retry = page.getByRole('button', { name: 'Retry loading password form' })
+      await expect(retry).toBeVisible()
+      await inspect(page, testInfo, `activation-replacement-create-failed-${size}`)
+      await tabTo(page, retry)
+      await page.keyboard.press('Enter')
+
+      const notice = page.getByText(
+        'Nothing was changed because the form was out of date. Enter your new password again.'
+      )
+      await expect(notice).toBeFocused()
+      await expect(page.getByLabel(/^password$/i)).toHaveValue('')
+      await expect(requests.settingsSubmissions).toBe(1)
+      await inspect(page, testInfo, `activation-replacement-form-ready-${size}`)
+      await submitValue(page, /^password$/i, SYNTHETIC.activationPassword, /set password/i)
+      await expect(page).toHaveURL('/login')
+      expect(requests.settingsSubmissions).toBe(2)
     })
 
     for (const [state, password, notice] of [

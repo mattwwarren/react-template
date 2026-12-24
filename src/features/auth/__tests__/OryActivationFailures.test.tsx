@@ -1,9 +1,10 @@
 import { onlineManager } from '@tanstack/react-query'
-import { screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import { HttpResponse, http } from 'msw'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import fixture from '@/mocks/fixtures/ory.json'
 import { getOryMockCounts } from '@/mocks/handlers/ory'
+import { oryMockState } from '@/mocks/handlers/oryState'
 import {
   cleanupOry,
   RECOVERY_FLOW,
@@ -18,6 +19,7 @@ import {
 import {
   ACTIVATION_PASSWORD,
   CLEANUP_RETRY_PASSWORD,
+  CSRF_ROTATED_PASSWORD,
   RECOVERY_ID,
   redeemCode,
   SETTINGS_ID,
@@ -27,6 +29,7 @@ import {
 import { server } from '@/test/setup'
 
 const SIGNED_IN = /password set\. sign in with your new password\./i
+const SESSION_READ_FAILURE_CODE = '000001'
 
 beforeEach(stubOryEnv)
 
@@ -54,6 +57,85 @@ async function signOut(view: Awaited<ReturnType<typeof reachPassword>>) {
 }
 
 describe('Ory invite activation failures', () => {
+  it('keeps the settings flow id when session verification fails after code redemption', async () => {
+    const view = renderOryActivation(`/recovery?flow=${RECOVERY_ID}`)
+    await submitCode(view.user, SESSION_READ_FAILURE_CODE)
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'We could not load your invitation details. Select Try again to reload them.'
+    )
+    expect(screen.queryByLabelText(/^password$/i)).not.toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: /^try again$/i })).toBeInTheDocument()
+    await view.user.click(screen.getByRole('button', { name: /^try again$/i }))
+
+    expect(await screen.findByLabelText(/^password$/i)).toBeInTheDocument()
+    expect(getOryMockCounts().recoverySubmissions).toBe(1)
+  })
+
+  it('keeps the actionable local recovery-code error and sends nothing for whitespace', async () => {
+    const view = renderOryActivation(`/recovery?flow=${RECOVERY_ID}`)
+    const code = await screen.findByLabelText(/recovery code/i)
+    await view.user.type(code, '      ')
+    const form = code.closest('form')
+    if (!(form instanceof HTMLFormElement)) throw new Error('Recovery form is missing.')
+
+    act(() => fireEvent.submit(form))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Enter the recovery code from your invitation.'
+    )
+    expect(code).toHaveAccessibleDescription('Enter the recovery code from your invitation.')
+    expect(getOryMockCounts().recoverySubmissions).toBe(0)
+
+    await view.user.clear(code)
+    await submitCode(view.user)
+    expect(await screen.findByLabelText(/^password$/i)).toBeInTheDocument()
+    expect(getOryMockCounts().recoverySubmissions).toBe(1)
+  })
+
+  it.each([
+    ['a 503 response', 503],
+    ['a network failure', 'network'],
+  ])('retries only replacement-flow creation after %s', async (_reason, failure) => {
+    oryMockState.failNextSettingsFlowCreation = failure
+    const view = await reachPassword()
+    await setPassword(view.user, CSRF_ROTATED_PASSWORD)
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Your password was not changed. We could not load a new password form. Select Retry loading password form to try again.'
+    )
+    expect(screen.queryByLabelText(/^password$/i)).not.toBeInTheDocument()
+    expect(getOryMockCounts().passwordSubmissions).toBe(1)
+    expect(getOryMockCounts().settingsFlowCreations).toBe(1)
+
+    await view.user.click(screen.getByRole('button', { name: 'Retry loading password form' }))
+
+    const notice = await screen.findByText(
+      'Nothing was changed because the form was out of date. Enter your new password again.'
+    )
+    expect(notice).toHaveFocus()
+    expect(screen.getByLabelText(/^password$/i)).toHaveValue('')
+    expect(getOryMockCounts().settingsFlowCreations).toBe(2)
+    await setPassword(view.user, ACTIVATION_PASSWORD)
+    expect(getOryMockCounts().passwordSubmissions).toBe(2)
+  })
+
+  it('closes the form when replacement-flow creation is permanently refused', async () => {
+    oryMockState.failNextSettingsFlowCreation = 403
+    const view = await reachPassword()
+    await setPassword(view.user, CSRF_ROTATED_PASSWORD)
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Your password was not changed and this form can no longer be used. Ask the operator for a new invitation.'
+    )
+    expect(screen.queryByLabelText(/^password$/i)).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: 'Retry loading password form' })
+    ).not.toBeInTheDocument()
+    expect(getOryMockCounts().passwordSubmissions).toBe(1)
+    expect(getOryMockCounts().settingsFlowCreations).toBe(1)
+  })
+
   it('asks to check the invitation when the code write was lost and nobody is signed in', async () => {
     server.use(
       http.post(RECOVERY_UPDATE, () => HttpResponse.error()),

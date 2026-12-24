@@ -5,13 +5,15 @@ import {
   type GatewayCodeHandoff,
   openPrivateHandoff,
 } from './ory-harness'
+import type { OryGatewayUrls } from './ory-urls'
 
 /** Sets a password and stops at the first session read of cleanup, until `release` is called. */
 export async function pauseActivationAtCleanup(
   page: Page,
   operations: ActivationOperations,
   handoff: GatewayCodeHandoff,
-  password: string
+  password: string,
+  urls: OryGatewayUrls
 ): Promise<{ release: () => void }> {
   let release: () => void = () => undefined
   let signalPaused: () => void = () => undefined
@@ -22,7 +24,7 @@ export async function pauseActivationAtCleanup(
     signalPaused = resolve
   })
   let hasPaused = false
-  await page.route('**/api/__ory/sessions/whoami', async (route) => {
+  await page.route(urls.whoami.href, async (route) => {
     if (operations.settingsWrites > 0 && !hasPaused) {
       hasPaused = true
       signalPaused()
@@ -43,19 +45,24 @@ export async function pauseActivationAtCleanup(
  * Signs out at Kratos without the app's logout, which would clear the stored organization and make
  * the other page reload before it could report the replacement.
  */
-export async function endSessionThroughKratos(page: Page): Promise<void> {
-  const ended = await page.evaluate(async () => {
-    const created = await fetch('/api/__ory/self-service/logout/browser', {
-      credentials: 'include',
-      headers: { Accept: 'application/json' },
-    })
-    if (!created.ok) return false
-    const { logout_token } = (await created.json()) as { logout_token: string }
-    const done = await fetch(
-      `/api/__ory/self-service/logout?token=${encodeURIComponent(logout_token)}`,
-      { credentials: 'include', headers: { Accept: 'application/json' } }
-    )
-    return done.ok
-  })
+export async function endSessionThroughKratos(page: Page, urls: OryGatewayUrls): Promise<void> {
+  const ended = await page.evaluate(
+    async ({ logoutBrowserUrl, logoutCompleteUrl }) => {
+      const created = await fetch(logoutBrowserUrl, {
+        credentials: 'include',
+        headers: { Accept: 'application/json' },
+      })
+      if (!created.ok) return false
+      const { logout_token } = (await created.json()) as { logout_token: string }
+      const logoutUrl = new URL(logoutCompleteUrl)
+      logoutUrl.searchParams.set('token', logout_token)
+      const done = await fetch(logoutUrl.href, {
+        credentials: 'include',
+        headers: { Accept: 'application/json' },
+      })
+      return done.ok
+    },
+    { logoutBrowserUrl: urls.logoutBrowser.href, logoutCompleteUrl: urls.logoutComplete.href }
+  )
   if (!ended) throw new Error('The temporary invitation session could not be ended at Kratos.')
 }

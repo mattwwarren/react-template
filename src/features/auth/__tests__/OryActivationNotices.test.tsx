@@ -88,7 +88,12 @@ describe('Ory invite activation notices', () => {
     await saveEarlierThen(REPLACEMENT_PASSWORD)
 
     expect(await screen.findByRole('button', { name: /retry cleanup/i })).toBeInTheDocument()
-    expect(screen.getByText(notApplied)).toHaveTextContent(/sign-out could not be verified/i)
+    expect(screen.getByText(notApplied)).toHaveTextContent(
+      'The password from your earlier attempt was saved. The one you just entered was not applied.'
+    )
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Sign-out could not be verified. Select Retry cleanup to try signing out again.'
+    )
   })
 
   it('keeps saying the earlier password was saved when the sign-in changed', async () => {
@@ -104,8 +109,11 @@ describe('Ory invite activation notices', () => {
     await saveEarlierThen(REPLACEMENT_PASSWORD)
 
     const alert = await screen.findByRole('alert')
-    expect(alert).toHaveTextContent(/sign-in changed during activation/i)
-    expect(alert).toHaveTextContent(notApplied)
+    expect(alert).toHaveTextContent(
+      'The password from your earlier attempt was saved. The one you just entered was not applied. Your sign-in changed during activation. We left the current session and organization selection intact. Sign in with the earlier password.'
+    )
+    expect(alert).not.toHaveTextContent(/open a new invitation/i)
+    expect(screen.getByRole('link', { name: /go to sign in/i })).toBeInTheDocument()
   })
 
   it('announces sign-out progress on the saved screen', async () => {
@@ -129,11 +137,44 @@ describe('Ory invite activation notices', () => {
       await screen.findByRole('button', { name: /sign out and go to sign in/i })
     )
 
-    expect(await screen.findByText('Ending the temporary invitation session…')).toHaveAttribute(
-      'role',
-      'status'
-    )
+    expect(
+      await screen.findByText('Ending the temporary invitation session before sign-in.')
+    ).toHaveAttribute('role', 'status')
     release()
     expect(await screen.findByRole('button', { name: /^sign in$/i })).toBeInTheDocument()
+  })
+
+  it('keeps a password save visible when the saved screen detects a changed session', async () => {
+    const first = await reachPassword()
+    await setPassword(first.user, CLEANUP_RETRY_PASSWORD)
+    await screen.findByRole('button', { name: /retry cleanup/i })
+    first.unmount()
+
+    server.use(
+      http.get(LOGOUT_UPDATE, () => {
+        setMockSession(
+          makeSession(
+            'invitee@example.test',
+            'synthetic-replacement-recovery-session',
+            'synthetic-identity-789',
+            'code_recovery'
+          )
+        )
+        return new HttpResponse(null, { status: 500 })
+      })
+    )
+    const view = renderOryActivation(`/settings?flow=${SETTINGS_ID}`)
+    expect(await screen.findByRole('heading', { name: 'Password saved' })).toBeInTheDocument()
+
+    await view.user.click(
+      await screen.findByRole('button', { name: /sign out and go to sign in/i })
+    )
+
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent(
+      'Your password was saved. Your sign-in changed during activation. We left the current session and organization selection intact. Sign in with your new password.'
+    )
+    expect(alert).not.toHaveTextContent(/open a new invitation/i)
+    expect(screen.getByRole('link', { name: /go to sign in/i })).toBeInTheDocument()
   })
 })

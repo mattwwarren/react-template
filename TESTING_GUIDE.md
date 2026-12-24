@@ -69,6 +69,8 @@ ORY_GATEWAY_HARNESS_MODULE=/absolute/path/to/ory-gateway-harness.mjs \
 npm run test:integration
 ```
 
+Set `VITE_ORY_SDK_URL` to the same public Kratos SDK URL, including its path prefix, that the frontend build uses. The live runner derives its session, registration, settings and logout endpoints from this base. `/api/__ory` is the MSW-only prefix and is not a live Kratos base.
+
 The adapter provisions disposable invitation, identity, organization, policy
 and event state outside the browser and exposes runtime evidence from the
 running workloads. Missing controls or provenance fail the selected scenario;

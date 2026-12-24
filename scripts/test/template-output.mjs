@@ -13,6 +13,7 @@ import {
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, relative, resolve } from 'node:path'
+import { startupBlock } from './template-output-startup.mjs'
 
 const repo = resolve(import.meta.dirname, '../..')
 if (process.argv[2] === '--update-answers') {
@@ -29,9 +30,14 @@ const source = resolve(process.argv[2] ?? join(repo, '.templatized'))
 const temp = mkdtempSync(join(tmpdir(), 'react-template-output-'))
 const projectName = 'A Long Project Name For Minimal Profile Reflow Checks'
 const apiUrl = 'http://backend.example:9000'
+const oryHostedUiHelp = "Use Ory's hosted login UI? Turn off to use local sign-in and invitation activation. Public signup is available only when you enable local registration."
+const sessionChangeGuidance = 'Activation stops if another tab replaces the temporary recovery session. The current sign-in and organization selection stay intact. If the password was saved, sign in with the saved password. Otherwise, open a new invitation or contact the operator. A cleanup retry checks the original session first and cannot sign out its replacement. Password setup is not replayed during cleanup retry.'
+const csrfReplacementGuidance = 'If Kratos rejects a password because the CSRF cookie changed, the app automatically requests a new password form. If that request temporarily fails, select Retry loading password form. Enter your new password again and submit it on the fresh form. The app never resubmits your password automatically. If the session has ended, is no longer privileged, or the flow has expired, ask the operator for a new invitation. Re-reading the refused settings flow cannot recover it.'
 const help = {
   profile: 'Choose a project profile. demo includes a protected example app with sign-in, seeded API mocks, realtime, Docker and DevSpace. minimal includes a public home page and development tools without authentication, demo features or deployment files.',
   auth_provider: 'Choose the development sign-in provider for the protected demo. mock provides local sign-in. ory, auth0, keycloak and cognito require their SDK and public configuration for live sign-in. Configure production authentication separately.',
+  ory_hosted_ui: oryHostedUiHelp,
+  ory_registration_enabled: 'Enable public registration in local Ory deployments? New local Ory deployments default to invitation-only.',
   use_mocks: 'Start MSW automatically with npm run dev? Both profiles include MSW. demo includes seeded API handlers and minimal starts with no handlers. npm run dev:mock always starts MSW.',
 }
 const rawMessage = 'This checkout is the runnable React app. Generate from the published template with --vcs-ref copier, or run ./scripts/templatize.sh and use .templatized/ as the Copier source.'
@@ -131,46 +137,7 @@ function assertCommon(root, expected) {
   }
 }
 
-function startupBlock(profile, answers) {
-  const prefix = [
-    `Project ${answers.projectName} generated successfully!`,
-    '',
-    profile === 'demo' ? 'Demo profile' : 'Minimal profile',
-    '  1. cd "' + answers.destination + '"',
-    '  2. Run npm install if setup did not install dependencies.',
-    '  3. Run npm run dev.',
-  ]
-  if (profile === 'demo') {
-    prefix.push(
-      `  4. Open http://localhost:${answers.port} and sign in to the protected demo.`,
-      '',
-      `Development sign-in provider: ${answers.provider}`,
-      answers.provider === 'mock'
-        ? 'Use the local mock sign-in form.'
-        : answers.provider === 'ory'
-        ? `For live sign-in, set the ory public configuration as described in CONFIGURATION-GUIDE.md; its SDK is already installed. ${answers.hostedUi === 'false' ? 'Sign-in uses the local login and registration screens.' : "Sign-in uses Ory's hosted UI."} Configure production authentication separately.`
-        : `For live sign-in, install the ${answers.provider} SDK and set its public configuration as described in CONFIGURATION-GUIDE.md. Configure production authentication separately.`,
-      `MSW on npm run dev: ${answers.mocks === 'true' ? 'on' : 'off'}`,
-      `Development API URL: ${answers.apiUrl}`,
-      'Run npm run dev:mock to start MSW with seeded demo handlers.',
-      'Run VITE_USE_MOCKS=false npm run dev to use the configured backend.',
-    )
-  } else {
-    prefix.push(
-      `  4. Open http://localhost:${answers.port} to see your public home page.`,
-      '',
-      'The home page requires no sign-in or backend.',
-      `MSW on npm run dev: ${answers.mocks === 'true' ? 'on' : 'off'}`,
-      'MSW starts with no API handlers. Add handlers in src/mocks/handlers/ as needed.',
-      `Development API URL: ${answers.apiUrl}`,
-      'Run npm run dev:mock to start MSW explicitly.',
-      'Run VITE_USE_MOCKS=false npm run dev to start without MSW.',
-    )
-  }
-  return prefix.join('\n')
-}
-
-function assertDemo(root, provider, mocks, hostedUi = 'true', port = 5174) {
+function assertDemo(root, provider, mocks, hostedUi = 'true', port = 5174, registrationEnabled = 'false') {
   const description = 'Custom profile test'
   assertCommon(root, { profile: 'demo', slug: 'profile-check', description, port, apiUrl, mocks })
   const packageJson = JSON.parse(text(join(root, 'package.json')))
@@ -181,7 +148,7 @@ function assertDemo(root, provider, mocks, hostedUi = 'true', port = 5174) {
   // Ticket 123: only Ory projects install the SDK, at exactly the pinned version.
   assert.equal(packageJson.dependencies['@ory/client-fetch'], provider === 'ory' ? '1.22.66' : undefined)
   assert.equal(packageJson.devDependencies['@ory/client-fetch'], undefined)
-  assert.match(env, /^VITE_ORY_REGISTRATION_ENABLED=false$/m)
+  assert.match(env, new RegExp(`^VITE_ORY_REGISTRATION_ENABLED=${registrationEnabled}$`, 'm'))
   assert.ok(packageJson.scripts['test:e2e:ory'])
   assert.ok(packageJson.scripts['test:integration'])
   assert.ok(packageJson.scripts['docker:dev'])
@@ -192,6 +159,18 @@ function assertDemo(root, provider, mocks, hostedUi = 'true', port = 5174) {
   }
   assert.match(text(join(root, 'src/features/auth/ProtectedRoute.tsx')), /Navigate to="\/login"/)
   assert.match(text(join(root, 'vite.config.ts')), /react-template-optional-auth-sdk-fallback/)
+  if (provider === 'ory') {
+    const answers = text(join(root, '.copier-answers.yml'))
+    assert.match(answers, new RegExp(`^ory_hosted_ui: ${hostedUi}$`, 'm'))
+    if (hostedUi === 'false') {
+      assert.match(answers, new RegExp(`^ory_registration_enabled: ${registrationEnabled}$`, 'm'))
+      const guide = text(join(root, 'CONFIGURATION-GUIDE.md')).replace(/\s+/g, ' ')
+      assert.ok(guide.includes('With Ory, `false` selects local sign-in and invitation activation. Public signup requires `VITE_ORY_REGISTRATION_ENABLED=true`'))
+      assert.ok(guide.includes('Exact `true` enables public registration on local Ory screens'))
+      assert.ok(guide.includes(sessionChangeGuidance))
+      assert.ok(guide.includes(csrfReplacementGuidance))
+    }
+  }
 }
 
 function assertMinimal(root, mocks, port = 5174) {
@@ -248,6 +227,11 @@ function assertMinimal(root, mocks, port = 5174) {
 try {
   const sourceConfig = text(join(repo, 'copier.yaml'))
   const config = text(join(source, 'copier.yaml'))
+  const sourceGuide = text(join(repo, 'CONFIGURATION-GUIDE.md'))
+  assert.ok(sourceConfig.includes('default: true\n  when: "{{ profile == \'demo\' and auth_provider == \'ory\' }}"'))
+  assert.ok(sourceConfig.includes('default: false\n  when: "{{ profile == \'demo\' and auth_provider == \'ory\' and not ory_hosted_ui }}"'))
+  assert.ok(sourceGuide.includes('| `VITE_ORY_HOSTED_UI` | `true` | With Ory, `false` selects local sign-in and invitation activation. Public signup requires `VITE_ORY_REGISTRATION_ENABLED=true` | <!-- demo-row -->'))
+  assert.ok(sourceGuide.includes('| `VITE_ORY_REGISTRATION_ENABLED` | `false` | Exact `true` enables public registration on local Ory screens | <!-- demo-row -->'))
   for (const [key, expected] of Object.entries(help)) {
     assert.ok(sourceConfig.includes(`help: "${expected}"`), `source Copier help contract differs for ${key}`)
     assert.ok(config.includes(`help: "${expected}"`), `Copier help contract differs for ${key}`)
@@ -282,8 +266,11 @@ try {
     }
   }
 
-  {
-    const { destination, result } = copy('demo-ory-local', {
+  for (const [name, answers, registration] of [
+    ['demo-ory-local', {}, 'false'],
+    ['demo-ory-registration-enabled', { ory_registration_enabled: 'true' }, 'true'],
+  ]) {
+    const { destination, result } = copy(name, {
       project_name: projectName,
       project_slug: 'profile-check',
       profile: 'demo',
@@ -292,14 +279,14 @@ try {
       api_url: apiUrl,
       auth_provider: 'ory',
       ory_hosted_ui: 'false',
+      ...answers,
       use_mocks: 'true',
     }, { quiet: false })
-    fail(result, 'could not render the local Ory screens answer')
-    assertDemo(destination, 'ory', 'true', 'false')
-    assert.match(text(join(destination, '.copier-answers.yml')), /^ory_hosted_ui: false$/m)
+    fail(result, `could not render ${name}`)
+    assertDemo(destination, 'ory', 'true', 'false', 5174, registration)
     assert.ok(`${result.stdout}\n${result.stderr}`.includes(startupBlock('demo', {
       projectName, destination, port: 5174, provider: 'ory', hostedUi: 'false', mocks: 'true', apiUrl,
-    })), 'demo startup message differs for local Ory screens')
+    })), `demo startup message differs for ${name}`)
   }
 
   for (const mocks of ['true', 'false']) {

@@ -16,8 +16,10 @@ import {
 } from './ory-harness'
 import { endSessionThroughKratos, pauseActivationAtCleanup } from './ory-replacement'
 import { assertRedactedReport, gatewayReport } from './ory-report'
+import { resolveOryGatewayUrls } from './ory-urls'
 
 const frontend = gatewayFrontendUrl()
+const oryUrls = resolveOryGatewayUrls(process.env.VITE_ORY_SDK_URL, frontend.origin)
 test.setTimeout(300_000)
 test.describe.configure({ mode: 'serial' })
 
@@ -62,8 +64,8 @@ test('Ory invite activation and selected-organization access through the shared 
 
     const codeContext = await createPage(browser, frontend.origin)
     contexts.push(codeContext.close)
-    const codeBrowser = observeBrowser(codeContext.page)
-    const codeOperations = observeActivationOperations(codeContext.page)
+    const codeBrowser = observeBrowser(codeContext.page, oryUrls)
+    const codeOperations = observeActivationOperations(codeContext.page, oryUrls)
     await completeActivation(codeContext.page, fixtures.codeHandoff, fixtures.invitee.password)
     expect(codeOperations.settingsWrites).toBe(1)
     expect(codeOperations.logoutFlowCreates).toBe(1)
@@ -72,7 +74,7 @@ test('Ory invite activation and selected-organization access through the shared 
     await submitLogin(codeContext.page, fixtures.invitee)
     await expect(codeContext.page).toHaveURL(`${frontend.origin}/`)
     await expect(codeContext.page.getByRole('heading', { name: /dashboard/i })).toBeVisible()
-    expect(await requestStatus(codeContext.page, '/api/__ory/sessions/whoami')).toBe(200)
+    expect(await requestStatus(codeContext.page, oryUrls.whoami.href)).toBe(200)
     await codeContext.page.reload()
     await expect(codeContext.page.getByRole('heading', { name: /dashboard/i })).toBeVisible()
 
@@ -121,7 +123,7 @@ test('Ory invite activation and selected-organization access through the shared 
     contexts.push(() => replacementContext.close())
     const activationPage = await replacementContext.newPage()
     const replacementPage = await replacementContext.newPage()
-    const replacementOperations = observeActivationOperations(activationPage)
+    const replacementOperations = observeActivationOperations(activationPage, oryUrls)
     await replacementContext.addInitScript(
       (organizationId) => localStorage.setItem('selectedOrganizationId', organizationId),
       fixtures.organizations['org-a'].id
@@ -130,11 +132,12 @@ test('Ory invite activation and selected-organization access through the shared 
       activationPage,
       replacementOperations,
       fixtures.replacementHandoff,
-      fixtures.invitee.password
+      fixtures.invitee.password,
+      oryUrls
     )
 
     await replacementPage.goto('/login')
-    await endSessionThroughKratos(replacementPage)
+    await endSessionThroughKratos(replacementPage, oryUrls)
     await submitLogin(replacementPage, fixtures.invitee)
     await expect(replacementPage.getByRole('heading', { name: /dashboard/i })).toBeVisible()
     pending.release()
@@ -150,19 +153,20 @@ test('Ory invite activation and selected-organization access through the shared 
     expect(replacementSelection).toBe(fixtures.organizations['org-a'].id)
     await replacementPage.reload()
     await expect(replacementPage.getByRole('heading', { name: /dashboard/i })).toBeVisible()
-    expect(await requestStatus(replacementPage, '/api/__ory/sessions/whoami')).toBe(200)
+    expect(await requestStatus(replacementPage, oryUrls.whoami.href)).toBe(200)
 
     // A changed selection reloads the activation page; the abandoned cleanup must not resume.
     const changedContext = await browser.newContext({ baseURL: frontend.origin })
     contexts.push(() => changedContext.close())
     const reloadedPage = await changedContext.newPage()
     const otherPage = await changedContext.newPage()
-    const reloadedOperations = observeActivationOperations(reloadedPage)
+    const reloadedOperations = observeActivationOperations(reloadedPage, oryUrls)
     const abandoned = await pauseActivationAtCleanup(
       reloadedPage,
       reloadedOperations,
       fixtures.changedSelectionHandoff,
-      fixtures.invitee.password
+      fixtures.invitee.password,
+      oryUrls
     )
     await otherPage.goto('/login')
     const reloaded = reloadedPage.waitForEvent('load')
@@ -181,8 +185,8 @@ test('Ory invite activation and selected-organization access through the shared 
 
     const linkContext = await createPage(browser, frontend.origin)
     contexts.push(linkContext.close)
-    const linkBrowser = observeBrowser(linkContext.page)
-    const linkOperations = observeActivationOperations(linkContext.page)
+    const linkBrowser = observeBrowser(linkContext.page, oryUrls)
+    const linkOperations = observeActivationOperations(linkContext.page, oryUrls)
     await completeActivation(linkContext.page, fixtures.linkHandoff, fixtures.linkInvitee.password)
     expect(linkOperations.settingsWrites).toBe(1)
     expect(linkOperations.logoutFlowCreates).toBe(1)
@@ -196,10 +200,7 @@ test('Ory invite activation and selected-organization access through the shared 
     contexts.push(serviceContext.close)
     await submitLogin(serviceContext.page, fixtures.serviceDeniedIdentity)
     await expect(serviceContext.page.getByRole('heading', { name: /dashboard/i })).toBeVisible()
-    const authenticatedWhoami = await requestStatus(
-      serviceContext.page,
-      '/api/__ory/sessions/whoami'
-    )
+    const authenticatedWhoami = await requestStatus(serviceContext.page, oryUrls.whoami.href)
     const serviceStatus = await requestStatus(serviceContext.page, fixtures.probes.service)
     events = await run.readEvents()
     expect(authenticatedWhoami).toBe(200)
@@ -209,7 +210,7 @@ test('Ory invite activation and selected-organization access through the shared 
     const anonymousContext = await createPage(browser, frontend.origin)
     contexts.push(anonymousContext.close)
     await anonymousContext.page.goto('/login')
-    expect(await requestStatus(anonymousContext.page, '/api/__ory/sessions/whoami')).toBe(401)
+    expect(await requestStatus(anonymousContext.page, oryUrls.whoami.href)).toBe(401)
     const anonymousStatus = await requestStatus(anonymousContext.page, fixtures.probes.service)
     expect(anonymousStatus).toBeGreaterThanOrEqual(400)
     events = await run.readEvents()
@@ -269,10 +270,10 @@ test('Ory invite activation and selected-organization access through the shared 
 
     const deniedContext = await createPage(browser, frontend.origin)
     contexts.push(deniedContext.close)
-    const deniedBrowser = observeBrowser(deniedContext.page)
+    const deniedBrowser = observeBrowser(deniedContext.page, oryUrls)
     await submitLogin(deniedContext.page, fixtures.linkInvitee)
     await expect(deniedContext.page.getByRole('heading', { name: /dashboard/i })).toBeVisible()
-    expect(await requestStatus(deniedContext.page, '/api/__ory/sessions/whoami')).toBe(200)
+    expect(await requestStatus(deniedContext.page, oryUrls.whoami.href)).toBe(200)
     await selectOrganization(deniedContext.page, fixtures.organizations['org-a'])
     events = await run.readEvents(admitted.sequence)
     const freshDeniedHandshake = latestEvent(events, 'org-a')

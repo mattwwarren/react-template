@@ -10,6 +10,7 @@ import {
   settingsFlowIdentity,
   settingsTransitionFlowId,
 } from './oryActivation'
+import { OryFormError } from './oryForm'
 import { oryResponseStatus } from './oryResponse'
 import { recheckOrySession } from './providers/ory'
 
@@ -91,7 +92,7 @@ export async function reconcileOryRecovery(
     await settingsResponse.raw.json()
   ) as SettingsFlow
   if (settingsFlowIdentity(settings) !== session.identity?.id)
-    throw new Error('The invitation session did not match the password flow.')
+    throw new OryFormError('The invitation session did not match the password flow.')
   return { kind: 'settings', flowId: settings.id }
 }
 
@@ -111,7 +112,7 @@ export async function cleanupOryActivation(
       const logout = await client.createBrowserLogoutFlow()
       if (!isCurrent()) return { status: 'superseded' }
       if (!logout.logout_token)
-        return { status: 'failed', message: 'The sign-out flow was incomplete. Try again.' }
+        return { status: 'failed', message: 'The sign-out flow was incomplete.' }
       const beforeCompletion = await readSession()
       if (!isCurrent()) return { status: 'superseded' }
       if (beforeCompletion && compareOryActivationSession(binding, beforeCompletion) !== 'match')
@@ -124,8 +125,7 @@ export async function cleanupOryActivation(
           if (!isCurrent()) return { status: 'superseded' }
           if (afterFailure && compareOryActivationSession(binding, afterFailure) !== 'match')
             return { status: 'session-changed' }
-          if (afterFailure)
-            return { status: 'failed', message: 'Sign-out could not be verified. Try again.' }
+          if (afterFailure) return { status: 'failed', message: 'Sign-out could not be verified.' }
         }
       }
     }
@@ -137,22 +137,21 @@ export async function cleanupOryActivation(
       if (!isCurrent()) return { status: 'superseded' }
       if (current && compareOryActivationSession(binding, current) !== 'match')
         return { status: 'session-changed' }
-      return { status: 'failed', message: 'The invitation session is still active. Try again.' }
+      return { status: 'failed', message: 'The invitation session is still active.' }
     }
     if (ordered.status !== 'signed-out')
       return {
         status: 'failed',
         message:
           ordered.status === 'failed'
-            ? ordered.message
-            : 'Sign-out verification changed. Try again.',
+            ? 'Sign-out could not be verified.'
+            : 'Sign-out verification changed.',
       }
     const finalRead = await readSession()
     if (!isCurrent()) return { status: 'superseded' }
     if (finalRead && compareOryActivationSession(binding, finalRead) !== 'match')
       return { status: 'session-changed' }
-    if (finalRead)
-      return { status: 'failed', message: 'The invitation session is still active. Try again.' }
+    if (finalRead) return { status: 'failed', message: 'The invitation session is still active.' }
     if (
       binding.organizationId &&
       binding.selectionValid &&
@@ -164,7 +163,7 @@ export async function cleanupOryActivation(
   } catch {
     return {
       status: 'failed',
-      message: 'Sign-out could not be verified. Try again.',
+      message: 'Sign-out could not be verified.',
     }
   }
 }

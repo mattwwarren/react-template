@@ -20,14 +20,16 @@ export function isLocalOryRegistrationEnabled(): boolean {
   return isLocalOryMode() && import.meta.env.VITE_ORY_REGISTRATION_ENABLED === 'true'
 }
 
-export function getOryConfig(): OryConfig {
-  const configuredUrl = import.meta.env.VITE_ORY_SDK_URL?.trim()
-  if (!configuredUrl) throw new OryConfigError(SDK_URL_REQUIRED)
-
+export function resolveOrySdkUrl(
+  configuredUrl: string | undefined,
+  frontendOrigin: string
+): string {
+  const value = configuredUrl?.trim()
+  if (!value) throw new OryConfigError(SDK_URL_REQUIRED)
   let sdkUrl: URL
   try {
     // A relative value such as `/.ory` addresses a same-origin proxy.
-    sdkUrl = new URL(configuredUrl, window.location.origin)
+    sdkUrl = new URL(value, frontendOrigin)
   } catch {
     throw new OryConfigError(SDK_URL_INVALID)
   }
@@ -42,5 +44,11 @@ export function getOryConfig(): OryConfig {
     throw new OryConfigError(SDK_URL_INVALID)
   }
 
-  return { sdkUrl: sdkUrl.toString().replace(/\/+$/, '') }
+  return sdkUrl.toString().replace(/\/+$/, '')
+}
+
+export function getOryConfig(): OryConfig {
+  return {
+    sdkUrl: resolveOrySdkUrl(import.meta.env.VITE_ORY_SDK_URL, window.location.origin),
+  }
 }

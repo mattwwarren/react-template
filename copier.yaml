@@ -31,6 +31,7 @@ _exclude:
   - "scripts/test/copier-answers.py"
   - "scripts/test/copier-update.sh"
   - "scripts/test/template-output.mjs"
+  - "scripts/test/template-output-startup.mjs"
   - "scripts/test/template-boot/**"
   - "scripts/test/ci-local.test.mjs"
   - "scripts/test/ci-local-fixture.mjs"
@@ -116,7 +117,7 @@ auth_provider:
 
 ory_hosted_ui:
   type: bool
-  help: "Use Ory's hosted login UI? Turn off to use the template's local login and registration screens."
+  help: "Use Ory's hosted login UI? Turn off to use local sign-in and invitation activation. Public signup is available only when you enable local registration."
   default: true
   when: "{{ profile == 'demo' and auth_provider == 'ory' }}"
 
@@ -146,7 +147,7 @@ _message_after_copy: |
 
   Development sign-in provider: {{ auth_provider }}
   {% if auth_provider == 'mock' %}Use the local mock sign-in form.
-  {% elif auth_provider == 'ory' %}For live sign-in, set the ory public configuration as described in CONFIGURATION-GUIDE.md; its SDK is already installed. {{ "Sign-in uses Ory's hosted UI." if ory_hosted_ui else 'Sign-in uses the local login and registration screens.' }} Configure production authentication separately.
+  {% elif auth_provider == 'ory' %}For live sign-in, set the ory public configuration as described in CONFIGURATION-GUIDE.md; its SDK is already installed. {{ "Sign-in uses Ory's hosted UI." if ory_hosted_ui else 'Sign-in and invitation activation use local screens. Public signup is available only when local registration is enabled.' }} Configure production authentication separately.
   {% else %}For live sign-in, install the {{ auth_provider }} SDK and set its public configuration as described in CONFIGURATION-GUIDE.md. Configure production authentication separately.
   {% endif %}MSW on npm run dev: {{ 'on' if use_mocks else 'off' }}
   Development API URL: {{ api_url }}

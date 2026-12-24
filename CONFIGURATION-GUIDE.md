@@ -28,7 +28,7 @@ Use `.env.development.local` for machine-specific values. `_post_copy.py` create
 | `VITE_USE_MOCKS` | `true` | Start the MSW worker during plain `npm run dev` |
 | `VITE_WS_URL` | `http://localhost:8000` | Realtime websocket endpoint | <!-- demo-row -->
 | `VITE_AUTH_PROVIDER` | `mock` | Selects the demo's development sign-in provider | <!-- demo-row -->
-| `VITE_ORY_HOSTED_UI` | `true` | With Ory, `false` selects the local login and registration screens | <!-- demo-row -->
+| `VITE_ORY_HOSTED_UI` | `true` | With Ory, `false` selects local sign-in and invitation activation. Public signup requires `VITE_ORY_REGISTRATION_ENABLED=true` | <!-- demo-row -->
 | `VITE_ORY_REGISTRATION_ENABLED` | `false` | Exact `true` enables public registration on local Ory screens | <!-- demo-row -->
 
 `npm run dev` uses the saved MSW default. `npm run dev:mock` always starts MSW. `VITE_USE_MOCKS=false npm run dev` runs without MSW and uses the configured API. The production env keeps mocks off.
@@ -127,15 +127,9 @@ never reads or displays the id or the server's detail.
 The operator-issued invitation handoff starts at `/recovery` with either a
 code or a Kratos link. The visitor redeems it, sets a password at `/settings`,
 and returns to `/login` signed out before making a fresh sign-in. Activation
-stops if another tab replaces the temporary recovery session. The visitor can
-keep using that current sign-in or ask the operator for a new invitation; a
-cleanup retry checks the original session first and cannot sign out its
-replacement. Password setup is not replayed during cleanup retry. Invitation
-issuance stays in the private FastAPI #157 operator flow.
+stops if another tab replaces the temporary recovery session. The current sign-in and organization selection stay intact. If the password was saved, sign in with the saved password. Otherwise, open a new invitation or contact the operator. A cleanup retry checks the original session first and cannot sign out its replacement. Password setup is not replayed during cleanup retry. Invitation issuance stays in the private FastAPI #157 operator flow.
 
-If Kratos refuses the password write (its CSRF cookie changed, the session is no
-longer privileged or signed in, or the flow expired), the screen asks for a new
-invitation. Re-reading that settings flow cannot recover it.
+If Kratos rejects a password because the CSRF cookie changed, the app automatically requests a new password form. If that request temporarily fails, select Retry loading password form. Enter your new password again and submit it on the fresh form. The app never resubmits your password automatically. If the session has ended, is no longer privileged, or the flow has expired, ask the operator for a new invitation. Re-reading the refused settings flow cannot recover it.
 
 The local screens support password flows, server-provided field labels and validation, and nested identity traits (text, number and checkbox). Other methods are explained as unavailable; the form is blocked only when the password step itself is incomplete. Registration without an active session ends with an account-created confirmation and a sign-in link.
 
