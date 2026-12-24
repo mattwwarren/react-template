@@ -86,6 +86,7 @@ export function renderOryActivation(entry: string, queryClient?: QueryClient) {
       <Route path="/login" element={<OryFlowPage key="login" mode="login" />} />
       <Route path="/recovery" element={<OryActivationPage operation="recovery" />} />
       <Route path="/settings" element={<OryActivationPage operation="settings" />} />
+      <Route path="/" element={<h1>Dashboard</h1>} />
     </Routes>,
     { queryClient, routerProps: { initialEntries: [entry] } }
   )

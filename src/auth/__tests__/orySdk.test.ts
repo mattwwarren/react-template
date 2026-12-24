@@ -8,7 +8,6 @@ import {
 } from '@ory/client-fetch'
 import { HttpResponse, http } from 'msw'
 import { afterEach, describe, expect, it } from 'vitest'
-import { isOryTransportFailure, oryResponseBody } from '@/hooks/useOryFlow'
 import { server } from '@/test/setup'
 import {
   activationFormFields,
@@ -16,10 +15,10 @@ import {
   bindOryActivationSession,
   compareOryActivationSession,
   isOryRecoverySession,
-  oryResponseStatus,
   recoveryRedirectFlowId,
   settingsFlowIdentity,
 } from '../oryActivation'
+import { isOryTransportFailure, oryResponseBody, oryResponseStatus } from '../oryResponse'
 
 const ORY = 'https://kratos.example.test'
 const APP_ORIGIN = 'https://app.example.test'

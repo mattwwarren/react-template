@@ -1,15 +1,16 @@
 import type { FrontendApi, RecoveryFlow, Session, SettingsFlow } from '@ory/client-fetch'
 import { clearSelectedOrganization, getSelectedOrganization } from '@/lib/organization'
 import {
+  bindOryActivationSession,
   compareOryActivationSession,
   createUncachedOryClient,
   isOryRecoverySession,
   type OryActivationBinding,
-  oryResponseStatus,
   parseOryActivationFlow,
   settingsFlowIdentity,
   settingsTransitionFlowId,
 } from './oryActivation'
+import { oryResponseStatus } from './oryResponse'
 import { recheckOrySession } from './providers/ory'
 
 export type OryActivationCleanupResult =
@@ -26,6 +27,28 @@ export async function readOrySession(client: FrontendApi): Promise<Session | nul
     if (oryResponseStatus(failure) === 401) return null
     throw failure
   }
+}
+
+export type OryExit = 'end-recovery-session' | 'sign-in' | 'session-changed'
+
+/**
+ * What leaving a dead activation screen takes. A temporary recovery session would carry a plain
+ * link to sign-in straight into the app, so it has to be ended first.
+ */
+export async function probeOryExit(
+  bound: OryActivationBinding | null,
+  identityId: string | null,
+  generation: number
+): Promise<{ exit: OryExit; binding: OryActivationBinding | null }> {
+  const session = await readOrySession(await createUncachedOryClient())
+  if (!session) return { exit: 'sign-in', binding: bound }
+  if (bound && compareOryActivationSession(bound, session) !== 'match')
+    return { exit: 'session-changed', binding: null }
+  const owner = identityId ?? session.identity?.id ?? null
+  if (!owner || !isOryRecoverySession(session, owner)) return { exit: 'sign-in', binding: bound }
+  const binding =
+    bound ?? bindOryActivationSession(session, owner, getSelectedOrganization(), generation)
+  return { exit: 'end-recovery-session', binding }
 }
 
 export async function reconcileOryRecovery(

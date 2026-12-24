@@ -5,7 +5,6 @@ import {
   activationSafeMessage,
   buildOryRecoveryCodeBody,
   type OryRecoverySubmitResult,
-  oryResponseStatus,
   parseOryActivationFlow,
   recoveryRedirectFlowId,
   settingsTransitionFlowId,
@@ -20,6 +19,7 @@ import {
   parseOryFlow,
   projectOryFlow,
 } from '@/auth/oryForm'
+import { isOryTransportFailure, oryResponseBody, oryResponseStatus } from '@/auth/oryResponse'
 import type { OrySessionCheckOutcome } from '@/auth/providers/ory'
 import { createOryFrontendApi } from '@/auth/providers/ory'
 
@@ -41,26 +41,6 @@ export interface OryFlowFormHandle {
 class OrySessionExistsError extends Error {}
 
 class OryOfflineError extends Error {}
-
-export function isOryTransportFailure(error: unknown): boolean {
-  if (error instanceof TypeError) return true
-  return (
-    typeof error === 'object' && error !== null && 'name' in error && error.name === 'FetchError'
-  )
-}
-
-export async function oryResponseBody(error: unknown): Promise<unknown> {
-  if (typeof error !== 'object' || error === null || !('response' in error)) return null
-  const response = error.response
-  if (typeof response !== 'object' || response === null || !('clone' in response)) return null
-  const clone = response.clone
-  if (typeof clone !== 'function') return null
-  try {
-    return await clone.call(response).json()
-  } catch {
-    return null
-  }
-}
 
 async function isSessionAlreadyAvailable(error: unknown): Promise<boolean> {
   if (oryResponseStatus(error) !== 400) return false

@@ -53,9 +53,11 @@ export function OryForm({
     target?.focus()
   }, [flow.revision, formRef])
 
+  // A new revision re-announces an error whose wording did not change.
+  const announcement = error ? `${flow.revision}:${error}` : null
   useEffect(() => {
-    if (error) errorRef.current?.focus()
-  }, [error])
+    if (announcement) errorRef.current?.focus()
+  }, [announcement])
 
   return (
     <form

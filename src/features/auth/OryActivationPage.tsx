@@ -9,6 +9,7 @@ import { LoadingSpinner } from '@/components/shared'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { useOryActivation } from '@/hooks/useOryActivation'
+import { OryExit } from './components/OryExit'
 import { OryForm } from './components/OryForm'
 
 interface OryActivationPageProps {
@@ -41,12 +42,31 @@ function OryActivationScreen({ operation }: OryActivationPageProps): React.React
     },
     [navigate]
   )
+  const navigateToLogin = useCallback(
+    (passwordSet: boolean): void => {
+      navigate('/login', { replace: true, state: passwordSet ? { passwordSet: true } : null })
+    },
+    [navigate]
+  )
+  const restartSettings = useCallback(
+    async (nextFlowId: string): Promise<void> => {
+      navigate(`/settings?flow=${encodeURIComponent(nextFlowId)}`, {
+        replace: true,
+        state: { formReset: true },
+      })
+    },
+    [navigate]
+  )
   const activation = useOryActivation(
     operation,
     flowId,
     formRef,
-    (path) => navigate(path, { replace: true }),
-    navigateToSettings
+    navigateToLogin,
+    navigateToSettings,
+    restartSettings,
+    location.state?.formReset === true
+      ? 'Nothing was changed because the form was out of date. Enter your new password again.'
+      : null
   )
 
   useEffect(() => {
@@ -138,12 +158,17 @@ function OryActivationScreen({ operation }: OryActivationPageProps): React.React
               <p className="text-sm text-destructive-text" role="alert">
                 {activation.fatalError}
               </p>
-              <Link
-                className="inline-flex min-h-11 items-center text-sm font-medium text-primary underline"
-                to="/login"
-              >
-                Return to sign in
-              </Link>
+              {activation.canRetryLoad ? (
+                <Button className="min-h-11 w-full" onClick={activation.retryLoad}>
+                  Try again
+                </Button>
+              ) : null}
+              <OryExit
+                exit={activation.exit}
+                isBusy={activation.isSubmitting}
+                onEndSession={() => void activation.endSession()}
+                onRetry={activation.retryExit}
+              />
             </div>
           ) : activation.flow ? (
             <>

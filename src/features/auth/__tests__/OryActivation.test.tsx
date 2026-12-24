@@ -5,15 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { getSelectedOrganization, setSelectedOrganization } from '@/lib/organization'
 import fixture from '@/mocks/fixtures/ory.json'
 import { getOryMockCounts, queueOrySessionIds, resetOryMocks } from '@/mocks/handlers/ory'
-import {
-  cleanupOry,
-  RECOVERY_FLOW,
-  renderOryActivation,
-  SDK_URL,
-  SETTINGS_FLOW,
-  SETTINGS_UPDATE,
-  stubOryEnv,
-} from '@/test/ory'
+import { cleanupOry, RECOVERY_FLOW, renderOryActivation, SDK_URL, stubOryEnv } from '@/test/ory'
 import {
   ACTIVATION_PASSWORD,
   CLEANUP_RETRY_PASSWORD,
@@ -86,40 +78,6 @@ describe('Ory invite activation', () => {
     })
   })
 
-  it.each([
-    [403, 'security_csrf_violation'],
-    [403, 'session_refresh_required'],
-    [410, 'self_service_flow_expired'],
-  ])('stops offering the password form after a %i %s rejection', async (status, id) => {
-    server.use(http.post(SETTINGS_UPDATE, () => HttpResponse.json({ error: { id } }, { status })))
-    const view = renderOryActivation(`/recovery?flow=${RECOVERY_ID}`)
-    await redeemCode(view.user)
-    await setPassword(view.user, ACTIVATION_PASSWORD)
-
-    expect(await screen.findByRole('alert')).toHaveTextContent(/password was not changed/i)
-    expect(screen.queryByLabelText(/^password$/i)).not.toBeInTheDocument()
-    expect(screen.getByRole('link', { name: /return to sign in/i })).toBeInTheDocument()
-    expect(getOryMockCounts().logoutFlowCreations).toBe(0)
-  })
-
-  it('reports an interrupted activation when the reloaded settings flow already succeeded', async () => {
-    server.use(
-      http.get(SETTINGS_FLOW, () =>
-        HttpResponse.json({
-          ...fixture.settingsSuccess,
-          ui: {
-            ...fixture.settingsSuccess.ui,
-            action: `${SDK_URL}/self-service/settings?flow=next`,
-          },
-        })
-      )
-    )
-    renderOryActivation('/settings?flow=synthetic-settings-flow-456')
-
-    expect(await screen.findByRole('alert')).toHaveTextContent(/activation was interrupted/i)
-    expect(screen.queryByLabelText(/^password$/i)).not.toBeInTheDocument()
-  })
-
   // Each entry lists the session reads after the password is submitted: the pre-write check,
   // then the cleanup reads in order.
   it.each([
@@ -156,7 +114,10 @@ describe('Ory invite activation', () => {
       http.get(RECOVERY_FLOW, async () => {
         started = true
         await delay(40)
-        return HttpResponse.json({ id: 'synthetic-delayed-recovery-flow' })
+        const flow = structuredClone(fixture.recoveryCode)
+        flow.id = 'synthetic-delayed-recovery-flow'
+        flow.ui.action = `${SDK_URL}/self-service/recovery?flow=${flow.id}`
+        return HttpResponse.json(flow)
       })
     )
     const view = renderOryActivation('/recovery?flow=synthetic-delayed-recovery-flow', queryClient)

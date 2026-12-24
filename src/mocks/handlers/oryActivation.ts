@@ -39,6 +39,10 @@ function activationFlow(operation: 'recovery' | 'settings', success = false): Mo
   }
   return value
 }
+function rename(flow: MockFlow, id: string): void {
+  flow.ui.action = flow.ui.action.replace(encodeURIComponent(flow.id), encodeURIComponent(id))
+  flow.id = id
+}
 function usedRecoveryFlow(): MockFlow {
   const value = activationFlow('recovery')
   value.state = 'choose_method'
@@ -82,15 +86,19 @@ export const oryActivationHandlers = [
     const id = new URL(request.url).searchParams.get('id')
     if (!state.currentUser)
       return HttpResponse.json({ error: { id: 'session_inactive' } }, { status: 401 })
-    if (id !== fixture.settings.id) {
+    if (id !== fixture.settings.id && id !== scenario.restartedSettingsId) {
       return HttpResponse.json({ error: { id: 'self_service_flow_expired' } }, { status: 410 })
     }
-    return HttpResponse.json(activationFlow('settings', state.passwordSaved))
+    const flow = activationFlow('settings', state.passwordSaved)
+    if (!state.passwordSaved && id === scenario.restartedSettingsId) rename(flow, id)
+    return HttpResponse.json(flow)
   }),
   http.get(apiUrl('/__ory/self-service/settings/browser'), () => {
     if (!state.currentUser)
       return HttpResponse.json({ error: { id: 'session_inactive' } }, { status: 401 })
-    return HttpResponse.json(activationFlow('settings'))
+    const flow = activationFlow('settings')
+    rename(flow, scenario.restartedSettingsId)
+    return HttpResponse.json(flow)
   }),
   http.get(apiUrl('/__ory/self-service/logout/browser'), () => {
     if (!state.currentUser)

@@ -15,6 +15,7 @@
     "sessionCheckingFlowId": "ory-existing-session-checking-flow",
     "recoveryCode": "123456",
     "usedRecoveryCode": "999999",
+    "restartedSettingsId": "synthetic-restarted-settings-flow",
     "settingsCsrf": "synthetic-settings-csrf-333",
     "logoutToken": "synthetic-logout-token-555",
     "replacementPassword": "Synthetic-activation-password-7182",

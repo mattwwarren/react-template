@@ -231,7 +231,9 @@ function OryFlowScreen({ mode }: OryFlowPageProps): React.ReactElement {
 
   if (isAuthenticated) return <Navigate to={safeReturnTo(location.state)} replace />
 
-  const statusText = isLoading
+  // Activation passes a flag, never wording, so only this fixed sentence can be shown.
+  const passwordNotice = mode === 'login' && location.state?.passwordSet === true
+  const progressText = isLoading
     ? `Loading ${mode === 'login' ? 'sign-in' : 'registration'} options…`
     : verifying
       ? 'Checking your session…'
@@ -242,6 +244,8 @@ function OryFlowScreen({ mode }: OryFlowPageProps): React.ReactElement {
             ? 'Signing in…'
             : 'Creating your account…'
           : null
+  const statusText =
+    progressText ?? (passwordNotice ? 'Password set. Sign in with your new password.' : null)
 
   return (
     <main className="flex min-h-screen items-center justify-center bg-muted/40 p-4">
@@ -264,7 +268,7 @@ function OryFlowScreen({ mode }: OryFlowPageProps): React.ReactElement {
           className={cn(
             !statusText && 'sr-only',
             statusText && 'px-6 pb-6 text-center text-sm text-muted-foreground',
-            !complete && 'order-last'
+            !complete && !(passwordNotice && !progressText) && 'order-last'
           )}
           role="status"
         >
