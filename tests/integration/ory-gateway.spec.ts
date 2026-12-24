@@ -1,6 +1,5 @@
 import { expect, type Page, test } from '@playwright/test'
 import {
-  assertRedactedReport,
   completeActivation,
   createPage,
   type GatewayEvent,
@@ -15,6 +14,7 @@ import {
   submitLogin,
   verifyRuntimeProvenance,
 } from './ory-harness'
+import { assertRedactedReport, gatewayReport } from './ory-report'
 
 const frontend = gatewayFrontendUrl()
 test.setTimeout(300_000)
@@ -312,63 +312,21 @@ test('Ory invite activation and selected-organization access through the shared 
     await codeContext.page.goto('/')
     await expect(codeContext.page).toHaveURL(/\/login$/)
 
-    const safeEvents = events.map((event) => ({
-      sequence: event.sequence,
-      serviceAlias: event.serviceAlias,
-      organizationAlias: event.organizationAlias,
-      connectionAlias: event.connectionAlias,
-      replicaAlias: event.replicaAlias,
-      httpStatus: event.httpStatus,
-      upgradeStatus: event.upgradeStatus,
-      namespaceOutcome: event.namespaceOutcome,
-      policyDecisionClass: event.policyDecisionClass,
-      eventDelivery: event.eventDelivery,
-    }))
-    const report = {
+    const report = gatewayReport({
       correlationId: run.correlationId,
-      provenance: {
-        frontendSourceRevision: provenance.observed.frontendSourceRevision,
-        frontendArtifactIdentity: provenance.observed.frontendArtifactIdentity,
-        sdkVersion: provenance.observed.sdkVersion,
-        lockIntegrity: provenance.observed.lockIntegrity,
-        backendSourceRevision: provenance.observed.backendSourceRevision,
-        policySourceRevision: provenance.observed.policySourceRevision,
-        kratosImageDigest: provenance.observed.kratosImageDigest,
-        kratosVersion: provenance.observed.kratosVersion,
-        oathkeeperImageDigest: provenance.observed.oathkeeperImageDigest,
-        oathkeeperVersion: provenance.observed.oathkeeperVersion,
-      },
-      activation: {
-        code: true,
-        link: true,
-        replayRejected: true,
-        disabledIdentity: true,
-        cookieRestored: true,
-        logout: true,
-        publicRegistrationRequests:
-          codeBrowser.registrationRequests + linkBrowser.registrationRequests,
-        replacement: {
-          detected: true,
-          logoutFlowCreates: replacementOperations.logoutFlowCreates,
-          logoutCompletions: replacementOperations.logoutCompletions,
-          secondPageAuthenticated: true,
-          selectionSurvived: replacementSelection === fixtures.organizations['org-a'].id,
-        },
+      observed: provenance.observed,
+      publicRegistrationRequests:
+        codeBrowser.registrationRequests + linkBrowser.registrationRequests,
+      replacement: {
+        logoutFlowCreates: replacementOperations.logoutFlowCreates,
+        logoutCompletions: replacementOperations.logoutCompletions,
+        selectionSurvived: replacementSelection === fixtures.organizations['org-a'].id,
       },
       organization: [orgAReport, orgBReport],
-      denial: { signedOut: true, serviceDeniedWhileAuthenticated: true, tenantDenied: true },
-      revocation: {
-        revision: policy.revision,
-        elapsedMilliseconds: disconnect.elapsedMilliseconds,
-        uncertaintyMilliseconds: disconnect.uncertaintyMilliseconds,
-        serverInitiated: disconnect.serverInitiated,
-        roomRemovalCorrelated: disconnect.roomRemovalCorrelated,
-        connectionTerminationCorrelated: disconnect.connectionTerminationCorrelated,
-        freshHandshakeDenied: true,
-        restoreAdmitted: true,
-      },
-      events: safeEvents,
-    }
+      policyRevision: policy.revision,
+      disconnect,
+      events,
+    })
     assertRedactedReport(report)
     await testInfo.attach('ory-gateway-redacted-evidence.json', {
       body: JSON.stringify(report, null, 2),

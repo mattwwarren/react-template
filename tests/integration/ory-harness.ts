@@ -382,19 +382,6 @@ export function redactTransportEvidence(
   }
 }
 
-export function assertRedactedReport(report: unknown): void {
-  const serialized = JSON.stringify(report)
-  if (/\b[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}\b/i.test(serialized)) {
-    throw new Error('Gateway evidence report contains a UUID.')
-  }
-  if (
-    /(?:cookie|session[_ -]?id|recovery[_ -]?(?:code|token)|password|raw[_ -]?frame|request[_ -]?body)/i.test(
-      serialized
-    )
-  ) {
-    throw new Error('Gateway evidence report contains a prohibited field name.')
-  }
-}
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
