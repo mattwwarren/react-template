@@ -323,7 +323,7 @@ function appProgramAgainstFallback() {
 
 async function validateInstalledSdk(manifest) {
   const version = manifest.dependencies?.['@ory/client-fetch'] ?? manifest.devDependencies?.['@ory/client-fetch']
-  if (version === undefined) return
+  if (version === undefined) return false
   if (version !== expectedVersion) {
     throw new Error(`package.json pins @ory/client-fetch to ${String(version)}, expected ${expectedVersion}.`)
   }
@@ -339,33 +339,15 @@ async function validateInstalledSdk(manifest) {
     throw new Error(`Installed @ory/client-fetch is ${String(sdkManifest.version)}, expected ${expectedVersion}.`)
   }
 
-  const options = {
-    strict: true,
-    skipLibCheck: true,
-    noEmit: true,
-    target: ts.ScriptTarget.ES2022,
-    module: ts.ModuleKind.ESNext,
-    moduleResolution: ts.ModuleResolutionKind.Bundler,
-    lib: ['lib.es2022.d.ts', 'lib.dom.d.ts', 'lib.dom.iterable.d.ts'],
-    types: [],
-  }
+  const options = { ...sdkOptions, skipLibCheck: true }
   const program = ts.createProgram([consumerPath], options)
   assertNoDiagnostics(program)
+  return true
 }
 
 async function validateFallbackSnapshot() {
-  const options = {
-    strict: true,
-    skipLibCheck: false,
-    noEmit: true,
-    target: ts.ScriptTarget.ES2022,
-    module: ts.ModuleKind.ESNext,
-    moduleResolution: ts.ModuleResolutionKind.Bundler,
-    lib: ['lib.es2022.d.ts', 'lib.dom.d.ts', 'lib.dom.iterable.d.ts'],
-    types: [],
-    baseUrl: root,
-    paths: { '@ory/client-fetch': [snapshotPath] },
-  }
+  const paths = { '@ory/client-fetch': [snapshotPath] }
+  const options = { ...sdkOptions, skipLibCheck: false, baseUrl: root, paths }
   const program = ts.createProgram([consumerPath, snapshotPath], options)
   assertNoDiagnostics(program)
   // SDK-free projects type-check the whole app against the fallback, so this does too.
@@ -379,7 +361,17 @@ async function main() {
   }
 
   const manifest = await readJson(manifestPath)
-  await validateInstalledSdk(manifest)
+  if (!(await validateInstalledSdk(manifest))) {
+    // Both the snapshot and its drift check are read from the SDK, so only the fallback is left.
+    if (mode === '--write') {
+      throw new Error(
+        `Regenerating needs the SDK: npm install --save-exact @ory/client-fetch@${expectedVersion}`
+      )
+    }
+    await validateFallbackSnapshot()
+    process.stdout.write('Ory SDK fallback snapshot type-checks. The SDK is not installed, so the drift comparison was skipped.\n')
+    return
+  }
   const files = buildSnapshot()
   if (mode === '--write') {
     await rm(path.join(typesDir, PART_DIR), { recursive: true, force: true })
