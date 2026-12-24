@@ -52,6 +52,8 @@ Projects created before profiles existed update to `profile=demo`. The retired `
 Switching from `demo` to `minimal` (`copier update --trust --data profile=minimal`) deletes the demo and deployment files, including ones you edited. Commit first and review `git status` for deletions.
 <!-- profile:end -->
 
+Switching from `minimal` to `demo` (`copier update --trust --data profile=demo`) fails the size budget and import cycle gates in `scripts/ci-local.sh` and CI. The update adds demo's recorded entries to `scripts/size-budget.json` and `scripts/import-cycles.json`, and both gates reject entries that are not present at the merge base with `origin/main`. Instead, generate a new `demo` project and move your own code into it.
+
 ## API Proxy
 
 Browser code calls same-origin `/api/...`. Vite removes `/api` and proxies the request to `VITE_API_URL`. For a local backend:

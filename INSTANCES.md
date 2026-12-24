@@ -29,6 +29,8 @@ copier copy .templatized my-local-frontend --trust \
 
 Run `copier update --trust` after choosing the intended template revision. Updates respect the saved answers and keep files you added. Switching profiles is the exception: `--data profile=minimal` deletes the demo and deployment files, including ones you edited. Commit first and review `git status` for deletions.
 
+Switching from `minimal` to `demo` (`--data profile=demo`) fails the size budget and import cycle gates in `scripts/ci-local.sh` and CI. The update adds demo's recorded entries to `scripts/size-budget.json` and `scripts/import-cycles.json`, and both gates reject entries that are not present at the merge base with `origin/main`. Instead, generate a new `demo` project and move your own code into it.
+
 Change an answer with `copier update --trust --data <answer>=<value>`, for example `--data auth_provider=keycloak`.
 
 `.env.development.local` is never overwritten and takes precedence over `.env.development`. After changing `api_url`, `use_mocks` or `auth_provider`, edit or remove the matching `VITE_*` keys there. See [CONFIGURATION-GUIDE.md](CONFIGURATION-GUIDE.md) for the legacy answer mapping.

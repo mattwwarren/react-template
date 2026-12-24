@@ -92,6 +92,12 @@ function assertCommon(root, expected) {
   assert.match(answers, new RegExp(`^port: ${expected.port}$`, 'm'))
   assert.match(answers, new RegExp(`^use_mocks: ${expected.mocks}$`, 'm'))
   assert.doesNotMatch(answers, /auth_enabled|project_slug_underscore/)
+  // Switching minimal to demo trips both ratchet gates, so every guide about answers says so.
+  for (const guide of expected.profile === 'demo' ? ['CONFIGURATION-GUIDE.md', 'INSTANCES.md'] : ['CONFIGURATION-GUIDE.md']) {
+    assert.match(text(join(root, guide)),
+      /Switching from `minimal` to `demo`[^\n]*size budget[^\n]*import cycle[^\n]*generate a new `demo` project/,
+      `missing minimal-to-demo note in ${expected.profile} ${guide}`)
+  }
   assert.ok(!filesUnder(root).some((path) => path.startsWith('demo/') || path.startsWith('minimal/')),
     'generated project contains a sibling profile tree')
   for (const envPath of ['.env.development', '.env.example']) {
