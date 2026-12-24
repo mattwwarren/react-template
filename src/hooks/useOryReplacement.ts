@@ -73,7 +73,7 @@ export function useOryReplacement(input: OryReplacementInput) {
       const outcome = await mutation.mutateAsync({ client, binding: original, isCurrent })
       if (outcome.kind === 'superseded' || !isCurrent()) return
       if (outcome.kind === 'restart') {
-        setUnavailable(false)
+        // The screen remounts on the new flow; clearing the failure first would flash the old form.
         await restartSettings(outcome.flowId)
       } else if (outcome.kind === 'session-changed') {
         markSessionChanged()
