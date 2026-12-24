@@ -13,6 +13,7 @@ const reactRuntimeDiagnostics = [
   /cannot read (?:properties|property) of null.{0,60}\buse[A-Z]/i,
 ]
 
+// demo-profile:start
 test('plain dev startup renders login without React runtime errors', async ({ page }) => {
   const diagnostics: string[] = []
 
@@ -31,6 +32,9 @@ test('plain dev startup renders login without React runtime errors', async ({ pa
   expect.soft(diagnostics, diagnostics.join('\n')).toEqual([])
 })
 
+// demo-profile:end
+
+// demo-profile:start
 test('Vite skips optional auth SDKs in development and externalizes them in builds', async () => {
   const configPath = fileURLToPath(new URL('../../vite.config.ts', import.meta.url))
   const [developmentConfig, productionConfig] = await Promise.all([
@@ -78,20 +82,7 @@ test('Vite skips optional auth SDKs in development and externalizes them in buil
       },
     },
   })
-  const outputGroups: unknown[] = Array.isArray(result) ? result : [result]
-  const chunks = outputGroups.flatMap((group) => {
-    if (
-      typeof group !== 'object' ||
-      group === null ||
-      !('output' in group) ||
-      !Array.isArray(group.output)
-    ) {
-      throw new Error('Vite returned a watcher or invalid build output')
-    }
-
-    const output: unknown[] = group.output
-    return output.filter(isJavaScriptChunk)
-  })
+  const chunks = javaScriptChunks(result)
   expect(chunks.length).toBeGreaterThan(0)
 
   const dynamicImports = chunks.flatMap((chunk) => chunk.dynamicImports)
@@ -103,6 +94,17 @@ test('Vite skips optional auth SDKs in development and externalizes them in buil
     )
   )
   expect(bundledSdkModules).toEqual([])
+})
+// demo-profile:end
+
+test('production build splits vendor and query chunks', async () => {
+  const configPath = fileURLToPath(new URL('../../vite.config.ts', import.meta.url))
+  const result: unknown = await build({
+    configFile: configPath,
+    mode: 'production',
+    build: { write: false },
+  })
+  const chunks = javaScriptChunks(result)
 
   const vendorChunk = chunks.find((chunk) => !chunk.isEntry && chunk.name === 'vendor')
   const queryChunk = chunks.find((chunk) => !chunk.isEntry && chunk.name === 'query')
@@ -121,6 +123,23 @@ test('Vite skips optional auth SDKs in development and externalizes them in buil
     true
   )
 })
+
+function javaScriptChunks(result: unknown): JavaScriptChunk[] {
+  const outputGroups: unknown[] = Array.isArray(result) ? result : [result]
+  return outputGroups.flatMap((group) => {
+    if (
+      typeof group !== 'object' ||
+      group === null ||
+      !('output' in group) ||
+      !Array.isArray(group.output)
+    ) {
+      throw new Error('Vite returned a watcher or invalid build output')
+    }
+
+    const output: unknown[] = group.output
+    return output.filter(isJavaScriptChunk)
+  })
+}
 
 type JavaScriptChunk = {
   type: 'chunk'

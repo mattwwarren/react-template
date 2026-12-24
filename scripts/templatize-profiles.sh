@@ -52,12 +52,15 @@ new_subdirectory = '_subdirectory: "{{ profile }}"\n'
 if text.count(old_subdirectory) != 1:
     raise SystemExit("expected source-only Copier subdirectory in copier.yaml")
 text = text.replace(old_subdirectory, new_subdirectory)
-guard = '''  - >-
-    python3 -c 'import pathlib,sys; root=pathlib.Path(sys.argv[1]); ok=(root/"demo").is_dir() and (root/"minimal").is_dir(); print("This checkout is the runnable React app. Generate from the published template with --vcs-ref copier, or run ./scripts/templatize.sh and use .templatized/ as the Copier source.", file=sys.stderr) if not ok else None; sys.exit(0 if ok else 1)' "{{ _copier_conf.src_path }}"
-'''
+guard = (
+    'validator: "This checkout is the runnable React app. Generate from the published template '
+    'with --vcs-ref copier, or run ./scripts/templatize.sh and use .templatized/ as the Copier source."'
+)
 if text.count(guard) != 1:
-    raise SystemExit("expected one source-only Copier validation task")
-config.write_text(text.replace(guard, ""), encoding="utf-8")
+    raise SystemExit("expected one source-only Copier validator")
+config.write_text(
+    text.replace(guard, 'validator: "{% if not project_name %}Required{% endif %}"'), encoding="utf-8"
+)
 PY
 }
 
@@ -105,7 +108,7 @@ template_minimal_profile() {
     for rel in \
         .claude \
         .env.development.jinja .env.example.jinja .env.production \
-        .github/workflows/ci.yml .gitignore .nvmrc \
+        .github/workflows/ci.yml .gitignore .husky/pre-commit .nvmrc \
         LICENSE \
         docs/ux-baseline.md \
         UX-CONVENTIONS.md biome.json components.json harness.config.json harness.lock \
@@ -139,6 +142,8 @@ template_minimal_profile() {
     copy_source_input scripts/profiles/minimal/src/App.test.tsx.in src/App.test.tsx
     copy_source_input scripts/profiles/minimal/src/mocks/handlers/index.ts.in src/mocks/handlers/index.ts
     copy_source_input scripts/profiles/minimal/tests/e2e/home.spec.ts.in tests/e2e/home.spec.ts
+    copy_source_input scripts/profiles/minimal/tests/e2e/project-identity.json.in \
+        tests/e2e/project-identity.json.jinja
     copy_source_input scripts/profiles/minimal/README.md.in README.md.jinja
 
     rm -f "${minimal}/scripts/devspace-banner.sh" \
@@ -265,9 +270,10 @@ ci.write_text(ci_text[:ci_text.index(marker)].rstrip() + "\n", encoding="utf-8")
 
 smoke = root / "tests/smoke/dev-start.spec.ts"
 smoke_text = smoke.read_text(encoding="utf-8")
-start = smoke_text.index("test('plain dev startup renders login")
-end = smoke_text.index("test('Vite proxies the configured API URL", start)
-replacement = '''test('plain dev startup renders the public home without React runtime errors', async ({ page }) => {
+demo_tests = list(re.finditer(r"^// demo-profile:start\n.*?^// demo-profile:end\n", smoke_text, re.M | re.S))
+if len(demo_tests) != 2:
+    raise SystemExit("expected the demo-only login and optional-SDK smoke tests")
+public_home = '''test('plain dev startup renders the public home without React runtime errors', async ({ page }) => {
   const diagnostics: string[] = []
 
   page.on('pageerror', (error) => {
@@ -285,8 +291,8 @@ replacement = '''test('plain dev startup renders the public home without React r
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(await page.title())
   expect.soft(diagnostics, diagnostics.join('\\n')).toEqual([])
 })
-
-test('minimal Vite config has no optional authentication SDK wiring', async () => {
+'''
+no_sdk_wiring = '''test('minimal Vite config has no optional authentication SDK wiring', async () => {
   const configPath = fileURLToPath(new URL('../../vite.config.ts', import.meta.url))
   const [developmentConfig, productionConfig] = await Promise.all([
     loadConfigFromFile({ command: 'serve', mode: 'development' }, configPath),
@@ -298,19 +304,9 @@ test('minimal Vite config has no optional authentication SDK wiring', async () =
   expect(developmentConfig?.config.optimizeDeps?.exclude).toBeUndefined()
   expect(productionConfig?.config.build?.rolldownOptions?.external).toBeUndefined()
 })
-
 '''
-smoke.write_text(smoke_text[:start] + replacement + smoke_text[end:], encoding="utf-8")
-smoke_text = smoke.read_text(encoding="utf-8")
-smoke_text, count = re.subn(
-    r"^import \{ build, loadConfigFromFile \} from 'vite'$",
-    "import { loadConfigFromFile } from 'vite'",
-    smoke_text,
-    count=1,
-    flags=re.M,
-)
-if count != 1:
-    raise SystemExit("expected the smoke test Vite imports")
+for match, replacement in reversed(list(zip(demo_tests, (public_home, no_sdk_wiring)))):
+    smoke_text = smoke_text[:match.start()] + replacement + smoke_text[match.end():]
 smoke.write_text(smoke_text, encoding="utf-8")
 
 # The generated identity helper uses the selected development port when reuse is requested.

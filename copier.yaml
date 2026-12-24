@@ -59,7 +59,9 @@ _exclude:
 project_name:
   type: str
   help: "Project name (e.g., 'User Dashboard')"
-  validator: "{% if not project_name %}Required{% endif %}"
+  # Source-only: the runnable checkout is not a Copier source, so this validator
+  # rejects before anything is written. scripts/templatize.sh replaces it.
+  validator: "This checkout is the runnable React app. Generate from the published template with --vcs-ref copier, or run ./scripts/templatize.sh and use .templatized/ as the Copier source."
 
 project_slug:
   type: str
@@ -114,8 +116,6 @@ use_mocks:
   default: true
 
 _tasks:
-  - >-
-    python3 -c 'import pathlib,sys; root=pathlib.Path(sys.argv[1]); ok=(root/"demo").is_dir() and (root/"minimal").is_dir(); print("This checkout is the runnable React app. Generate from the published template with --vcs-ref copier, or run ./scripts/templatize.sh and use .templatized/ as the Copier source.", file=sys.stderr) if not ok else None; sys.exit(0 if ok else 1)' "{{ _copier_conf.src_path }}"
   - ["python3", "{{ _copier_conf.src_path }}/_post_copy.py", "{{ project_name }}"]
 
 _message_after_copy: |
