@@ -12,6 +12,10 @@ import {
 } from '@/test/ory'
 import { server } from '@/test/setup'
 
+// The first render of <App /> loads a lazy route on demand, which can exceed
+// Testing Library's 1000ms default on a loaded host.
+const FIRST_RENDER = { timeout: 4000 }
+
 beforeEach(() => {
   stubOryEnv()
   // jsdom has no matchMedia; the app's Toaster needs it.
@@ -38,7 +42,8 @@ describe('Ory routes in the real router', () => {
     render(<App />)
     const user = userEvent.setup()
 
-    await user.type(await screen.findByLabelText(/e-mail/i), 'person@example.test')
+    const email = await screen.findByLabelText(/e-mail/i, {}, FIRST_RENDER)
+    await user.type(email, 'person@example.test')
     await user.type(screen.getByLabelText(/password/i), 'synthetic-registration-password')
     await user.click(screen.getByRole('button', { name: /create account/i }))
     await user.click(await screen.findByRole('link', { name: /sign in to check/i }))
@@ -66,7 +71,7 @@ describe('Ory routes in the real router', () => {
     render(<App />)
 
     // The app settles on the existing sign-in card or its not-found screen.
-    await waitFor(() => expect(document.body).toHaveTextContent(/sign in|not found/i))
+    await waitFor(() => expect(document.body).toHaveTextContent(/sign in|not found/i), FIRST_RENDER)
     expect(screen.queryByRole('heading', { name: /create account/i })).not.toBeInTheDocument()
     expect(created).toBe(0)
   })
