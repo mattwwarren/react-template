@@ -12,15 +12,14 @@ import {
   projectOryActivationFlow,
   settingsFlowIdentity,
 } from '@/auth/oryActivation'
-import { SAVED } from '@/auth/oryActivationMessages'
+import { OryActivationNotice, SAVED } from '@/auth/oryActivationMessages'
 import { getOryConfig } from '@/auth/oryConfig'
-import { OryFormError } from '@/auth/oryForm'
 import { createOryFrontendApi } from '@/auth/providers/ory'
 import { getSelectedOrganization } from '@/lib/organization'
 
 type ActivationData = OryActivationProjection
 
-export class OryAlreadySavedError extends OryFormError {}
+export class OryAlreadySavedError extends OryActivationNotice {}
 
 interface Ref<T> {
   current: T
@@ -65,7 +64,8 @@ export function useOryActivationFlow(input: UseOryActivationFlowInput) {
     queryKey,
     enabled,
     queryFn: async () => {
-      if (!flowId) throw new OryFormError('Use the invitation link from your operator to continue.')
+      if (!flowId)
+        throw new OryActivationNotice('Use the invitation link from your operator to continue.')
       const client = await createOryFrontendApi()
       const response =
         operation === 'recovery'
@@ -73,7 +73,7 @@ export function useOryActivationFlow(input: UseOryActivationFlowInput) {
           : await client.getSettingsFlowRaw({ id: flowId })
       const flow = parseOryActivationFlow(operation, await response.raw.json())
       if (!activeForm.current) {
-        throw new OryFormError(
+        throw new OryActivationNotice(
           'This invitation screen is no longer current. Open the invitation again.'
         )
       }
@@ -91,12 +91,12 @@ export function useOryActivationFlow(input: UseOryActivationFlowInput) {
       if (operation === 'settings') {
         const session = await (await createUncachedOryClient()).toSession()
         if (requestGeneration !== generation.current || !activeForm.current) {
-          throw new OryFormError(
+          throw new OryActivationNotice(
             'This activation screen is no longer current. Open the invitation again.'
           )
         }
         if (!isOryRecoverySession(session, projected.identityId)) {
-          throw new OryFormError('Use the operator-issued invitation to set your password.')
+          throw new OryActivationNotice('Use the operator-issued invitation to set your password.')
         }
         binding.current ??= bindOryActivationSession(
           session,
@@ -105,7 +105,7 @@ export function useOryActivationFlow(input: UseOryActivationFlowInput) {
           requestGeneration
         )
         if (!binding.current) {
-          throw new OryFormError(
+          throw new OryActivationNotice(
             'The recovery session could not be verified. Ask for a new invitation.'
           )
         }

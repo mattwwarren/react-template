@@ -16,7 +16,12 @@ import {
 } from './oryState'
 import { apiUrl } from './utils'
 
-export { getOryMockCounts, queueOrySessionIds, resetOryMocks } from './oryState'
+export {
+  getOryMockCounts,
+  omitOrySettingsCsrf,
+  queueOrySessionIds,
+  resetOryMocks,
+} from './oryState'
 
 type OryMode = 'login' | 'registration'
 

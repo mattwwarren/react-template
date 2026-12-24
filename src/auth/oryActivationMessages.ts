@@ -22,6 +22,20 @@ const SAVED_SESSION_CHANGE =
   'Your sign-in changed during activation. We left the current session and organization selection intact.'
 export const PASSWORD_SAVED_SESSION_CHANGED = `Your password was saved. ${SAVED_SESSION_CHANGE} Sign in with your new password.`
 export const EARLIER_PASSWORD_SAVED_SESSION_CHANGED = `${ORY_EARLIER_PASSWORD_SAVED} ${SAVED_SESSION_CHANGE} Sign in with the earlier password.`
+export const INVITATION_VERIFICATION_FAILED =
+  'We could not verify this invitation. Ask the operator for a new invitation.'
+
+/** An actionable activation notice deliberately authored for the invitee. */
+export class OryActivationNotice extends OryFormError {}
+
+/** Removes projection diagnostics while preserving intentional notices and field guidance. */
+export function activationErrorMessage(failure: unknown): string {
+  if (failure instanceof OryActivationNotice) return failure.message
+  if (failure instanceof OryFormError) {
+    return failure.field ? failure.message : INVITATION_VERIFICATION_FAILED
+  }
+  return activationSafeMessage(oryResponseStatus(failure))
+}
 
 export function activationSessionChangedMessage(saved: 'current' | 'earlier' | null): string {
   return saved === 'earlier'
@@ -50,11 +64,7 @@ export function activationLoadFailure(failure: unknown): {
   // Only our own verdicts and Kratos refusals are final; an unreadable answer may not repeat.
   const retryable = !(failure instanceof OryFormError) && (status === undefined || status >= 500)
   return {
-    message: retryable
-      ? ACTIVATION_LOAD_RETRY
-      : failure instanceof OryFormError
-        ? failure.message
-        : activationSafeMessage(status),
+    message: retryable ? ACTIVATION_LOAD_RETRY : activationErrorMessage(failure),
     retryable,
   }
 }

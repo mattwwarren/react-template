@@ -38,6 +38,11 @@ async function reachPassword() {
   return view
 }
 
+interface StatusNodes {
+  progress: Element
+  saved: Element
+}
+
 describe('Ory invite activation notices', () => {
   it('shows no restart notice on a saved screen reached with history state', async () => {
     const first = await reachPassword()
@@ -67,7 +72,7 @@ describe('Ory invite activation notices', () => {
     expect(screen.queryByText(/nothing was changed/i)).not.toBeInTheDocument()
   })
 
-  async function saveEarlierThen(password: string) {
+  async function saveEarlierThen(password: string, beforeSecondSubmit?: () => void) {
     const view = await reachPassword()
     server.use(
       http.post(SETTINGS_UPDATE, () => HttpResponse.error()),
@@ -78,6 +83,7 @@ describe('Ory invite activation notices', () => {
     const saved = structuredClone(fixture.settingsSuccess)
     saved.ui.action = `${SDK_URL}/self-service/settings?flow=next`
     server.use(http.get(SETTINGS_FLOW, () => HttpResponse.json(saved)))
+    beforeSecondSubmit?.()
     await setPassword(view.user, password)
     return view
   }
@@ -135,14 +141,14 @@ describe('Ory invite activation notices', () => {
 
   const progress = 'Ending the temporary invitation session…'
 
-  async function expectNoticeBesideProgress(region: Element, notice: string) {
-    await waitFor(() => expect(region).toHaveTextContent(progress))
-    // The same node as before the save, so the change of its text is announced.
-    expect(region).toBeInTheDocument()
-    const saved = screen.getByText(notice)
-    expect(saved).not.toBe(region)
-    expect(saved).toHaveAttribute('role', 'status')
-    expect(region).toHaveAttribute('role', 'status')
+  async function expectNoticeBesideProgress(regions: StatusNodes, notice: string) {
+    await waitFor(() => expect(regions.progress).toHaveTextContent(progress))
+    await waitFor(() => expect(regions.saved).toHaveTextContent(notice))
+    expect(regions.progress).toBeInTheDocument()
+    expect(regions.saved).toBeInTheDocument()
+    expect(regions.saved).not.toBe(regions.progress)
+    expect(regions.saved).toHaveAttribute('role', 'status')
+    expect(regions.progress).toHaveAttribute('role', 'status')
   }
 
   function liveRegion(): Element {
@@ -151,29 +157,95 @@ describe('Ory invite activation notices', () => {
     return region
   }
 
+  function captureEmptyStatuses(): StatusNodes {
+    const progress = liveRegion()
+    const saved = [...document.querySelectorAll('[role="status"]')].find(
+      (region) => region !== progress && region.textContent?.trim() === ''
+    )
+    if (!saved) throw new Error('The persistent saved status is missing or not empty.')
+    expect(progress).toBeEmptyDOMElement()
+    expect(saved).toBeEmptyDOMElement()
+    return { progress, saved }
+  }
+
   it('keeps the saved notice beside the progress of automatic sign-out', async () => {
     const release = holdSignOut()
-    const view = await reachPassword()
-    const region = liveRegion()
+    try {
+      const view = await reachPassword()
+      const regions = captureEmptyStatuses()
 
-    await setPassword(view.user)
+      await setPassword(view.user)
 
-    await expectNoticeBesideProgress(region, 'Password set.')
-    release()
+      await expectNoticeBesideProgress(regions, 'Password set.')
+    } finally {
+      release()
+    }
     expect(await screen.findByRole('button', { name: /^sign in$/i })).toBeInTheDocument()
   })
 
   it('keeps the earlier-password notice beside the progress of automatic sign-out', async () => {
     const release = holdSignOut()
-
-    await saveEarlierThen(REPLACEMENT_PASSWORD)
-
-    await expectNoticeBesideProgress(
-      liveRegion(),
-      'The password from your earlier attempt was saved. The one you just entered was not applied.'
-    )
-    release()
+    let regions: StatusNodes | undefined
+    try {
+      await saveEarlierThen(REPLACEMENT_PASSWORD, () => {
+        regions = captureEmptyStatuses()
+      })
+      if (!regions) throw new Error('Status nodes were not captured before the second submit.')
+      await expectNoticeBesideProgress(
+        regions,
+        'The password from your earlier attempt was saved. The one you just entered was not applied.'
+      )
+    } finally {
+      release()
+    }
     expect(await screen.findByRole('button', { name: /^sign in$/i })).toBeInTheDocument()
+  })
+
+  it('keeps the saved status node through failed cleanup and its retry', async () => {
+    let cleanupAttempts = 0
+    let releaseRetry = () => {}
+    const heldRetry = new Promise<void>((resolve) => {
+      releaseRetry = resolve
+    })
+    server.use(
+      http.get(LOGOUT_UPDATE, async () => {
+        cleanupAttempts += 1
+        if (cleanupAttempts === 1) return new HttpResponse(null, { status: 500 })
+        await heldRetry
+        return new HttpResponse(null, { status: 500 })
+      })
+    )
+    const view = await reachPassword()
+    const regions = captureEmptyStatuses()
+    const notice = 'Password set.'
+
+    try {
+      await setPassword(view.user, CLEANUP_RETRY_PASSWORD)
+      const firstAlert = await screen.findByRole('alert')
+      expect(firstAlert).toHaveTextContent(/sign-out could not be verified/i)
+      const retry = await screen.findByRole('button', { name: /retry cleanup/i })
+      expect(regions.saved).toHaveTextContent(notice)
+      expect(regions.saved).toBeInTheDocument()
+
+      await view.user.click(retry)
+
+      await waitFor(() => expect(regions.progress).toHaveTextContent(progress))
+      expect(regions.saved).toHaveTextContent(notice)
+      expect(regions.saved).toBeInTheDocument()
+      expect(firstAlert).not.toBeInTheDocument()
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+
+      releaseRetry()
+
+      const secondAlert = await screen.findByRole('alert')
+      expect(secondAlert).toHaveTextContent(/sign-out could not be verified/i)
+      expect(secondAlert).not.toBe(firstAlert)
+      expect(regions.saved).toHaveTextContent(notice)
+      expect(regions.saved).toBeInTheDocument()
+      expect(cleanupAttempts).toBe(2)
+    } finally {
+      releaseRetry()
+    }
   })
 
   it('keeps Retry cleanup focused and announces each further failure', async () => {

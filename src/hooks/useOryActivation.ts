@@ -11,6 +11,7 @@ import {
 } from '@/auth/oryActivation'
 import {
   activationCleanupFailureMessage,
+  activationErrorMessage,
   activationLoadFailure,
   activationSessionChangedMessage,
   DEAD,
@@ -28,7 +29,6 @@ import { getOryConfig } from '@/auth/oryConfig'
 import { ORY_EARLIER_PASSWORD_SAVED, OryFormError } from '@/auth/oryForm'
 import { writeOryPassword } from '@/auth/oryPasswordWrite'
 import { submitOryRecovery } from '@/auth/oryRecoverySubmit'
-import { oryResponseStatus } from '@/auth/oryResponse'
 import { createOryFrontendApi } from '@/auth/providers/ory'
 import { type OryActivationFormHandle, useOryActivationFlow } from '@/hooks/useOryActivationFlow'
 import { useOryExit } from '@/hooks/useOryExit'
@@ -139,6 +139,7 @@ export function useOryActivation(
     if (inFlight.current || !data || !formRef.current?.isConnected) return
     inFlight.current = true
     setBusy(true)
+    setSignOutError(null)
     setFormError(null)
     const requestGeneration = generation.current
     const fields = activationFormFields(formRef.current)
@@ -148,13 +149,11 @@ export function useOryActivation(
         ...data,
         form: {
           ...data.form,
-          nodes: fieldName
-            ? data.form.nodes.map((node) => ({
-                ...node,
-                messages: node.name === fieldName ? [message] : [],
-              }))
-            : data.form.nodes,
-          messages: fieldName ? [] : data.form.messages,
+          nodes: data.form.nodes.map((node) => ({
+            ...node,
+            messages: fieldName && node.name === fieldName ? [message] : [],
+          })),
+          messages: [],
           revision: revision.current,
         },
       })
@@ -245,11 +244,10 @@ export function useOryActivation(
         if (outcome.unconfirmed) setFormError(UNCONFIRMED)
       }
     } catch (failure) {
-      if (failure instanceof OryFormError) {
-        repeat(failure.message, failure.field)
-      } else {
-        setFormError(activationSafeMessage(oryResponseStatus(failure)))
-      }
+      repeat(
+        activationErrorMessage(failure),
+        failure instanceof OryFormError ? failure.field : undefined
+      )
     } finally {
       inFlight.current = false
       setBusy(false)
@@ -347,7 +345,10 @@ export function useOryActivation(
     isAlreadySaved: activationFlow.isAlreadySaved,
     canRetryLoad,
     replacementUnavailable,
-    retryLoad: () => void activationFlow.refetch(),
+    retryLoad: () => {
+      setSignOutError(null)
+      void activationFlow.refetch()
+    },
     retryReplacement: replacement.retry,
     failedReplacementRetries: replacement.failedRetries,
     exit: exit.exit,
