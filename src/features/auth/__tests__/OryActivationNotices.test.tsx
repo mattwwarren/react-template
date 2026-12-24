@@ -1,7 +1,9 @@
-import { screen } from '@testing-library/react'
+import { screen, waitFor } from '@testing-library/react'
 import { HttpResponse, http } from 'msw'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { getSelectedOrganization, setSelectedOrganization } from '@/lib/organization'
 import fixture from '@/mocks/fixtures/ory.json'
+import { getOryMockCounts } from '@/mocks/handlers/ory'
 import { makeSession, setMockSession } from '@/mocks/handlers/oryState'
 import {
   cleanupOry,
@@ -113,7 +115,89 @@ describe('Ory invite activation notices', () => {
       'The password from your earlier attempt was saved. The one you just entered was not applied. Your sign-in changed during activation. We left the current session and organization selection intact. Sign in with the earlier password.'
     )
     expect(alert).not.toHaveTextContent(/open a new invitation/i)
+    expect(screen.getByRole('heading', { name: 'Password saved' })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: /go to sign in/i })).toBeInTheDocument()
+  })
+
+  function holdSignOut() {
+    let release = () => {}
+    const held = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    server.use(
+      http.get(LOGOUT_UPDATE, async () => {
+        await held
+        return undefined
+      })
+    )
+    return () => release()
+  }
+
+  const progress = 'Ending the temporary invitation session…'
+
+  async function expectNoticeBesideProgress(region: Element, notice: string) {
+    await waitFor(() => expect(region).toHaveTextContent(progress))
+    // The same node as before the save, so the change of its text is announced.
+    expect(region).toBeInTheDocument()
+    const saved = screen.getByText(notice)
+    expect(saved).not.toBe(region)
+    expect(saved).toHaveAttribute('role', 'status')
+    expect(region).toHaveAttribute('role', 'status')
+  }
+
+  function liveRegion(): Element {
+    const region = document.querySelector('[aria-live="polite"]')
+    if (!region) throw new Error('The live region is missing.')
+    return region
+  }
+
+  it('keeps the saved notice beside the progress of automatic sign-out', async () => {
+    const release = holdSignOut()
+    const view = await reachPassword()
+    const region = liveRegion()
+
+    await setPassword(view.user)
+
+    await expectNoticeBesideProgress(region, 'Password set.')
+    release()
+    expect(await screen.findByRole('button', { name: /^sign in$/i })).toBeInTheDocument()
+  })
+
+  it('keeps the earlier-password notice beside the progress of automatic sign-out', async () => {
+    const release = holdSignOut()
+
+    await saveEarlierThen(REPLACEMENT_PASSWORD)
+
+    await expectNoticeBesideProgress(
+      liveRegion(),
+      'The password from your earlier attempt was saved. The one you just entered was not applied.'
+    )
+    release()
+    expect(await screen.findByRole('button', { name: /^sign in$/i })).toBeInTheDocument()
+  })
+
+  it('keeps Retry cleanup focused and announces each further failure', async () => {
+    let attempts = 0
+    server.use(
+      http.get(LOGOUT_UPDATE, () => {
+        attempts += 1
+        return new HttpResponse(null, { status: 500 })
+      })
+    )
+    const view = await reachPassword()
+    await setPassword(view.user, CLEANUP_RETRY_PASSWORD)
+    const retry = await screen.findByRole('button', { name: /retry cleanup/i })
+    const first = await screen.findByRole('alert')
+
+    await view.user.click(retry)
+
+    await waitFor(() => expect(attempts).toBe(2))
+    await waitFor(() => expect(retry).toHaveAttribute('aria-disabled', 'false'))
+    expect(retry).toBeInTheDocument()
+    expect(retry).toHaveFocus()
+    // Cleared and written again, not left standing.
+    expect(first).not.toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent(/could not be verified/i)
   })
 
   it('announces sign-out progress on the saved screen', async () => {
@@ -150,25 +234,21 @@ describe('Ory invite activation notices', () => {
     await screen.findByRole('button', { name: /retry cleanup/i })
     first.unmount()
 
-    server.use(
-      http.get(LOGOUT_UPDATE, () => {
-        setMockSession(
-          makeSession(
-            'invitee@example.test',
-            'synthetic-replacement-recovery-session',
-            'synthetic-identity-789',
-            'code_recovery'
-          )
-        )
-        return new HttpResponse(null, { status: 500 })
-      })
-    )
+    setSelectedOrganization('org-original')
     const view = renderOryActivation(`/settings?flow=${SETTINGS_ID}`)
     expect(await screen.findByRole('heading', { name: 'Password saved' })).toBeInTheDocument()
-
-    await view.user.click(
-      await screen.findByRole('button', { name: /sign out and go to sign in/i })
+    const signOut = await screen.findByRole('button', { name: /sign out and go to sign in/i })
+    const before = getOryMockCounts()
+    setMockSession(
+      makeSession(
+        'invitee@example.test',
+        'synthetic-replacement-recovery-session',
+        'synthetic-identity-789',
+        'code_recovery'
+      )
     )
+
+    await view.user.click(signOut)
 
     const alert = await screen.findByRole('alert')
     expect(alert).toHaveTextContent(
@@ -176,5 +256,11 @@ describe('Ory invite activation notices', () => {
     )
     expect(alert).not.toHaveTextContent(/open a new invitation/i)
     expect(screen.getByRole('link', { name: /go to sign in/i })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Password saved' })).toBeInTheDocument()
+    expect(getOryMockCounts()).toMatchObject({
+      logoutFlowCreations: before.logoutFlowCreations,
+      logoutCompletionRequests: before.logoutCompletionRequests,
+    })
+    expect(getSelectedOrganization()).toBe('org-original')
   })
 })

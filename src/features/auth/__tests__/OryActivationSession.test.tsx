@@ -99,6 +99,7 @@ describe('Ory invite activation session binding', () => {
     await setPassword(view.user)
 
     expect(await screen.findByRole('alert')).toHaveTextContent(/sign-in changed during activation/i)
+    expect(screen.getByRole('heading', { name: 'Set your password' })).toBeInTheDocument()
     expect(getSelectedOrganization()).toBe('org-original')
     expect(getOryMockCounts()).toMatchObject({ passwordSubmissions: 0, logoutFlowCreations: 0 })
   })

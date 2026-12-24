@@ -25,6 +25,8 @@ const REPLACEMENT_FLOW_CREATE_FAILURE_PASSWORD = 'synthetic-activation-password-
 // Acceptance: a temporary replacement-flow creation failure retries creation, then asks for one explicit new password submit.
 // Acceptance: a refused write leaves no form and one way out.
 // Acceptance: going back after activation offers no password or code form and no dashboard.
+// Acceptance: a sign-out that fails beside a failed load leaves both actions distinct and writes nothing.
+// Acceptance: a sign-in changed after a confirmed save still heads the screen with the saved password.
 // Acceptance: a password saved by an earlier attempt is said so, even when sign-out then fails.
 
 async function submitValue(page: Page, label: RegExp, value: string, button: RegExp) {
@@ -197,7 +199,23 @@ for (const { size, width, height } of VIEWPORTS) {
       const retry = page.getByRole('button', { name: /^try again$/i })
       await expect(retry).toBeVisible()
       await inspect(page, testInfo, `activation-settings-session-read-failed-${size}`)
-      await tabTo(page, retry)
+
+      const signOut = page.getByRole('button', { name: /sign out and go to sign in/i })
+      await tabTo(page, signOut)
+      await page.keyboard.press('Enter')
+      await expect(page.getByRole('alert')).toHaveText([
+        'We could not load your invitation details. Select Try again to reload them.',
+        'Sign-out could not be verified. Select Sign out and go to sign in to try signing out again.',
+      ])
+      await expect(page.getByRole('heading', { name: 'Set your password' })).toBeVisible()
+      await expect(signOut).toBeFocused()
+      await expect(retry).toBeVisible()
+      expect(requests.recoverySubmissions).toBe(1)
+      expect(requests.settingsSubmissions).toBe(0)
+      await expectNoHorizontalOverflow(page)
+      await inspect(page, testInfo, `activation-load-and-sign-out-failed-${size}`)
+
+      await tabTo(page, retry, 'Shift+Tab')
       await page.keyboard.press('Enter')
 
       await expect(page.getByLabel(/^password$/i)).toBeVisible()
@@ -311,6 +329,25 @@ for (const { size, width, height } of VIEWPORTS) {
       await page.keyboard.press('Enter')
       await expect(page).toHaveURL('/login')
       await expect(page.getByText(/sign in with the earlier password/i)).toBeVisible()
+    })
+
+    test('a sign-in replaced after the save keeps the password reported as saved', async ({
+      page,
+    }, testInfo) => {
+      await reachPassword(page)
+      await submitValue(
+        page,
+        /^password$/i,
+        SYNTHETIC.activationPasswordReplacement,
+        /set password/i
+      )
+      await expect(page.getByRole('heading', { name: 'Password saved' })).toBeVisible()
+      await expect(page.getByRole('alert')).toHaveText(
+        'Your password was saved. Your sign-in changed during activation. We left the current session and organization selection intact. Sign in with your new password.'
+      )
+      await expect(page.getByRole('link', { name: /go to sign in/i })).toBeVisible()
+      await expectNoHorizontalOverflow(page)
+      await inspect(page, testInfo, `activation-saved-session-changed-${size}`)
     })
 
     test('going back after activation offers nothing to resubmit', async ({ page }, testInfo) => {

@@ -172,6 +172,8 @@ export const oryActivationHandlers = [
     }
     if (body.code === SESSION_READ_FAILURE_CODE) {
       state.failNextSessionCheck = true
+      // Also fails the first sign-out offered beside the failed load.
+      state.failNextLogoutCompletion = true
     }
     if (body.code === scenario.usedRecoveryCode) return HttpResponse.json(usedRecoveryFlow())
     if (body.code !== scenario.recoveryCode && body.code !== SESSION_READ_FAILURE_CODE)

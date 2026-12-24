@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useRef } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import type { OryActivationOperation } from '@/auth/oryActivation'
 import { LoadingSpinner } from '@/components/shared'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { type OrySavedPassword, useOryActivation } from '@/hooks/useOryActivation'
+import { FOCUS_RING } from './components/focusRing'
 import { OryExit } from './components/OryExit'
 import { OryForm } from './components/OryForm'
 
@@ -81,7 +82,9 @@ function OryActivationScreen({ operation }: OryActivationPageProps): React.React
 
   const saved = activation.phase === 'form' && activation.isAlreadySaved
   const isTerminal = activation.phase !== 'form' || activation.fatalError !== null
-  const title = saved
+  // A confirmed save still heads the screen when the sign-in then changes.
+  const headedSaved = saved || (activation.phase === 'session-changed' && activation.passwordSaved)
+  const title = headedSaved
     ? 'Password saved'
     : operation === 'recovery'
       ? 'Redeem invitation'
@@ -96,6 +99,13 @@ function OryActivationScreen({ operation }: OryActivationPageProps): React.React
   useEffect(() => {
     if (document.activeElement === document.body) heading.current?.focus()
   })
+  const fatalAlert = useRef<HTMLParagraphElement>(null)
+  useEffect(() => {
+    if (activation.failedReplacementRetries > 0) fatalAlert.current?.focus()
+  }, [activation.failedReplacementRetries])
+  // Once offered, the retry button stays through its own attempt so it keeps focus.
+  const [cleanupRetried, setCleanupRetried] = useState(false)
+  const endingSession = activation.phase === 'cleanup' && activation.isSubmitting
 
   return (
     <main className="flex min-h-screen items-center justify-center bg-muted/40 p-4">
@@ -110,12 +120,18 @@ function OryActivationScreen({ operation }: OryActivationPageProps): React.React
         </CardHeader>
         {/* Mounted while empty so screen readers announce the text when it arrives. */}
         <p
-          className={saved ? 'px-6 pb-6 text-center text-sm text-muted-foreground' : 'sr-only'}
+          className={
+            saved || endingSession
+              ? 'px-6 pb-6 text-center text-sm text-muted-foreground'
+              : 'sr-only'
+          }
           role="status"
           aria-live="polite"
         >
           {activation.phase === 'cleanup'
-            ? ''
+            ? endingSession
+              ? 'Ending the temporary invitation session…'
+              : ''
             : activation.isLoading
               ? 'Loading invitation details…'
               : activation.isSubmitting
@@ -149,20 +165,21 @@ function OryActivationScreen({ operation }: OryActivationPageProps): React.React
           ) : activation.phase === 'cleanup' ? (
             <div className="space-y-4">
               <p className="text-sm text-muted-foreground" role="status">
-                {activation.isSubmitting
-                  ? 'Ending the temporary invitation session…'
-                  : activation.savedNotice}
+                {activation.savedNotice}
               </p>
               {activation.signOutError ? (
                 <p className="text-sm text-destructive-text" role="alert">
                   {activation.signOutError}
                 </p>
               ) : null}
-              {activation.signOutError && !activation.isSubmitting ? (
+              {activation.signOutError || cleanupRetried ? (
                 <Button
                   className="min-h-11 w-full aria-disabled:opacity-50"
                   aria-disabled={activation.isSubmitting}
-                  onClick={() => void activation.retryCleanup()}
+                  onClick={() => {
+                    setCleanupRetried(true)
+                    void activation.retryCleanup()
+                  }}
                 >
                   Retry cleanup
                 </Button>
@@ -175,7 +192,14 @@ function OryActivationScreen({ operation }: OryActivationPageProps): React.React
           ) : activation.fatalError ? (
             <div className="space-y-4">
               {saved ? null : (
-                <p className="text-sm text-destructive-text" role="alert">
+                <p
+                  // A new node re-announces wording that did not change.
+                  key={activation.failedReplacementRetries}
+                  ref={fatalAlert}
+                  className={`text-sm text-destructive-text ${FOCUS_RING}`}
+                  role="alert"
+                  tabIndex={-1}
+                >
                   {activation.fatalError}
                 </p>
               )}

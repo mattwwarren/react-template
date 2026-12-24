@@ -93,4 +93,19 @@ describe('Ory invite activation replacement form', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(/can no longer be used/)
     expect(screen.queryByRole('button', { name: RETRY })).not.toBeInTheDocument()
   })
+
+  it('focuses and announces each failed retry', async () => {
+    const view = await reachFailedReplacement()
+    server.use(http.get(SETTINGS_CREATE, () => HttpResponse.error()))
+    const seen = new Set<Element>([screen.getByRole('alert')])
+
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      await view.user.click(screen.getByRole('button', { name: RETRY }))
+      await waitFor(() => expect(screen.getByRole('alert')).toHaveFocus())
+      seen.add(screen.getByRole('alert'))
+    }
+
+    // A new node each time, so identical wording is read out again.
+    expect(seen.size).toBe(3)
+  })
 })

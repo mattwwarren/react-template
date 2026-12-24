@@ -39,6 +39,9 @@ export function useOryReplacement(input: OryReplacementInput) {
     restartSettings,
   } = input
   const [unavailable, setUnavailable] = useState(false)
+  // Counted so the screen can announce a failure whose wording did not change.
+  const [failedRetries, setFailedRetries] = useState(0)
+  const countFailure = useCallback(() => setFailedRetries((count) => count + 1), [])
   const mutation = useMutation<
     OrySettingsReplacementOutcome,
     Error,
@@ -77,9 +80,11 @@ export function useOryReplacement(input: OryReplacementInput) {
       } else if (outcome.kind === 'dead') {
         setUnavailable(false)
         setDeadForm(DEAD)
+      } else {
+        countFailure()
       }
     } catch {
-      if (isCurrent()) setUnavailable(true)
+      if (isCurrent()) countFailure()
     } finally {
       inFlight.current = false
       setBusy(false)
@@ -87,6 +92,7 @@ export function useOryReplacement(input: OryReplacementInput) {
   }, [
     activeForm,
     binding,
+    countFailure,
     generation,
     inFlight,
     markSessionChanged,
@@ -98,5 +104,5 @@ export function useOryReplacement(input: OryReplacementInput) {
     unavailable,
   ])
 
-  return { unavailable, setUnavailable, retry }
+  return { unavailable, setUnavailable, failedRetries, retry }
 }
