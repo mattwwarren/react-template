@@ -72,17 +72,6 @@ function normalizePayload(payload: unknown): Record<string, unknown> {
   return { ...payload, ui: { ...ui, nodes } }
 }
 
-export function oryResponseStatus(error: unknown): number | undefined {
-  if (typeof error !== 'object' || error === null || !('response' in error)) return undefined
-  const response = error.response
-  return typeof response === 'object' &&
-    response !== null &&
-    'status' in response &&
-    typeof response.status === 'number'
-    ? response.status
-    : undefined
-}
-
 export function parseOryActivationFlow(
   operation: OryActivationOperation,
   payload: unknown
@@ -152,10 +141,13 @@ function flowSecrets(flow: OryActivationFlow, csrfToken: string): string[] {
   }
   for (const node of flow.ui.nodes) {
     const attributes = inputAttributes(node)
+    // A submit button's value is a method name such as "code", a word messages use.
+    if (attributes?.type === 'submit' || attributes?.type === 'button') continue
     const value = attributes?.value
-    if (typeof value === 'string' && value) values.push(value)
+    if (typeof value === 'string') values.push(value)
   }
-  return [...new Set(values)]
+  // Recovery flows may carry no CSRF token, and splitting on '' redacts between every letter.
+  return [...new Set(values.filter(Boolean))]
 }
 
 export function projectOryActivationFlow(
