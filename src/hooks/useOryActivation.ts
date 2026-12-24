@@ -198,7 +198,8 @@ export function useOryActivation(
         return
       }
       if (data.expiresAt <= Date.now()) {
-        repeat(activationSafeMessage(410))
+        formRef.current.reset()
+        setDeadForm(activationSafeMessage(410))
         return
       }
       const client = await createOryFrontendApi()
@@ -221,6 +222,9 @@ export function useOryActivation(
           setSafeFlow(installFlow('recovery', result.flow))
           formRef.current?.reset()
           if (result.message) setError(result.message)
+        } else if (result.kind === 'dead') {
+          formRef.current?.reset()
+          setDeadForm(result.message)
         } else {
           repeat(result.message)
         }

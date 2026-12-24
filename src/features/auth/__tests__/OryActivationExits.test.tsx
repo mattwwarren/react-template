@@ -159,4 +159,48 @@ describe('Ory invite activation exits', () => {
     expect(signOut).toHaveFocus()
     expect(screen.getByRole('heading', { name: 'Password saved' })).toBeInTheDocument()
   })
+
+  it('ends on a safe exit when the settings flow expired while the screen was open', async () => {
+    const expired = structuredClone(fixture.settings)
+    expired.ui.action = `${SDK_URL}/self-service/settings?flow=${expired.id}`
+    expired.expires_at = '2000-01-01T00:00:00.000Z'
+    server.use(http.get(SETTINGS_FLOW, () => HttpResponse.json(expired)))
+    const view = await reachPassword()
+
+    await setPassword(view.user)
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(/invalid, expired or already used/i)
+    expect(
+      await screen.findByRole('button', { name: /sign out and go to sign in/i })
+    ).toBeInTheDocument()
+    expect(screen.queryByLabelText(/^password$/i)).not.toBeInTheDocument()
+    expect(getOryMockCounts().passwordSubmissions).toBe(0)
+  })
+
+  const tooOften = 'The request was submitted too often. Please request another code.'
+  it.each([
+    ['the submit is refused 403', 403, { id: 'security_csrf_violation' }],
+    ['a flow is gone', 404, { code: 404 }],
+    ['a flow is 410', 410, { id: 'self_service_flow_expired' }],
+    // Observed shapes, without a flow body.
+    ['the identity is disabled', 401, { code: 401, reason: 'This account was disabled.' }],
+    [
+      'the code is used up with continue_with on',
+      400,
+      {
+        code: 400,
+        reason: tooOften,
+        details: { continue_with: [{ action: 'show_recovery_ui', flow: { id: 'next' } }] },
+      },
+    ],
+  ])('leaves a dead code form when %s', async (_when, status, error) => {
+    server.use(http.post(RECOVERY_UPDATE, () => HttpResponse.json({ error }, { status })))
+    const view = renderOryActivation(`/recovery?flow=${RECOVERY_ID}`)
+
+    await submitCode(view.user)
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(/ask the operator for a new/i)
+    expect(await screen.findByRole('link', { name: /return to sign in/i })).toBeInTheDocument()
+    expect(screen.queryByLabelText(/recovery code/i)).not.toBeInTheDocument()
+  })
 })

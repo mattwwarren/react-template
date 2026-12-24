@@ -27,6 +27,8 @@ export type OryRecoverySubmitResult =
   | { kind: 'superseded' }
   | { kind: 'settings'; flowId: string }
   | { kind: 'flow'; flow: RecoveryFlow; message?: string }
+  /** Kratos will never accept a code on this flow. */
+  | { kind: 'dead'; message: string }
   | { kind: 'error'; message: string }
 
 export interface OryActivationProjection {
