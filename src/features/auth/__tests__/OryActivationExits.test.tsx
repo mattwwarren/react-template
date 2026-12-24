@@ -1,4 +1,4 @@
-import { screen } from '@testing-library/react'
+import { screen, waitFor } from '@testing-library/react'
 import { HttpResponse, http } from 'msw'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { createOryProvider, recheckOrySession } from '@/auth/providers/ory'
@@ -338,5 +338,39 @@ describe('Ory invite activation exits', () => {
     )
     release()
     expect(await screen.findByRole('button', { name: /^sign in$/i })).toBeInTheDocument()
+  })
+
+  it('announces a second failed session check in the same live region', async () => {
+    server.use(
+      http.post(SETTINGS_UPDATE, () =>
+        HttpResponse.json({ error: { id: 'self_service_flow_expired' } }, { status: 410 })
+      )
+    )
+    const view = await reachPassword()
+    let reads = 0
+    let release = () => {}
+    const held = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    server.use(
+      // The pre-write and post-failure reads pass; every exit probe fails, the second one late.
+      http.get(WHOAMI, async () => {
+        reads += 1
+        if (reads < 3) return undefined
+        if (reads > 3) await held
+        return new HttpResponse(null, { status: 500 })
+      })
+    )
+    await setPassword(view.user)
+    const region = await screen.findByText(/could not check whether you are still signed in/i)
+
+    await view.user.click(screen.getByRole('button', { name: /check again/i }))
+
+    // One region throughout, so each change of its text is announced.
+    await waitFor(() => expect(region).toHaveTextContent('Checking your sign-in…'))
+    expect(region).toHaveAttribute('role', 'status')
+    release()
+    await waitFor(() => expect(region).toHaveTextContent(/could not check/i))
+    expect(region).toBeInTheDocument()
   })
 })

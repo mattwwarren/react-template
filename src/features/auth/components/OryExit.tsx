@@ -8,8 +8,17 @@ interface OryExitProps {
   onRetry: () => void
 }
 
-/** The way out of a dead activation screen; it never leads into the app on a recovery session. */
-export function OryExit({ exit, isBusy, onEndSession, onRetry }: OryExitProps): React.ReactElement {
+function exitStatus(exit: OryExitProps['exit']): string {
+  if (exit === null) return 'Checking your sign-in…'
+  return exit === 'unknown' ? 'We could not check whether you are still signed in.' : ''
+}
+
+function ExitControl({
+  exit,
+  isBusy,
+  onEndSession,
+  onRetry,
+}: OryExitProps): React.ReactElement | null {
   if (exit === 'sign-in') {
     return (
       <Link
@@ -34,19 +43,24 @@ export function OryExit({ exit, isBusy, onEndSession, onRetry }: OryExitProps): 
   }
   if (exit === 'unknown') {
     return (
-      <div className="space-y-3">
-        <p className="text-sm text-muted-foreground" role="status">
-          We could not check whether you are still signed in.
-        </p>
-        <Button className="min-h-11 w-full" variant="outline" onClick={onRetry}>
-          Check again
-        </Button>
-      </div>
+      <Button className="min-h-11 w-full" variant="outline" onClick={onRetry}>
+        Check again
+      </Button>
     )
   }
+  return null
+}
+
+/** The way out of a dead activation screen; it never leads into the app on a recovery session. */
+export function OryExit(props: OryExitProps): React.ReactElement {
+  const status = exitStatus(props.exit)
   return (
-    <p className="text-sm text-muted-foreground" role="status">
-      Checking your sign-in…
-    </p>
+    <div className="space-y-3">
+      {/* One region for every state, so a repeated failure is announced again. */}
+      <p className={status ? 'text-sm text-muted-foreground' : 'sr-only'} role="status">
+        {status}
+      </p>
+      <ExitControl {...props} />
+    </div>
   )
 }
