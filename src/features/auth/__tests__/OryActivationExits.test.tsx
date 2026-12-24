@@ -310,4 +310,33 @@ describe('Ory invite activation exits', () => {
     expect(alert).toHaveTextContent(/sign-in changed during activation/i)
     expect(alert).toHaveTextContent(notApplied)
   })
+
+  it('announces sign-out progress on the saved screen', async () => {
+    const first = await reachPassword()
+    await setPassword(first.user, CLEANUP_RETRY_PASSWORD)
+    await screen.findByRole('button', { name: /retry cleanup/i })
+    first.unmount()
+    let release = () => {}
+    const held = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    server.use(
+      http.get(LOGOUT_UPDATE, async () => {
+        await held
+        return undefined
+      })
+    )
+    const view = renderOryActivation(`/settings?flow=${SETTINGS_ID}`)
+
+    await view.user.click(
+      await screen.findByRole('button', { name: /sign out and go to sign in/i })
+    )
+
+    expect(await screen.findByText('Ending the temporary invitation session…')).toHaveAttribute(
+      'role',
+      'status'
+    )
+    release()
+    expect(await screen.findByRole('button', { name: /^sign in$/i })).toBeInTheDocument()
+  })
 })

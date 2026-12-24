@@ -125,12 +125,12 @@ function OryActivationScreen({ operation }: OryActivationPageProps): React.React
         >
           {activation.isLoading
             ? 'Loading invitation details…'
-            : saved
-              ? activation.fatalError
-              : activation.isSubmitting
-                ? activation.phase === 'cleanup'
-                  ? 'Ending the temporary invitation session…'
-                  : 'Working…'
+            : activation.isSubmitting
+              ? activation.phase === 'cleanup' || saved
+                ? 'Ending the temporary invitation session…'
+                : 'Working…'
+              : saved
+                ? activation.fatalError
                 : activation.phase === 'complete'
                   ? 'Invitation setup complete. Sign in with your new password.'
                   : ''}
