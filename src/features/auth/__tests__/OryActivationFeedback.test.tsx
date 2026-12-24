@@ -115,6 +115,7 @@ describe('Ory invite activation feedback', () => {
     expect(screen.queryByLabelText(/recovery code/i)).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /try again/i })).not.toBeInTheDocument()
     expect(getOryMockCounts().recoverySubmissions).toBe(0)
+    expect(await screen.findByRole('link', { name: 'Return to sign in' })).toBeInTheDocument()
   })
 
   it('gives safe guidance when a trusted settings flow is missing its CSRF node', async () => {
@@ -128,6 +129,9 @@ describe('Ory invite activation feedback', () => {
     expect(screen.queryByLabelText(/^password$/i)).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /try again/i })).not.toBeInTheDocument()
     expect(getOryMockCounts().passwordSubmissions).toBe(0)
+    expect(
+      await screen.findByRole('button', { name: 'Sign out and go to sign in' })
+    ).toBeInTheDocument()
   })
 
   it('gives safe feedback for an invalid recovery POST response without resubmitting', async () => {
