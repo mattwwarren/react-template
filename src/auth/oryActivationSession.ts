@@ -111,7 +111,7 @@ export async function cleanupOryActivation(
       const logout = await client.createBrowserLogoutFlow()
       if (!isCurrent()) return { status: 'superseded' }
       if (!logout.logout_token)
-        return { status: 'failed', message: 'The sign-out flow was incomplete. Retry cleanup.' }
+        return { status: 'failed', message: 'The sign-out flow was incomplete. Try again.' }
       const beforeCompletion = await readSession()
       if (!isCurrent()) return { status: 'superseded' }
       if (beforeCompletion && compareOryActivationSession(binding, beforeCompletion) !== 'match')
@@ -125,7 +125,7 @@ export async function cleanupOryActivation(
           if (afterFailure && compareOryActivationSession(binding, afterFailure) !== 'match')
             return { status: 'session-changed' }
           if (afterFailure)
-            return { status: 'failed', message: 'Sign-out could not be verified. Retry cleanup.' }
+            return { status: 'failed', message: 'Sign-out could not be verified. Try again.' }
         }
       }
     }
@@ -137,7 +137,7 @@ export async function cleanupOryActivation(
       if (!isCurrent()) return { status: 'superseded' }
       if (current && compareOryActivationSession(binding, current) !== 'match')
         return { status: 'session-changed' }
-      return { status: 'failed', message: 'The invitation session is still active. Retry cleanup.' }
+      return { status: 'failed', message: 'The invitation session is still active. Try again.' }
     }
     if (ordered.status !== 'signed-out')
       return {
@@ -145,14 +145,14 @@ export async function cleanupOryActivation(
         message:
           ordered.status === 'failed'
             ? ordered.message
-            : 'Sign-out verification changed. Retry cleanup to continue.',
+            : 'Sign-out verification changed. Try again.',
       }
     const finalRead = await readSession()
     if (!isCurrent()) return { status: 'superseded' }
     if (finalRead && compareOryActivationSession(binding, finalRead) !== 'match')
       return { status: 'session-changed' }
     if (finalRead)
-      return { status: 'failed', message: 'The invitation session is still active. Retry cleanup.' }
+      return { status: 'failed', message: 'The invitation session is still active. Try again.' }
     if (
       binding.organizationId &&
       binding.selectionValid &&
@@ -164,7 +164,7 @@ export async function cleanupOryActivation(
   } catch {
     return {
       status: 'failed',
-      message: 'Sign-out could not be verified. Retry cleanup to continue.',
+      message: 'Sign-out could not be verified. Try again.',
     }
   }
 }

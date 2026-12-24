@@ -157,6 +157,8 @@ describe('Ory invite activation exits', () => {
     await view.user.click(signOut)
 
     expect(await screen.findByRole('alert')).toHaveTextContent(/sign-out could not be verified/i)
+    // This screen has no cleanup button to send anyone looking for.
+    expect(screen.getByRole('alert')).not.toHaveTextContent(/retry cleanup/i)
     expect(signOut).toHaveFocus()
     expect(screen.getByRole('heading', { name: 'Password saved' })).toBeInTheDocument()
   })

@@ -319,7 +319,7 @@ export function useOryActivation(
       setSignOutError(
         failure instanceof ActivationError
           ? failure.message
-          : 'Sign-out could not be verified. Retry cleanup to continue.'
+          : 'Sign-out could not be verified. Try again.'
       )
     } finally {
       inFlight.current = false
