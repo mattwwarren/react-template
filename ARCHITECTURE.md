@@ -405,6 +405,60 @@ higher than the code's real count.
   are DevSpace-generated.
 <!-- profile:end -->
 
+## Stack contract
+
+The React and FastAPI integration contract is documented in the FastAPI
+template's [Stack contract](https://github.com/mattwwarren/fastapi-template/blob/main/ARCHITECTURE.md#stack-contract),
+introduced by [fastapi-template#114](https://github.com/mattwwarren/fastapi-template/issues/114).
+The link target is pending that companion change; this template must merge first
+so its cross-template check can run against an unmodified sibling `main`.
+
+### Ports and HTTP routing
+
+- FastAPI serves the API on port `8000`, Vite serves development on `5173`, and the worker health endpoint uses `8080`.
+- Copier answers `api_url` and `port` seed development configuration. Shell
+  variables override `.env.development.local`, `.env.development`, `.env.local`,
+  then `.env`; restart Vite after changing values.
+- Browser code calls same-origin `/api/...`. Vite strips `/api` and proxies to
+  `VITE_API_URL`; an absent or empty value targets `http://localhost:8000`. Use
+  `VITE_USE_MOCKS=false npm run dev` for real API traffic.
+- Production HTTP requests use configured `VITE_API_URL` when present and
+  otherwise keep `/api` on the app origin. The nginx container proxies `/api/`
+  to runtime `API_URL`.
+- Socket.IO URL selection is independent: `VITE_WS_URL` wins over `VITE_API_URL`,
+  then defaults to `http://localhost:8000`. Set the intended socket endpoint for
+  deployed environments. The connection path is `/ws/socket.io/`.
+
+### OpenAPI export and task events
+
+The bundled OpenAPI snapshot supports offline `npm run generate:types` and
+`npm run check:types`. To use the FastAPI export, run
+`bash scripts/export-openapi.sh` from the FastAPI project root; it writes the
+shared `../specs/openapi.json`. From the React project root, run
+`OPENAPI_FILE=../specs/openapi.json npm run generate:types`, then
+`OPENAPI_FILE=../specs/openapi.json npm run check:types`.
+
+The generated event catalog supplies the task event types consumed by `useTaskEvents()`:
+
+- `task_status_changed` calls `onStatusChange`.
+- `task_progress` calls `onProgress`.
+- `task_completed` calls `onCompleted`.
+- `task_failed` calls `onFailed`.
+
+`taskId` filters events by task ID, and `lastEvent` exposes the last matching
+payload. Matching status, completion, and failure events invalidate the
+`['tasks']` query; progress does not.
+
+### Authentication and organization selection
+
+The browser sends session cookies with HTTP and Socket.IO requests. HTTP requests
+include `X-Selected-Org` only for a validated UUID v4 selection. Socket.IO uses
+the same selected organization as `auth.org_id`; missing or invalid selection
+omits socket auth. React does not acquire, store, or forward JWTs. In gateway
+mode, the trusted gateway supplies the upstream JWT and FastAPI verifies
+identity and membership before joining `org:<org_id>`. A connection without a
+selected organization does not establish room access.
+
 ## Invariants (the short list)
 
 The rationale behind each of these, and the failure modes they exist to prevent, are spelled out below in [§7 Principles](#7-principles) and [§8 Anti-patterns](#8-anti-patterns).

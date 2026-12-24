@@ -183,6 +183,10 @@ function isPackageModule(moduleId: string, specifier: string): boolean {
   )
 }
 
+// Acceptance criteria:
+// - Missing or empty VITE_API_URL uses http://localhost:8000 for the dev proxy.
+// - An explicit valid URL wins; relative, malformed, and non-HTTP(S) URLs fail.
+// - Browser requests keep the same-origin /api path, with only Vite rewriting upstream.
 test('Vite proxies the configured API URL only for the development server', async () => {
   const testInfo = test.info()
   const sourceConfig = fileURLToPath(new URL('../../vite.config.ts', import.meta.url))
@@ -228,7 +232,17 @@ test('Vite proxies the configured API URL only for the development server', asyn
 
     delete process.env.VITE_API_URL
     await rm(envPath)
-    await expect(loadDevelopmentProxy()).rejects.toThrow(/VITE_API_URL.*absolute HTTP\(S\)/)
+    const defaultProxy = await loadDevelopmentProxy()
+    expect(defaultProxy.target).toBe('http://localhost:8000')
+
+    await writeFile(envPath, 'VITE_API_URL=\n')
+    const emptyProxy = await loadDevelopmentProxy()
+    expect(emptyProxy.target).toBe('http://localhost:8000')
+
+    for (const invalidTarget of ['/api', 'not-a-url', 'ftp://api.example.test']) {
+      await writeFile(envPath, `VITE_API_URL=${invalidTarget}\n`)
+      await expect(loadDevelopmentProxy()).rejects.toThrow(/VITE_API_URL.*absolute HTTP\(S\)/)
+    }
 
     for (const configEnv of [
       { command: 'serve', mode: 'development', isPreview: true },
@@ -238,6 +252,8 @@ test('Vite proxies the configured API URL only for the development server', asyn
       expect(loaded?.config.server?.proxy).toBeUndefined()
     }
   } finally {
+    await rm(localEnvPath, { force: true })
+    await rm(envPath, { force: true })
     if (workerApiUrl === undefined) delete process.env.VITE_API_URL
     else process.env.VITE_API_URL = workerApiUrl
   }

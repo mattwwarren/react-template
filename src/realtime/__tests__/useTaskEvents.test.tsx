@@ -3,6 +3,7 @@ import { act, render } from '@testing-library/react'
 import { type ReactElement, type ReactNode, Suspense, startTransition } from 'react'
 import { beforeEach, expect, it, vi } from 'vitest'
 import type { components } from '@/api/generated/types'
+import { taskCompletedEvent } from './taskEventFixtures'
 
 type SocketEventHandler = (...args: unknown[]) => void
 
@@ -98,12 +99,6 @@ describe('useTaskEvents callback commit safety', () => {
   it('keeps callbacks from the last committed render when a new render suspends', () => {
     const committedCallback = vi.fn()
     const uncommittedCallback = vi.fn()
-    const event: TaskCompletedEvent = {
-      task_id: 'suspended-1',
-      task_name: 'suspended-task',
-      result_url: null,
-      tenant_id: 'org1',
-    }
 
     const { rerender } = renderWithSocket(
       <Suspense fallback={null}>
@@ -122,9 +117,9 @@ describe('useTaskEvents callback commit safety', () => {
       })
     })
 
-    act(() => handler(event))
+    act(() => handler(taskCompletedEvent))
 
-    expect(committedCallback).toHaveBeenCalledWith(event)
+    expect(committedCallback).toHaveBeenCalledWith(taskCompletedEvent)
     expect(uncommittedCallback).not.toHaveBeenCalled()
   })
 })

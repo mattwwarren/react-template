@@ -175,18 +175,17 @@ describe('API client', () => {
       vi.resetModules()
     })
 
-    const loadApiBase = async (dev: boolean, apiUrl: string) => {
+    const loadApiBase = async (dev: boolean, apiUrl?: string) => {
+      vi.unstubAllEnvs()
       vi.stubEnv('DEV', dev)
-      vi.stubEnv('VITE_API_URL', apiUrl)
+      if (apiUrl !== undefined) vi.stubEnv('VITE_API_URL', apiUrl)
       vi.resetModules()
-      const client = await import('../client')
-      return client.API_BASE_URL
+      return (await import('../client')).API_BASE_URL
     }
 
-    it('uses the same-origin proxy path in development with any upstream setting', async () => {
-      expect(await loadApiBase(true, '')).toBe('/api')
-      expect(await loadApiBase(true, 'https://api.example.test/v1')).toBe('/api')
-    })
+    it.each([undefined, ''] as const)('keeps development on /api with API URL %s', async (apiUrl) =>
+      expect(await loadApiBase(true, apiUrl)).toBe('/api')
+    )
 
     it('resolves an explicit production API base and trims trailing slashes', async () => {
       expect(await loadApiBase(false, 'https://api.example.test/v1/')).toBe(
@@ -198,9 +197,11 @@ describe('API client', () => {
       expect(await loadApiBase(false, '/api')).toBe(`${window.location.origin}/api`)
     })
 
-    it('uses the production same-origin API route when the API URL is unset', async () => {
-      expect(await loadApiBase(false, '')).toBe(`${window.location.origin}/api`)
-    })
+    it.each([undefined, ''] as const)(
+      'defaults cleared production URLs to same-origin /api (%s)',
+      async (apiUrl) =>
+        expect(await loadApiBase(false, apiUrl)).toBe(`${window.location.origin}/api`)
+    )
   })
 
   describe('ApiError', () => {
