@@ -64,7 +64,7 @@ export function OrganizationSwitcher(): React.ReactElement | null {
           >
             {org.name}
             {org.id === selectedOrgId && (
-              <span className="ml-auto text-xs text-muted-foreground">Current</span>
+              <span className="ml-auto text-xs text-accent-foreground">Current</span>
             )}
           </DropdownMenuItem>
         ))}
