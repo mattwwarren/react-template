@@ -1,11 +1,11 @@
 import { onlineManager } from '@tanstack/react-query'
-import { screen, waitFor } from '@testing-library/react'
+import { act, screen, waitFor } from '@testing-library/react'
 import { HttpResponse, http } from 'msw'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { getOryMockCounts } from '@/mocks/handlers/ory'
-import { oryMockState } from '@/mocks/handlers/oryState'
+import { makeSession, oryMockState, scenario, setMockSession } from '@/mocks/handlers/oryState'
 import { apiUrl } from '@/mocks/handlers/utils'
-import { cleanupOry, renderOryActivation, stubOryEnv } from '@/test/ory'
+import { cleanupOry, renderOryActivation, SETTINGS_FLOW, stubOryEnv, WHOAMI } from '@/test/ory'
 import { CSRF_ROTATED_PASSWORD, RECOVERY_ID, redeemCode, setPassword } from '@/test/oryActivation'
 import { server } from '@/test/setup'
 
@@ -107,5 +107,137 @@ describe('Ory invite activation replacement form', () => {
 
     // A new node each time, so identical wording is read out again.
     expect(seen.size).toBe(3)
+  })
+
+  /** The reads of the settings flow that replaces the rejected one. */
+  function trackNewFlowReads() {
+    const ids: (string | null)[] = []
+    server.use(
+      http.get(SETTINGS_FLOW, ({ request }) => {
+        ids.push(new URL(request.url).searchParams.get('id'))
+        return undefined
+      })
+    )
+    return ids
+  }
+
+  function holdCreation() {
+    let release = () => {}
+    const held = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const seen = { requests: 0 }
+    server.use(
+      http.get(SETTINGS_CREATE, async () => {
+        seen.requests += 1
+        await held
+        return undefined
+      })
+    )
+    return { seen, release: () => release() }
+  }
+
+  function replaceSession() {
+    setMockSession(
+      makeSession(
+        'invitee@example.test',
+        'synthetic-replacement-recovery-session',
+        'synthetic-identity-789',
+        'code_recovery'
+      )
+    )
+  }
+
+  const settle = () => act(() => new Promise<void>((resolve) => setTimeout(resolve, 40)))
+
+  it('opens the new flow after an automatic creation', async () => {
+    const view = renderOryActivation(`/recovery?flow=${RECOVERY_ID}`)
+    await redeemCode(view.user)
+    const ids = trackNewFlowReads()
+
+    await setPassword(view.user, CSRF_ROTATED_PASSWORD)
+
+    await waitFor(() => expect(ids).toEqual([scenario.restartedSettingsId]))
+  })
+
+  it('opens the new flow after two failed retries', async () => {
+    const view = await reachFailedReplacement()
+    const ids = trackNewFlowReads()
+    let failures = 0
+    server.use(
+      http.get(SETTINGS_CREATE, () => {
+        failures += 1
+        return failures <= 2 ? HttpResponse.error() : undefined
+      })
+    )
+
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      await view.user.click(await screen.findByRole('button', { name: RETRY }))
+      await waitFor(() => expect(failures).toBe(attempt + 1))
+    }
+
+    expect(await screen.findByLabelText(/^password$/i)).toHaveValue('')
+    expect(ids).toEqual([scenario.restartedSettingsId])
+    expect(getOryMockCounts().passwordSubmissions).toBe(1)
+  })
+
+  it('creates one flow for a double click', async () => {
+    const view = await reachFailedReplacement()
+    const creation = holdCreation()
+
+    await view.user.dblClick(screen.getByRole('button', { name: RETRY }))
+    await settle()
+    creation.release()
+
+    expect(await screen.findByLabelText(/^password$/i)).toBeInTheDocument()
+    expect(creation.seen.requests).toBe(1)
+  })
+
+  it('goes nowhere when the screen leaves while creation is held', async () => {
+    const view = await reachFailedReplacement()
+    const creation = holdCreation()
+    const ids = trackNewFlowReads()
+    await view.user.click(screen.getByRole('button', { name: RETRY }))
+    await waitFor(() => expect(creation.seen.requests).toBe(1))
+    let sessionReads = 0
+    server.use(
+      http.get(WHOAMI, () => {
+        sessionReads += 1
+        return undefined
+      })
+    )
+
+    view.unmount()
+    creation.release()
+    await settle()
+
+    expect(sessionReads).toBe(0)
+    expect(ids).toEqual([])
+  })
+
+  it('creates nothing when the session was replaced before the retry', async () => {
+    const view = await reachFailedReplacement()
+    const created = getOryMockCounts().settingsFlowCreations
+    replaceSession()
+
+    await view.user.click(screen.getByRole('button', { name: RETRY }))
+
+    expect(await screen.findByText(/sign-in changed during activation/i)).toBeInTheDocument()
+    expect(getOryMockCounts().settingsFlowCreations).toBe(created)
+  })
+
+  it('adopts no flow when the session is replaced while creation is held', async () => {
+    const view = await reachFailedReplacement()
+    const creation = holdCreation()
+    const ids = trackNewFlowReads()
+    await view.user.click(screen.getByRole('button', { name: RETRY }))
+    await waitFor(() => expect(creation.seen.requests).toBe(1))
+
+    replaceSession()
+    creation.release()
+
+    expect(await screen.findByText(/sign-in changed during activation/i)).toBeInTheDocument()
+    expect(screen.queryByLabelText(/^password$/i)).not.toBeInTheDocument()
+    expect(ids).toEqual([])
   })
 })

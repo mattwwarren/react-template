@@ -63,19 +63,53 @@ async function signOut(view: Awaited<ReturnType<typeof reachPassword>>) {
 }
 
 describe('Ory invite activation failures', () => {
-  it('keeps the settings flow id when session verification fails after code redemption', async () => {
+  async function failVerificationAfterRedemption() {
+    const readIds: (string | null)[] = []
+    server.use(
+      http.get(SETTINGS_FLOW, ({ request }) => {
+        readIds.push(new URL(request.url).searchParams.get('id'))
+        return undefined
+      })
+    )
     const view = renderOryActivation(`/recovery?flow=${RECOVERY_ID}`)
     await submitCode(view.user, SESSION_READ_FAILURE_CODE)
-
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'We could not load your invitation details. Select Try again to reload them.'
     )
     expect(screen.queryByLabelText(/^password$/i)).not.toBeInTheDocument()
-    expect(await screen.findByRole('button', { name: /^try again$/i })).toBeInTheDocument()
-    await view.user.click(screen.getByRole('button', { name: /^try again$/i }))
+    return { view, readIds, retry: await screen.findByRole('button', { name: /^try again$/i }) }
+  }
+
+  it('keeps the settings flow id when session verification fails after code redemption', async () => {
+    const { view, readIds, retry } = await failVerificationAfterRedemption()
+
+    await view.user.click(retry)
 
     expect(await screen.findByLabelText(/^password$/i)).toBeInTheDocument()
+    expect(readIds).toEqual([SETTINGS_ID, SETTINGS_ID])
     expect(getOryMockCounts().recoverySubmissions).toBe(1)
+  })
+
+  it('offers no password field when the retried load finds another identity', async () => {
+    const { view, retry } = await failVerificationAfterRedemption()
+    server.use(
+      http.get(WHOAMI, () =>
+        HttpResponse.json({
+          id: 'synthetic-other-session',
+          active: true,
+          identity: { id: 'synthetic-other-identity', traits: {} },
+          authentication_methods: [{ method: 'code_recovery' }],
+        })
+      )
+    )
+
+    await view.user.click(retry)
+
+    expect(await screen.findByText(/use the operator-issued invitation/i)).toHaveAttribute(
+      'role',
+      'alert'
+    )
+    expect(screen.queryByLabelText(/^password$/i)).not.toBeInTheDocument()
   })
 
   it('keeps the actionable local recovery-code error and sends nothing for whitespace', async () => {
@@ -85,12 +119,16 @@ describe('Ory invite activation failures', () => {
     const form = code.closest('form')
     if (!(form instanceof HTMLFormElement)) throw new Error('Recovery form is missing.')
 
-    act(() => fireEvent.submit(form))
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      screen.getByRole('button', { name: /continue/i }).focus()
+      act(() => fireEvent.submit(form))
 
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      'Enter the recovery code from your invitation.'
-    )
-    expect(code).toHaveAccessibleDescription('Enter the recovery code from your invitation.')
+      await waitFor(() => expect(code).toHaveFocus())
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        'Enter the recovery code from your invitation.'
+      )
+      expect(code).toHaveAccessibleDescription('Enter the recovery code from your invitation.')
+    }
     expect(getOryMockCounts().recoverySubmissions).toBe(0)
 
     await view.user.clear(code)
