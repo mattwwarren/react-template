@@ -13,8 +13,7 @@ import {
 } from './support/ory'
 
 const SESSION_READ_FAILURE_CODE = '000001'
-const FORM_SIGN_OUT_FAILURE =
-  'Sign-out could not be verified. You can continue setting your password.'
+const FORM_SIGN_OUT_FAILURE = 'Sign-out could not be verified.'
 
 type BrowserLogoutHold = {
   waitForEntry(): Promise<void>

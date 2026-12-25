@@ -18,8 +18,7 @@ import { server } from '@/test/setup'
 const SIGN_OUT = /sign out and go to sign in/i
 const SIGN_OUT_FAILED =
   'Sign-out could not be verified. Select Sign out and go to sign in to try signing out again.'
-const FORM_SIGN_OUT_FAILED =
-  'Sign-out could not be verified. You can continue setting your password.'
+const FORM_SIGN_OUT_FAILED = 'Sign-out could not be verified.'
 const LOAD_FAILED = 'We could not load your invitation details. Select Try again to reload them.'
 
 beforeEach(stubOryEnv)
