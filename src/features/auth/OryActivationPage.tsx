@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import type { OryActivationOperation } from '@/auth/oryActivation'
+import { ACTIVATION_MANUAL_SIGN_OUT_FORM_FAILURE } from '@/auth/oryActivationMessages'
 import { LoadingSpinner } from '@/components/shared'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -245,6 +246,11 @@ function OryActivationScreen({ operation }: OryActivationPageProps): React.React
                 error={activation.formError}
                 onSubmit={() => void activation.submit()}
               />
+              {operation === 'settings' && activation.signOutError ? (
+                <p className="text-sm text-destructive-text" role="alert">
+                  {ACTIVATION_MANUAL_SIGN_OUT_FORM_FAILURE}
+                </p>
+              ) : null}
               <p className="text-center text-sm text-muted-foreground">
                 Need an invitation? Contact your operator.
               </p>

@@ -137,9 +137,9 @@ export function useOryActivation(
   )
   const submit = useCallback(async (): Promise<void> => {
     if (inFlight.current || !data || !formRef.current?.isConnected) return
+    setSignOutError(null)
     inFlight.current = true
     setBusy(true)
-    setSignOutError(null)
     setFormError(null)
     const requestGeneration = generation.current
     const fields = activationFormFields(formRef.current)

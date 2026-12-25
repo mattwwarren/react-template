@@ -6,6 +6,7 @@ import { makeSession, setMockSession } from '@/mocks/handlers/oryState'
 import {
   cleanupOry,
   LOGOUT_UPDATE,
+  RECOVERY_FLOW,
   renderOryActivation,
   SETTINGS_FLOW,
   SETTINGS_UPDATE,
@@ -17,6 +18,7 @@ import { server } from '@/test/setup'
 const SIGN_OUT = /sign out and go to sign in/i
 const SIGN_OUT_FAILED =
   'Sign-out could not be verified. Select Sign out and go to sign in to try signing out again.'
+const FORM_SIGN_OUT_FAILED = 'Sign-out could not be verified.'
 const LOAD_FAILED = 'We could not load your invitation details. Select Try again to reload them.'
 
 beforeEach(stubOryEnv)
@@ -117,6 +119,100 @@ describe('Ory invite activation manual sign-out', () => {
     expect(getOryMockCounts().passwordSubmissions).toBe(0)
   })
 
+  it('announces a late manual sign-out failure beside the loaded password form', async () => {
+    setMockSession(
+      makeSession(
+        'invitee@example.test',
+        'synthetic-bound-recovery-session',
+        'synthetic-identity-789',
+        'code_recovery'
+      )
+    )
+    const seen = { logouts: 0 }
+    let signalLogoutEntry: () => void = () => undefined
+    let releaseLogout: () => void = () => undefined
+    const logoutEntered = new Promise<void>((resolve) => {
+      signalLogoutEntry = resolve
+    })
+    const heldLogout = new Promise<void>((resolve) => {
+      releaseLogout = resolve
+    })
+    server.use(
+      http.get(LOGOUT_UPDATE, async () => {
+        seen.logouts += 1
+        if (seen.logouts === 1) {
+          signalLogoutEntry()
+          await heldLogout
+          return new HttpResponse(null, { status: 500 })
+        }
+        return undefined
+      }),
+      http.get(SETTINGS_FLOW, () => new HttpResponse(null, { status: 500 }), { once: true })
+    )
+    const view = renderOryActivation(`/settings?flow=${SETTINGS_ID}`)
+
+    try {
+      const signOut = await screen.findByRole('button', { name: SIGN_OUT })
+      expect(await screen.findByRole('alert')).toHaveTextContent(LOAD_FAILED)
+      await view.user.click(signOut)
+      await logoutEntered
+
+      await view.user.click(screen.getByRole('button', { name: /^try again$/i }))
+      const password = await screen.findByLabelText(/^password$/i)
+      await view.user.type(password, 'Synthetic-retained-password-145')
+      expect(password).toHaveFocus()
+      expect(password).toHaveValue('Synthetic-retained-password-145')
+      expect(screen.queryByText(FORM_SIGN_OUT_FAILED)).not.toBeInTheDocument()
+
+      releaseLogout()
+      const alert = await screen.findByText(FORM_SIGN_OUT_FAILED)
+      expect(alert).toHaveAttribute('role', 'alert')
+      expect(password).toHaveFocus()
+      expect(password).toHaveValue('Synthetic-retained-password-145')
+      expect(getOryMockCounts().passwordSubmissions).toBe(0)
+      expect(seen.logouts).toBe(1)
+    } finally {
+      releaseLogout()
+    }
+  })
+
+  it('keeps the password notice off the recovery code form after a late failure', async () => {
+    setMockSession(
+      makeSession(
+        'invitee@example.test',
+        'synthetic-bound-recovery-session',
+        'synthetic-identity-789',
+        'code_recovery'
+      )
+    )
+    let release = () => {}
+    const held = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    server.use(
+      http.get(LOGOUT_UPDATE, async () => {
+        await held
+        return new HttpResponse(null, { status: 500 })
+      }),
+      http.get(RECOVERY_FLOW, () => new HttpResponse(null, { status: 500 }), { once: true })
+    )
+    const view = renderOryActivation(`/recovery?flow=${RECOVERY_ID}`)
+    try {
+      await view.user.click(await screen.findByRole('button', { name: SIGN_OUT }))
+      await view.user.click(screen.getByRole('button', { name: /^try again$/i }))
+      expect(await screen.findByLabelText(/recovery code/i)).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: /working/i })).toBeInTheDocument()
+    } finally {
+      release()
+    }
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: /working/i })).not.toBeInTheDocument()
+    )
+
+    expect(screen.getByLabelText(/recovery code/i)).toBeInTheDocument()
+    expect(screen.queryByText(FORM_SIGN_OUT_FAILED)).not.toBeInTheDocument()
+  })
+
   it('clears a failed sign-out on load retry before a later password refusal', async () => {
     setMockSession(
       makeSession(
@@ -211,7 +307,7 @@ describe('Ory invite activation manual sign-out', () => {
     } finally {
       release()
     }
-    // The form view shows no sign-out failure, so wait for the request to settle instead.
+    // Wait for the sign-out request to settle before submitting.
     await waitFor(() =>
       expect(screen.queryByRole('button', { name: /working/i })).not.toBeInTheDocument()
     )
@@ -246,6 +342,7 @@ describe('Ory invite activation manual sign-out', () => {
     await view.user.click(screen.getByRole('button', { name: /^try again$/i }))
 
     expect(await screen.findByLabelText(/^password$/i)).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
     expect(seen.logouts).toBe(1)
     expect(getOryMockCounts().passwordSubmissions).toBe(0)
   })
