@@ -144,6 +144,16 @@ function OryActivationScreen({ operation }: OryActivationPageProps): React.React
                     ? 'Invitation setup complete. Sign in with your new password.'
                     : ''}
         </p>
+        <p
+          className={
+            activation.phase === 'cleanup'
+              ? 'px-6 pb-6 text-center text-sm text-muted-foreground'
+              : 'sr-only'
+          }
+          role="status"
+        >
+          {activation.phase === 'cleanup' ? (activation.savedNotice ?? '') : ''}
+        </p>
         <CardContent className="space-y-5">
           {activation.isLoading ? (
             <div className="flex justify-center" role="status">
@@ -164,9 +174,6 @@ function OryActivationScreen({ operation }: OryActivationPageProps): React.React
             </div>
           ) : activation.phase === 'cleanup' ? (
             <div className="space-y-4">
-              <p className="text-sm text-muted-foreground" role="status">
-                {activation.savedNotice}
-              </p>
               {activation.signOutError ? (
                 <p className="text-sm text-destructive-text" role="alert">
                   {activation.signOutError}

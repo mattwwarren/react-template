@@ -21,6 +21,7 @@ const REPLACEMENT_FLOW_CREATE_FAILURE_PASSWORD = 'synthetic-activation-password-
 // Acceptance: a direct or unauthorized /settings visit never offers the password form.
 // Acceptance: a failed load or session check is retried from the keyboard.
 // Acceptance: session verification after code redemption retries the settings read without redeeming again.
+// Acceptance: after a retried settings load, a refused password write replaces the load and sign-out alerts without another logout request.
 // Acceptance: an out-of-date or unconfirmed write says so, and can be submitted again.
 // Acceptance: a temporary replacement-flow creation failure retries creation, then asks for one explicit new password submit.
 // Acceptance: a refused write leaves no form and one way out.
@@ -207,6 +208,8 @@ for (const { size, width, height } of VIEWPORTS) {
         'We could not load your invitation details. Select Try again to reload them.',
         'Sign-out could not be verified. Select Sign out and go to sign in to try signing out again.',
       ])
+      const logoutAttempts = requests.logoutCompletions
+      expect(logoutAttempts).toBe(1)
       await expect(page.getByRole('heading', { name: 'Set your password' })).toBeVisible()
       await expect(signOut).toBeFocused()
       await expect(retry).toBeVisible()
@@ -221,6 +224,18 @@ for (const { size, width, height } of VIEWPORTS) {
       await expect(page.getByLabel(/^password$/i)).toBeVisible()
       expect(requests.recoverySubmissions).toBe(1)
       expect(requests.settingsFlowRequests).toBe(2)
+
+      await submitValue(page, /^password$/i, SYNTHETIC.activationPasswordDead, /set password/i)
+      await expect(page.getByRole('alert')).toHaveText([
+        'Your password was not changed and this form can no longer be used. Ask the operator for a new invitation.',
+      ])
+      await expect(page.getByRole('button', { name: /sign out and go to sign in/i })).toBeVisible()
+      await expect(page.getByRole('alert')).toHaveCount(1)
+      expect(requests.recoverySubmissions).toBe(1)
+      expect(requests.settingsSubmissions).toBe(1)
+      expect(requests.logoutCompletions).toBe(logoutAttempts)
+      await expectNoHorizontalOverflow(page)
+      await inspect(page, testInfo, `activation-session-retry-then-refusal-${size}`)
     })
 
     test('a temporary replacement-flow creation failure retries without replaying the password', async ({

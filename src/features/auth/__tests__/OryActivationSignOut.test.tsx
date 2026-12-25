@@ -117,6 +117,114 @@ describe('Ory invite activation manual sign-out', () => {
     expect(getOryMockCounts().passwordSubmissions).toBe(0)
   })
 
+  it('clears a failed sign-out on load retry before a later password refusal', async () => {
+    setMockSession(
+      makeSession(
+        'invitee@example.test',
+        'synthetic-bound-recovery-session',
+        'synthetic-identity-789',
+        'code_recovery'
+      )
+    )
+    const seen = failFirstSignOut()
+    // This later handler intercepts every settings read, so count them here rather than
+    // relying on failFirstSignOut's pass-through handler to see intercepted requests.
+    let settingsReads = 0
+    let passwordAttempts = 0
+    server.use(
+      http.get(SETTINGS_FLOW, () => {
+        settingsReads += 1
+        return settingsReads <= 2 ? new HttpResponse(null, { status: 500 }) : undefined
+      }),
+      http.post(SETTINGS_UPDATE, () => {
+        passwordAttempts += 1
+        return HttpResponse.json({ error: { id: 'self_service_flow_expired' } }, { status: 410 })
+      })
+    )
+    const view = renderOryActivation(`/settings?flow=${SETTINGS_ID}`)
+    const signOut = await screen.findByRole('button', { name: SIGN_OUT })
+    expect(await screen.findByRole('alert')).toHaveTextContent(LOAD_FAILED)
+    expect(settingsReads).toBe(1)
+    expect(passwordAttempts).toBe(0)
+
+    await view.user.click(signOut)
+
+    await expectSignOutFailure(signOut)
+    expect(screen.getAllByRole('alert')).toHaveLength(2)
+
+    await view.user.click(screen.getByRole('button', { name: /^try again$/i }))
+
+    await waitFor(() => {
+      expect(screen.getAllByRole('alert')).toHaveLength(1)
+      expect(screen.getByRole('alert')).toHaveTextContent(LOAD_FAILED)
+    })
+    expect(settingsReads).toBe(2)
+
+    await view.user.click(screen.getByRole('button', { name: /^try again$/i }))
+
+    expect(await screen.findByLabelText(/^password$/i)).toBeInTheDocument()
+    expect(settingsReads).toBe(3)
+    expect(passwordAttempts).toBe(0)
+    expect(seen.logouts).toBe(1)
+    expect(screen.queryByText(SIGN_OUT_FAILED)).not.toBeInTheDocument()
+
+    await setPassword(view.user)
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Your password was not changed and this form can no longer be used. Ask the operator for a new invitation.'
+    )
+    expect(screen.getAllByRole('alert')).toHaveLength(1)
+    expect(screen.queryByText(SIGN_OUT_FAILED)).not.toBeInTheDocument()
+    expect(passwordAttempts).toBe(1)
+    expect(seen.logouts).toBe(1)
+  })
+
+  it('clears a sign-out that failed behind the reloaded form on the next submit', async () => {
+    setMockSession(
+      makeSession(
+        'invitee@example.test',
+        'synthetic-bound-recovery-session',
+        'synthetic-identity-789',
+        'code_recovery'
+      )
+    )
+    let release = () => {}
+    const held = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    server.use(
+      http.get(LOGOUT_UPDATE, async () => {
+        await held
+        return new HttpResponse(null, { status: 500 })
+      }),
+      http.get(SETTINGS_FLOW, () => new HttpResponse(null, { status: 500 }), { once: true }),
+      http.post(SETTINGS_UPDATE, () =>
+        HttpResponse.json({ error: { id: 'self_service_flow_expired' } }, { status: 410 })
+      )
+    )
+    const view = renderOryActivation(`/settings?flow=${SETTINGS_ID}`)
+    try {
+      await view.user.click(await screen.findByRole('button', { name: SIGN_OUT }))
+      await view.user.click(screen.getByRole('button', { name: /^try again$/i }))
+      expect(await screen.findByLabelText(/^password$/i)).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: /working/i })).toBeInTheDocument()
+    } finally {
+      release()
+    }
+    // The form view shows no sign-out failure, so wait for the request to settle instead.
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: /working/i })).not.toBeInTheDocument()
+    )
+
+    await setPassword(view.user)
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Your password was not changed and this form can no longer be used.'
+    )
+    expect(screen.getAllByRole('alert')).toHaveLength(1)
+    expect(screen.queryByText(SIGN_OUT_FAILED)).not.toBeInTheDocument()
+  })
+
   it('reloads the form without signing anyone out after a failed sign-out', async () => {
     setMockSession(
       makeSession(

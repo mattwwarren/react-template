@@ -59,6 +59,7 @@ function initialState() {
     sessionChecksBeforeFailure: null as number | null,
     recoveryLoadFailed: false,
     failNextSettingsRead: false,
+    omitSettingsCsrf: false,
     failNextSettingsFlowCreation: null as number | 'network' | null,
     holdNextSessionCheck: false,
     sessionSequence: [] as Array<MockSession | null | number>,
@@ -118,6 +119,10 @@ export function queueOrySessionIds(sessionIds: Array<string | null>): void {
       ? null
       : makeSession('invitee@example.test', id, 'synthetic-identity-789', 'code_recovery')
   )
+}
+/** Settings reads omit the CSRF node until the mocks are reset. */
+export function omitOrySettingsCsrf(): void {
+  oryMockState.omitSettingsCsrf = true
 }
 export function getOryMockCounts() {
   return {
