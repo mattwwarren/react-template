@@ -6,6 +6,7 @@ import { makeSession, setMockSession } from '@/mocks/handlers/oryState'
 import {
   cleanupOry,
   LOGOUT_UPDATE,
+  RECOVERY_FLOW,
   renderOryActivation,
   SETTINGS_FLOW,
   SETTINGS_UPDATE,
@@ -176,6 +177,43 @@ describe('Ory invite activation manual sign-out', () => {
     }
   })
 
+  it('keeps the password notice off the recovery code form after a late failure', async () => {
+    setMockSession(
+      makeSession(
+        'invitee@example.test',
+        'synthetic-bound-recovery-session',
+        'synthetic-identity-789',
+        'code_recovery'
+      )
+    )
+    let release = () => {}
+    const held = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    server.use(
+      http.get(LOGOUT_UPDATE, async () => {
+        await held
+        return new HttpResponse(null, { status: 500 })
+      }),
+      http.get(RECOVERY_FLOW, () => new HttpResponse(null, { status: 500 }), { once: true })
+    )
+    const view = renderOryActivation(`/recovery?flow=${RECOVERY_ID}`)
+    try {
+      await view.user.click(await screen.findByRole('button', { name: SIGN_OUT }))
+      await view.user.click(screen.getByRole('button', { name: /^try again$/i }))
+      expect(await screen.findByLabelText(/recovery code/i)).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: /working/i })).toBeInTheDocument()
+    } finally {
+      release()
+    }
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: /working/i })).not.toBeInTheDocument()
+    )
+
+    expect(screen.getByLabelText(/recovery code/i)).toBeInTheDocument()
+    expect(screen.queryByText(FORM_SIGN_OUT_FAILED)).not.toBeInTheDocument()
+  })
+
   it('clears a failed sign-out on load retry before a later password refusal', async () => {
     setMockSession(
       makeSession(
@@ -270,7 +308,7 @@ describe('Ory invite activation manual sign-out', () => {
     } finally {
       release()
     }
-    // The form view shows no sign-out failure, so wait for the request to settle instead.
+    // Wait for the sign-out request to settle before submitting.
     await waitFor(() =>
       expect(screen.queryByRole('button', { name: /working/i })).not.toBeInTheDocument()
     )

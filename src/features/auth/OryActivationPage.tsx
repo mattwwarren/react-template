@@ -246,7 +246,7 @@ function OryActivationScreen({ operation }: OryActivationPageProps): React.React
                 error={activation.formError}
                 onSubmit={() => void activation.submit()}
               />
-              {activation.signOutError ? (
+              {operation === 'settings' && activation.signOutError ? (
                 <p className="text-sm text-destructive-text" role="alert">
                   {ACTIVATION_MANUAL_SIGN_OUT_FORM_FAILURE}
                 </p>
