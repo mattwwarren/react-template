@@ -137,6 +137,7 @@ export function useOryActivation(
   )
   const submit = useCallback(async (): Promise<void> => {
     if (inFlight.current || !data || !formRef.current?.isConnected) return
+    setSignOutError(null)
     inFlight.current = true
     setBusy(true)
     setFormError(null)
@@ -347,7 +348,10 @@ export function useOryActivation(
     isAlreadySaved: activationFlow.isAlreadySaved,
     canRetryLoad,
     replacementUnavailable,
-    retryLoad: () => void activationFlow.refetch(),
+    retryLoad: () => {
+      setSignOutError(null)
+      void activationFlow.refetch()
+    },
     retryReplacement: replacement.retry,
     failedReplacementRetries: replacement.failedRetries,
     exit: exit.exit,

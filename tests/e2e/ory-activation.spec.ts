@@ -1,6 +1,7 @@
-import { expect, test } from '@playwright/test'
+import { expect, type Page, test } from '@playwright/test'
 import {
   attachConsoleCapture,
+  expectNoHorizontalOverflow,
   inspect,
   RECOVERY_FLOW_ID,
   SETTINGS_FLOW_ID,
@@ -11,9 +12,29 @@ import {
   VIEWPORTS,
 } from './support/ory'
 
+const SESSION_READ_FAILURE_CODE = '000001'
+const FORM_SIGN_OUT_FAILURE =
+  'Sign-out could not be verified. You can continue setting your password.'
+
+type BrowserLogoutHold = {
+  waitForEntry(): Promise<void>
+  release(): void
+}
+
+async function holdBrowserLogoutFailure(page: Page) {
+  return page.evaluateHandle(async (modulePath): Promise<BrowserLogoutHold> => {
+    const loadModule = (path: string) => import(path)
+    const helper = (await loadModule(modulePath)) as {
+      holdBrowserLogoutFailure: () => BrowserLogoutHold
+    }
+    return helper.holdBrowserLogoutFailure()
+  }, '/tests/e2e/support/ory-logout.ts')
+}
+
 // Acceptance: an operator-issued code opens a minimal challenge, sets a password, cleans its temporary session and returns to fresh sign-in.
 // Acceptance: replacement sessions keep their organization selection and never receive an activation logout.
 // Acceptance: browser diagnostics do not expose synthetic invitation, password, CSRF, or MSW request data.
+// Acceptance: a late manual sign-out failure is announced beside the loaded password form without losing focus or input.
 for (const { size, width, height } of VIEWPORTS) {
   test(`activation code completes a fresh sign-in at ${size} width`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width, height })
@@ -89,6 +110,69 @@ for (const { size, width, height } of VIEWPORTS) {
     await consoleCapture.flush()
     expect(consoleCapture.hasSyntheticValue()).toBe(false)
     expect(consoleCapture.hasOryMswGroup()).toBe(false)
+  })
+
+  test(`late manual sign-out failure is announced on the password form at ${size} width`, async ({
+    page,
+  }, testInfo) => {
+    await page.setViewportSize({ width, height })
+    const requests = trackOryRequests(page)
+    await page.goto(`/recovery?flow=${RECOVERY_FLOW_ID}`)
+    await expect(page.getByRole('heading', { name: /redeem invitation/i })).toBeVisible()
+    const logoutHold = await holdBrowserLogoutFailure(page)
+
+    try {
+      await typeAt(page, page.getByLabel(/recovery code/i), SESSION_READ_FAILURE_CODE)
+      await tabTo(page, page.getByRole('button', { name: /continue/i }))
+      await page.keyboard.press('Enter')
+
+      await expect(page).toHaveURL(`/settings?flow=${SETTINGS_FLOW_ID}`)
+      await expect(page.getByRole('alert')).toHaveText(
+        'We could not load your invitation details. Select Try again to reload them.'
+      )
+      const retry = page.getByRole('button', { name: /^try again$/i })
+      const signOut = page.getByRole('button', { name: /sign out and go to sign in/i })
+      await tabTo(page, signOut)
+      await page.keyboard.press('Enter')
+      await logoutHold.evaluate((hold) => hold.waitForEntry())
+
+      await page.keyboard.press('Shift+Tab')
+      await expect(retry).toBeFocused()
+      await page.keyboard.press('Enter')
+
+      const password = page.getByLabel(/^password$/i)
+      await expect(password).toBeVisible()
+      await typeAt(page, password, SYNTHETIC.rejectedActivationPassword)
+      await expect(password).toBeFocused()
+      await expect(password).toHaveValue(SYNTHETIC.rejectedActivationPassword)
+      await expect(page.getByText(FORM_SIGN_OUT_FAILURE)).toHaveCount(0)
+      const setPassword = page.getByRole('button', { name: /set password/i })
+
+      await logoutHold.evaluate((hold) => hold.release())
+      await expect(page.getByRole('alert')).toHaveCount(1)
+      await expect(page.getByRole('alert')).toHaveText(FORM_SIGN_OUT_FAILURE)
+      await expect(password).toBeFocused()
+      await expect(password).toHaveValue(SYNTHETIC.rejectedActivationPassword)
+      await expect(setPassword).toBeEnabled()
+      expect(requests.recoverySubmissions).toBe(1)
+      expect(requests.settingsFlowRequests).toBe(2)
+      expect(requests.logoutCompletions).toBe(1)
+      expect(requests.settingsSubmissions).toBe(0)
+      await expectNoHorizontalOverflow(page)
+      await inspect(page, testInfo, `activation-late-sign-out-failed-${size}`)
+
+      // Reuse the activation rejection case from ory-activation-states.spec.ts.
+      await tabTo(page, setPassword)
+      await page.keyboard.press('Enter')
+      await expect(page.getByRole('alert')).toHaveText(/stronger password/i)
+      await expect(page.getByText(FORM_SIGN_OUT_FAILURE)).toHaveCount(0)
+      expect(requests.settingsSubmissions).toBe(1)
+      await expectNoHorizontalOverflow(page)
+      await inspect(page, testInfo, `activation-late-sign-out-rejected-${size}`)
+    } finally {
+      await logoutHold.evaluate((hold) => hold.release())
+      await logoutHold.dispose()
+    }
   })
 }
 

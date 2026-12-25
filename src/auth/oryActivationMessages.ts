@@ -5,6 +5,8 @@ import { oryResponseStatus } from './oryResponse'
 // What the invitation screens say about an outcome.
 export const ACTIVATION_LOAD_RETRY =
   'We could not load your invitation details. Select Try again to reload them.'
+export const ACTIVATION_MANUAL_SIGN_OUT_FORM_FAILURE =
+  'Sign-out could not be verified. You can continue setting your password.'
 export const REPLACEMENT_CREATE_RETRY =
   'Your password was not changed. We could not load a new password form. Select Retry loading password form to try again.'
 export const UNCONFIRMED =
