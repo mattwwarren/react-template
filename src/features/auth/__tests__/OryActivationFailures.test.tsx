@@ -338,9 +338,11 @@ describe('Ory invite activation failures', () => {
     server.use(http.get(SETTINGS_FLOW, () => HttpResponse.json(settings)))
     await reachSettings()
 
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      'The Ory activation flow action is not trusted.'
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent(
+      'We could not verify this invitation. Ask the operator for a new invitation.'
     )
+    expect(alert).not.toHaveTextContent(/Ory|https?:\/\//i)
     expect(screen.queryByRole('button', { name: /try again/i })).not.toBeInTheDocument()
     expect(screen.queryByLabelText(/^password$/i)).not.toBeInTheDocument()
   })

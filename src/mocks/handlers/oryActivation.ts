@@ -118,6 +118,9 @@ export const oryActivationHandlers = [
     }
     const flow = activationFlow('settings', state.passwordSaved)
     if (!state.passwordSaved && id === scenario.restartedSettingsId) rename(flow, id)
+    if (state.omitSettingsCsrf) {
+      flow.ui.nodes = flow.ui.nodes.filter((node) => node.attributes.name !== 'csrf_token')
+    }
     return HttpResponse.json(flow)
   }),
   http.get(apiUrl('/__ory/self-service/settings/browser'), () => {

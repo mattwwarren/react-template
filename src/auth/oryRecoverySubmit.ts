@@ -8,6 +8,7 @@ import {
   recoveryRedirectFlowId,
   settingsTransitionFlowId,
 } from './oryActivation'
+import { activationErrorMessage } from './oryActivationMessages'
 import { OryFormError, type OryFormFieldValue } from './oryForm'
 import {
   disabledAccountMessage,
@@ -62,7 +63,7 @@ export async function submitOryRecovery(
   } catch (failure) {
     if (failure instanceof OryFormError) {
       return isCurrent()
-        ? { kind: 'error', message: failure.message, field: failure.field }
+        ? { kind: 'error', message: activationErrorMessage(failure), field: failure.field }
         : { kind: 'superseded' }
     }
     const status = oryResponseStatus(failure)
