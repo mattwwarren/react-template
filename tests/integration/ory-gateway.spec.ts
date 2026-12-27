@@ -1,4 +1,4 @@
-import { expect, type Page, test } from '@playwright/test'
+import { expect, test } from '@playwright/test'
 import {
   completeActivation,
   createPage,
@@ -7,15 +7,22 @@ import {
   loadOryGatewayHarness,
   type OrganizationAlias,
   observeActivationOperations,
-  observeBrowser,
   openPrivateHandoff,
   redactTransportEvidence,
-  selectOrganization,
   submitLogin,
   verifyRuntimeProvenance,
 } from './ory-harness'
 import { endSessionThroughKratos, pauseActivationAtCleanup } from './ory-replacement'
 import { assertRedactedReport, gatewayReport } from './ory-report'
+import {
+  assertProbePath,
+  latestSequence,
+  observeBrowser,
+  requestStatus,
+  selectOrganizationAndWaitForTransport,
+  verifyDeniedOrganizationSelection,
+  waitForOrganizationTransport,
+} from './ory-transport'
 import { resolveOryGatewayUrls } from './ory-urls'
 
 const frontend = gatewayFrontendUrl()
@@ -23,31 +30,10 @@ const oryUrls = resolveOryGatewayUrls(process.env.VITE_ORY_SDK_URL, frontend.ori
 test.setTimeout(300_000)
 test.describe.configure({ mode: 'serial' })
 
-async function requestStatus(
-  page: Page,
-  path: string,
-  selectedOrganizationId: string | null = null
-): Promise<number> {
-  return page.evaluate(
-    async ({ url, organizationId }) => {
-      const headers = organizationId ? { 'X-Selected-Org': organizationId } : undefined
-      return (await fetch(url, { credentials: 'include', headers })).status
-    },
-    { url: path, organizationId: selectedOrganizationId }
-  )
-}
-
 function latestEvent(events: GatewayEvent[], alias: OrganizationAlias | 'none'): GatewayEvent {
   const event = [...events].reverse().find((item) => item.organizationAlias === alias)
   if (!event) throw new Error(`The companion harness has no correlated ${alias} gateway event.`)
   return event
-}
-
-function assertProbePath(path: string, frontendUrl: URL): void {
-  const url = new URL(path, frontendUrl)
-  if (url.origin !== frontendUrl.origin || !url.pathname.startsWith('/api/')) {
-    throw new Error('The companion harness supplied a probe outside the frontend API proxy.')
-  }
 }
 
 test('Ory invite activation and selected-organization access through the shared gateway', async ({
@@ -78,7 +64,11 @@ test('Ory invite activation and selected-organization access through the shared 
     await codeContext.page.reload()
     await expect(codeContext.page.getByRole('heading', { name: /dashboard/i })).toBeVisible()
 
-    await selectOrganization(codeContext.page, fixtures.organizations['org-a'])
+    await selectOrganizationAndWaitForTransport(
+      codeContext.page,
+      codeBrowser,
+      fixtures.organizations['org-a']
+    )
     await codeContext.page.goto('/organizations')
     await expect(codeContext.page.getByRole('heading', { name: /organizations/i })).toBeVisible()
     const codeSelectedOrgA = await codeContext.page.evaluate(() =>
@@ -98,7 +88,12 @@ test('Ory invite activation and selected-organization access through the shared 
     expect(Object.values(orgAReport.organizationEqualities).every(Boolean)).toBe(true)
 
     await codeContext.page.goto('/')
-    await selectOrganization(codeContext.page, fixtures.organizations['org-b'])
+    await selectOrganizationAndWaitForTransport(
+      codeContext.page,
+      codeBrowser,
+      fixtures.organizations['org-b'],
+      fixtures.organizations['org-a'].name
+    )
     await codeContext.page.goto('/organizations')
     await expect(codeContext.page.getByRole('heading', { name: /organizations/i })).toBeVisible()
     const codeSelectedOrgB = await codeContext.page.evaluate(() =>
@@ -194,7 +189,11 @@ test('Ory invite activation and selected-organization access through the shared 
     expect(linkBrowser.registrationRequests).toBe(0)
     await submitLogin(linkContext.page, fixtures.linkInvitee)
     await expect(linkContext.page.getByRole('heading', { name: /dashboard/i })).toBeVisible()
-    await selectOrganization(linkContext.page, fixtures.organizations['org-a'])
+    await selectOrganizationAndWaitForTransport(
+      linkContext.page,
+      linkBrowser,
+      fixtures.organizations['org-a']
+    )
 
     const serviceContext = await createPage(browser, frontend.origin)
     contexts.push(serviceContext.close)
@@ -231,7 +230,14 @@ test('Ory invite activation and selected-organization access through the shared 
     expect(nonmember.policyDecisionClass).toBe('tenant_denied')
     expect(nonmember.eventDelivery).toBe('not_delivered')
 
-    await selectOrganization(linkContext.page, fixtures.organizations['org-a'])
+    await linkContext.page.evaluate(() => localStorage.removeItem('selectedOrganizationId'))
+    await linkContext.page.reload()
+    await expect(linkContext.page.getByRole('heading', { name: /dashboard/i })).toBeVisible()
+    await selectOrganizationAndWaitForTransport(
+      linkContext.page,
+      linkBrowser,
+      fixtures.organizations['org-a']
+    )
     events = await run.readEvents()
     const admitted = latestEvent(events, 'org-a')
     expect(admitted.namespaceOutcome).toBe('admitted')
@@ -267,6 +273,7 @@ test('Ory invite activation and selected-organization access through the shared 
     expect(disconnect.elapsedMilliseconds + disconnect.uncertaintyMilliseconds).toBeLessThanOrEqual(
       60_000
     )
+    const afterDisconnectionSequence = latestSequence(await run.readEvents())
 
     const deniedContext = await createPage(browser, frontend.origin)
     contexts.push(deniedContext.close)
@@ -274,53 +281,60 @@ test('Ory invite activation and selected-organization access through the shared 
     await submitLogin(deniedContext.page, fixtures.linkInvitee)
     await expect(deniedContext.page.getByRole('heading', { name: /dashboard/i })).toBeVisible()
     expect(await requestStatus(deniedContext.page, oryUrls.whoami.href)).toBe(200)
-    await selectOrganization(deniedContext.page, fixtures.organizations['org-a'])
-    events = await run.readEvents(admitted.sequence)
-    const freshDeniedHandshake = latestEvent(events, 'org-a')
-    expect(freshDeniedHandshake.namespaceOutcome).toBe('denied')
-    expect(freshDeniedHandshake.policyDecisionClass).toBe('service_denied')
-    const observing = run.observeDeniedInterval({
+    const deniedAdmissionsAtStart = await verifyDeniedOrganizationSelection({
+      page: deniedContext.page,
+      evidence: deniedBrowser,
+      run,
+      afterDisconnectionSequence,
       revision: policy.revision,
-      durationMilliseconds: 5_000,
+      organizationId: fixtures.organizations['org-a'].id,
+      serviceAlias: fixtures.serviceAlias,
+      selectedEventProbe: fixtures.probes.event,
     })
-    // Probe while the harness is watching, so the interval cannot be empty by inaction.
-    await deniedContext.page.reload()
-    await expect(deniedContext.page.getByRole('heading', { name: /dashboard/i })).toBeVisible()
-    await requestStatus(
-      deniedContext.page,
-      fixtures.probes.event,
-      fixtures.organizations['org-a'].id
-    )
-    const deniedInterval = await observing
-    expect(deniedInterval).toContainEqual(
-      expect.objectContaining({
-        organizationAlias: 'org-a',
-        namespaceOutcome: 'denied',
-        policyDecisionClass: 'service_denied',
-      })
-    )
-    expect(
-      deniedInterval.every(
-        (item) => item.namespaceOutcome !== 'admitted' && item.eventDelivery !== 'delivered'
-      )
-    ).toBe(true)
+    expect(deniedBrowser.namespaceAdmissions).toBe(deniedAdmissionsAtStart)
     // The revoked page may retry its socket; no retry may be admitted.
     expect(linkBrowser.namespaceAdmissions).toBe(admissionsAtRevocation)
     const reconnectAttempts = linkBrowser.webSockets - beforeRevocation.sockets
 
+    const beforeRestore = {
+      sequence: latestSequence(await run.readEvents()),
+      namespaceAdmissions: deniedBrowser.namespaceAdmissions,
+      socketOrganizationIds: deniedBrowser.socketOrganizationIds.length,
+      headerOrganizationIds: deniedBrowser.headerOrganizationIds.length,
+    }
     await run.restoreService(policyTarget)
     activePolicy = null
     await deniedContext.page.reload()
     await expect(deniedContext.page.getByRole('heading', { name: /dashboard/i })).toBeVisible()
-    events = await run.readEvents(freshDeniedHandshake.sequence)
+    expect(
+      await deniedContext.page.evaluate(() => localStorage.getItem('selectedOrganizationId'))
+    ).toBe(fixtures.organizations['org-a'].id)
+    await waitForOrganizationTransport(
+      deniedBrowser,
+      beforeRestore,
+      fixtures.organizations['org-a'].id
+    )
+    await expect
+      .poll(() =>
+        deniedBrowser.headerOrganizationIds
+          .slice(beforeRestore.headerOrganizationIds)
+          .includes(fixtures.organizations['org-a'].id)
+      )
+      .toBe(true)
+    events = await run.readEvents(beforeRestore.sequence)
     const restored = latestEvent(events, 'org-a')
     expect(restored.namespaceOutcome).toBe('admitted')
+    expect(restored.admittedOrganizationId).toBe(fixtures.organizations['org-a'].id)
     expect(
       Object.values(
         redactTransportEvidence(restored, {
           selectedOrganizationId: fixtures.organizations['org-a'].id,
-          headerOrganizationId: deniedBrowser.headerOrganizationIds.at(-1) ?? null,
-          socketOrganizationId: deniedBrowser.socketOrganizationIds.at(-1) ?? null,
+          headerOrganizationId:
+            deniedBrowser.headerOrganizationIds.slice(beforeRestore.headerOrganizationIds).at(-1) ??
+            null,
+          socketOrganizationId:
+            deniedBrowser.socketOrganizationIds.slice(beforeRestore.socketOrganizationIds).at(-1) ??
+            null,
         }).organizationEqualities
       ).every(Boolean)
     ).toBe(true)
