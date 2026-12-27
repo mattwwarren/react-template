@@ -196,7 +196,7 @@ export async function submitLogin(page: Page, credentials: GatewayCredentials): 
   await page.goto('/login')
   await page.getByLabel(/e[-\s]?mail/i).fill(credentials.email)
   await page.getByLabel(/password/i).fill(credentials.password)
-  await page.getByRole('button', { name: /^sign in$/i }).click()
+  await page.getByRole('button', { name: /^sign in(?: with password)?$/i }).click()
 }
 
 export async function openPrivateHandoff(page: Page, entryUrl: string): Promise<void> {
