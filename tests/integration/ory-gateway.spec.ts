@@ -2,10 +2,8 @@ import { expect, test } from '@playwright/test'
 import {
   completeActivation,
   createPage,
-  type GatewayEvent,
   gatewayFrontendUrl,
   loadOryGatewayHarness,
-  type OrganizationAlias,
   observeActivationOperations,
   openPrivateHandoff,
   redactTransportEvidence,
@@ -16,8 +14,11 @@ import { endSessionThroughKratos, pauseActivationAtCleanup } from './ory-replace
 import { assertRedactedReport, gatewayReport } from './ory-report'
 import {
   assertProbePath,
+  latestEvent,
   latestSequence,
+  navigateAndWaitForTransport,
   observeBrowser,
+  reloadUntilSocketRefused,
   requestStatus,
   selectOrganizationAndWaitForTransport,
   verifyDeniedOrganizationSelection,
@@ -29,12 +30,6 @@ const frontend = gatewayFrontendUrl()
 const oryUrls = resolveOryGatewayUrls(process.env.VITE_ORY_SDK_URL, frontend.origin)
 test.setTimeout(300_000)
 test.describe.configure({ mode: 'serial' })
-
-function latestEvent(events: GatewayEvent[], alias: OrganizationAlias | 'none'): GatewayEvent {
-  const event = [...events].reverse().find((item) => item.organizationAlias === alias)
-  if (!event) throw new Error(`The companion harness has no correlated ${alias} gateway event.`)
-  return event
-}
 
 test('Ory invite activation and selected-organization access through the shared gateway', async ({
   browser,
@@ -69,7 +64,12 @@ test('Ory invite activation and selected-organization access through the shared 
       codeBrowser,
       fixtures.organizations['org-a']
     )
-    await codeContext.page.goto('/organizations')
+    await navigateAndWaitForTransport(
+      codeContext.page,
+      codeBrowser,
+      '/organizations',
+      fixtures.organizations['org-a'].id
+    )
     await expect(codeContext.page.getByRole('heading', { name: /organizations/i })).toBeVisible()
     const codeSelectedOrgA = await codeContext.page.evaluate(() =>
       localStorage.getItem('selectedOrganizationId')
@@ -94,7 +94,12 @@ test('Ory invite activation and selected-organization access through the shared 
       fixtures.organizations['org-b'],
       fixtures.organizations['org-a'].name
     )
-    await codeContext.page.goto('/organizations')
+    await navigateAndWaitForTransport(
+      codeContext.page,
+      codeBrowser,
+      '/organizations',
+      fixtures.organizations['org-b'].id
+    )
     await expect(codeContext.page.getByRole('heading', { name: /organizations/i })).toBeVisible()
     const codeSelectedOrgB = await codeContext.page.evaluate(() =>
       localStorage.getItem('selectedOrganizationId')
@@ -220,7 +225,7 @@ test('Ory invite activation and selected-organization access through the shared 
       (id) => localStorage.setItem('selectedOrganizationId', id),
       nonmemberId
     )
-    await linkContext.page.reload()
+    await reloadUntilSocketRefused(linkContext.page, linkBrowser, nonmemberId)
     await expect(linkContext.page.getByRole('heading', { name: /dashboard/i })).toBeVisible()
     const tenantStatus = await requestStatus(linkContext.page, fixtures.probes.tenant, nonmemberId)
     events = await run.readEvents()
@@ -314,13 +319,6 @@ test('Ory invite activation and selected-organization access through the shared 
       beforeRestore,
       fixtures.organizations['org-a'].id
     )
-    await expect
-      .poll(() =>
-        deniedBrowser.headerOrganizationIds
-          .slice(beforeRestore.headerOrganizationIds)
-          .includes(fixtures.organizations['org-a'].id)
-      )
-      .toBe(true)
     events = await run.readEvents(beforeRestore.sequence)
     const restored = latestEvent(events, 'org-a')
     expect(restored.namespaceOutcome).toBe('admitted')

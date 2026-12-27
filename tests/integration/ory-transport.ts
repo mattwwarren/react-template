@@ -14,6 +14,7 @@ export interface BrowserEvidence {
   webSockets: number
   socketErrors: number
   namespaceAdmissions: number
+  namespaceRefusals: number
   namespaceDisconnects: number
   serverCloses: number
   registrationRequests: number
@@ -24,10 +25,20 @@ export interface BrowserEvidence {
 export interface OrganizationTransportBaseline {
   namespaceAdmissions: number
   socketOrganizationIds: number
+  headerOrganizationIds?: number
 }
 
 export function latestSequence(events: GatewayEvent[]): number {
   return events.reduce((latest, event) => Math.max(latest, event.sequence), 0)
+}
+
+export function latestEvent(
+  events: GatewayEvent[],
+  alias: OrganizationAlias | 'none'
+): GatewayEvent {
+  const event = [...events].reverse().find((item) => item.organizationAlias === alias)
+  if (!event) throw new Error(`The companion harness has no correlated ${alias} gateway event.`)
+  return event
 }
 
 export function assertProbePath(path: string, frontendUrl: URL): void {
@@ -42,6 +53,7 @@ export function observeBrowser(page: Page, urls: OryGatewayUrls): BrowserEvidenc
     webSockets: 0,
     socketErrors: 0,
     namespaceAdmissions: 0,
+    namespaceRefusals: 0,
     namespaceDisconnects: 0,
     serverCloses: 0,
     registrationRequests: 0,
@@ -70,6 +82,7 @@ export function observeBrowser(page: Page, urls: OryGatewayUrls): BrowserEvidenc
     socket.on('framereceived', (frame) => {
       if (typeof frame.payload !== 'string') return
       if (frame.payload.startsWith('40')) evidence.namespaceAdmissions += 1
+      if (frame.payload.startsWith('44')) evidence.namespaceRefusals += 1
       if (frame.payload === '41' || frame.payload.startsWith('41/')) {
         evidence.namespaceDisconnects += 1
       }
@@ -111,6 +124,56 @@ export async function waitForOrganizationTransport(
       evidence.socketOrganizationIds.slice(baseline.socketOrganizationIds).includes(organizationId)
     )
     .toBe(true)
+  const headerStart = baseline.headerOrganizationIds
+  if (headerStart === undefined) return
+  await expect
+    .poll(() => evidence.headerOrganizationIds.slice(headerStart).includes(organizationId))
+    .toBe(true)
+}
+
+/** A navigation replaces the socket; server events are current only once the new one is admitted. */
+export async function navigateAndWaitForTransport(
+  page: Page,
+  evidence: BrowserEvidence,
+  path: string,
+  organizationId: string
+): Promise<void> {
+  const baseline = {
+    namespaceAdmissions: evidence.namespaceAdmissions,
+    socketOrganizationIds: evidence.socketOrganizationIds.length,
+  }
+  await page.goto(path)
+  await waitForOrganizationTransport(evidence, baseline, organizationId)
+}
+
+/**
+ * The application drops a selection as soon as an API call rejects it, which can tear the socket
+ * down before its CONNECT is sent. Hold API requests until the gateway has answered that CONNECT.
+ */
+export async function reloadUntilSocketRefused(
+  page: Page,
+  evidence: BrowserEvidence,
+  organizationId: string
+): Promise<void> {
+  const refusals = evidence.namespaceRefusals
+  const sent = evidence.socketOrganizationIds.length
+  let release = () => {}
+  const released = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  const apiRequests = (url: URL) => url.pathname.startsWith('/api/')
+  await page.route(apiRequests, async (route) => {
+    await released
+    await route.continue()
+  })
+  try {
+    await page.reload()
+    await expect.poll(() => evidence.namespaceRefusals).toBeGreaterThan(refusals)
+    expect(evidence.socketOrganizationIds.slice(sent).includes(organizationId)).toBe(true)
+  } finally {
+    release()
+    await page.unrouteAll({ behavior: 'wait' })
+  }
 }
 
 export async function selectOrganizationAndWaitForTransport(
