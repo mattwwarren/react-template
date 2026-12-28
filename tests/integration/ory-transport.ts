@@ -309,9 +309,8 @@ export async function verifyDeniedOrganizationSelection(input: {
   )
   await input.page.reload()
   await expect(input.page.getByRole('heading', { name: /dashboard/i })).toBeVisible()
-  expect(await input.page.evaluate(() => localStorage.getItem('selectedOrganizationId'))).toBe(
-    input.organizationId
-  )
+  const selection = await input.page.evaluate(() => localStorage.getItem('selectedOrganizationId'))
+  expect(selection === input.organizationId).toBe(true)
   const afterSequence = Math.max(
     input.afterDisconnectionSequence,
     latestSequence(await input.run.readEvents())

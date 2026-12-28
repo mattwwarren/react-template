@@ -311,9 +311,10 @@ test('Ory invite activation and selected-organization access through the shared 
     activePolicy = null
     await deniedContext.page.reload()
     await expect(deniedContext.page.getByRole('heading', { name: /dashboard/i })).toBeVisible()
-    expect(
-      await deniedContext.page.evaluate(() => localStorage.getItem('selectedOrganizationId'))
-    ).toBe(fixtures.organizations['org-a'].id)
+    const restoredSelection = await deniedContext.page.evaluate(() =>
+      localStorage.getItem('selectedOrganizationId')
+    )
+    expect(restoredSelection === fixtures.organizations['org-a'].id).toBe(true)
     await waitForOrganizationTransport(
       deniedBrowser,
       beforeRestore,
@@ -322,7 +323,7 @@ test('Ory invite activation and selected-organization access through the shared 
     events = await run.readEvents(beforeRestore.sequence)
     const restored = latestEvent(events, 'org-a')
     expect(restored.namespaceOutcome).toBe('admitted')
-    expect(restored.admittedOrganizationId).toBe(fixtures.organizations['org-a'].id)
+    expect(restored.admittedOrganizationId === fixtures.organizations['org-a'].id).toBe(true)
     expect(
       Object.values(
         redactTransportEvidence(restored, {
