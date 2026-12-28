@@ -253,11 +253,14 @@ export async function observeDeniedIntervalWithProbes(input: {
   let observerDone = false
   const observing = input.run
     .observeDeniedInterval({ revision: input.revision, durationMilliseconds: 5_000 })
+    .then(
+      (interval) => ({ ok: true as const, interval }),
+      (error: unknown) => ({ ok: false as const, error })
+    )
     .finally(() => {
       observerDone = true
     })
-  let probeFailed = false
-  let probeFailure: unknown
+  let probeFailure: { error: unknown } | undefined
   let probeCount = 0
   while (!observerDone) {
     const cycleBefore = {
@@ -276,28 +279,18 @@ export async function observeDeniedIntervalWithProbes(input: {
       ).toBeGreaterThanOrEqual(400)
       probeCount += 1
     } catch (error) {
-      probeFailed = true
-      probeFailure = error
+      probeFailure = { error }
       break
     }
   }
 
-  let interval: GatewayEvent[] | undefined
-  let observationFailed = false
-  let observationFailure: unknown
-  try {
-    interval = await observing
-  } catch (error) {
-    observationFailed = true
-    observationFailure = error
-  }
-  if (observationFailed) throw observationFailure
-  if (probeFailed) throw probeFailure
+  const observation = await observing
+  if (!observation.ok) throw observation.error
+  if (probeFailure) throw probeFailure.error
   expect(probeCount).toBeGreaterThan(0)
   expect(input.evidence.socketErrors).toBeGreaterThan(before.socketErrors)
   expect(input.evidence.namespaceAdmissions).toBe(before.namespaceAdmissions)
-  if (interval === undefined) throw new Error('The gateway denial observer returned no interval.')
-  return interval
+  return observation.interval
 }
 
 export async function verifyDeniedOrganizationSelection(input: {
