@@ -2,7 +2,7 @@ import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { type Browser, expect, type Page } from '@playwright/test'
 import { newGatewayCorrelationId } from './ory-report'
-import { matchesOryEndpoint, matchesOryRegistration, type OryGatewayUrls } from './ory-urls'
+import { matchesOryEndpoint, type OryGatewayUrls } from './ory-urls'
 
 export type OrganizationAlias = 'org-a' | 'org-b' | 'nonmember'
 
@@ -106,61 +106,10 @@ export interface OryGatewayRun {
   cleanup(): Promise<void>
 }
 
-export interface BrowserEvidence {
-  webSockets: number
-  namespaceAdmissions: number
-  namespaceDisconnects: number
-  serverCloses: number
-  registrationRequests: number
-  headerOrganizationIds: string[]
-  socketOrganizationIds: string[]
-}
-
 export interface ActivationOperations {
   settingsWrites: number
   logoutFlowCreates: number
   logoutCompletions: number
-}
-
-export function observeBrowser(page: Page, urls: OryGatewayUrls): BrowserEvidence {
-  const evidence: BrowserEvidence = {
-    webSockets: 0,
-    namespaceAdmissions: 0,
-    namespaceDisconnects: 0,
-    serverCloses: 0,
-    registrationRequests: 0,
-    headerOrganizationIds: [],
-    socketOrganizationIds: [],
-  }
-  page.on('request', (request) => {
-    const requestUrl = new URL(request.url())
-    if (matchesOryRegistration(requestUrl, urls)) evidence.registrationRequests += 1
-    const pathname = requestUrl.pathname
-    if (!pathname.startsWith('/api/')) return
-    const organizationId = request.headers()['x-selected-org']
-    if (organizationId) evidence.headerOrganizationIds.push(organizationId)
-  })
-  page.on('websocket', (socket) => {
-    evidence.webSockets += 1
-    socket.on('framereceived', (frame) => {
-      if (typeof frame.payload !== 'string') return
-      const value = frame.payload
-      if (value.startsWith('40')) evidence.namespaceAdmissions += 1
-      if (value === '41' || value.startsWith('41/')) evidence.namespaceDisconnects += 1
-      const objectStart = value.indexOf('{')
-      if (objectStart < 0) return
-      try {
-        const payload = JSON.parse(value.slice(objectStart)) as { org_id?: unknown }
-        if (typeof payload.org_id === 'string') evidence.socketOrganizationIds.push(payload.org_id)
-      } catch {
-        // Socket.IO frames are inspected only in memory; non-JSON packets have no org evidence.
-      }
-    })
-    socket.on('close', () => {
-      evidence.serverCloses += 1
-    })
-  })
-  return evidence
 }
 
 export function observeActivationOperations(
@@ -196,7 +145,7 @@ export async function submitLogin(page: Page, credentials: GatewayCredentials): 
   await page.goto('/login')
   await page.getByLabel(/e[-\s]?mail/i).fill(credentials.email)
   await page.getByLabel(/password/i).fill(credentials.password)
-  await page.getByRole('button', { name: /^sign in$/i }).click()
+  await page.getByRole('button', { name: /^sign in(?: with password)?$/i }).click()
 }
 
 export async function openPrivateHandoff(page: Page, entryUrl: string): Promise<void> {
@@ -223,14 +172,20 @@ export async function completeActivation(
 }
 export async function selectOrganization(
   page: Page,
-  organization: GatewayFixtures['organizations'][OrganizationAlias]
+  organization: GatewayFixtures['organizations'][OrganizationAlias],
+  currentOrganizationName?: string
 ): Promise<void> {
   const selected = await page.evaluate(() => localStorage.getItem('selectedOrganizationId'))
   if (selected === organization.id) return
-  const trigger = page.getByRole('banner').getByRole('button').first()
+  const trigger = page.getByRole('banner').getByRole('button', {
+    name: currentOrganizationName ?? 'Select Organization',
+    exact: true,
+  })
   await expect(trigger).toBeVisible()
   await trigger.click()
+  const reloaded = page.waitForEvent('load')
   await page.getByRole('menuitem', { name: organization.name, exact: true }).click()
+  await reloaded
   await expect
     .poll(() => page.evaluate(() => localStorage.getItem('selectedOrganizationId')))
     .toBe(organization.id)
