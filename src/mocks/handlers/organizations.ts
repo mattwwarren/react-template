@@ -72,11 +72,9 @@ export const organizationHandlers = [
       return new HttpResponse(null, { status: 404 })
     }
     organizations[idx] = {
-      id: current.id,
+      ...current,
       name: result.data.name ?? current.name,
-      created_at: current.created_at,
       updated_at: new Date().toISOString(),
-      ...(current.users && { users: current.users }),
     }
     const updated = organizations[idx]
     if (!updated) {

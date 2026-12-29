@@ -2,6 +2,7 @@ import { QueryClient } from '@tanstack/react-query'
 import { waitFor } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { mockOrganizations } from '@/mocks/factories'
+import { resetOrganizations } from '@/mocks/handlers'
 import { renderHookWithProviders } from '@/test/utils'
 import {
   organizationKeys,
@@ -31,6 +32,9 @@ describe('useOrganizations', () => {
 
       expect(result.current.data).toBeDefined()
       expect(result.current.data?.items).toHaveLength(5)
+      for (const organization of result.current.data?.items ?? []) {
+        expect(organization).toHaveProperty('enabled', true)
+      }
       expect(result.current.data?.page).toBe(1)
       expect(result.current.data?.size).toBe(10)
       expect(result.current.data?.total).toBe(5)
@@ -100,6 +104,7 @@ describe('useOrganizations', () => {
       expect(result.current.data).toBeDefined()
       expect(result.current.data?.id).toBe(orgId)
       expect(result.current.data?.name).toBeDefined()
+      expect(result.current.data).toHaveProperty('enabled', true)
     })
 
     it('returns 404 for non-existent organization', async () => {
@@ -128,6 +133,7 @@ describe('useOrganizations', () => {
       await waitFor(() => expect(result.current.isSuccess).toBe(true))
 
       expect(result.current.data?.name).toBe('New organization')
+      expect(result.current.data).toHaveProperty('enabled', true)
       expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: organizationKeys.lists() })
     })
   })
@@ -145,10 +151,36 @@ describe('useOrganizations', () => {
 
       await waitFor(() => expect(result.current.isSuccess).toBe(true))
 
+      expect(result.current.data?.id).toBe(organization.id)
       expect(result.current.data?.name).toBe(organization.name)
+      expect(result.current.data?.users).toEqual(organization.users)
+      expect(result.current.data).toHaveProperty('enabled', true)
       expect(queryClient.getQueryData(organizationKeys.detail(organization.id))).toMatchObject({
         name: organization.name,
       })
+    })
+
+    it('preserves a false enabled flag when updating the name', async () => {
+      const organization = mockOrganizations[0]
+      if (!organization) throw new Error('Seeded organizations are required')
+
+      Object.assign(organization, { enabled: false })
+      try {
+        const queryClient = createRetainedQueryClient()
+        const { result } = renderHookWithProviders(() => useUpdateOrganization(), { queryClient })
+        queryClient.setQueryData(organizationKeys.detail(organization.id), organization)
+
+        result.current.mutate({ id: organization.id, data: { name: 'Updated organization' } })
+
+        await waitFor(() => expect(result.current.isSuccess).toBe(true))
+
+        expect(result.current.data?.id).toBe(organization.id)
+        expect(result.current.data?.name).toBe('Updated organization')
+        expect(result.current.data).toHaveProperty('enabled', false)
+      } finally {
+        Object.assign(organization, { enabled: true })
+        resetOrganizations()
+      }
     })
 
     it('rolls back an optimistic update after a missing organization response', async () => {

@@ -33,6 +33,7 @@ test.describe('Organizations', () => {
   })
 
   test('can create new organization and dialog closes', async ({ page }) => {
+    // Acceptance: creating an organization returns its default enabled read flag.
     await page.goto('/organizations')
 
     // Click create button
@@ -44,8 +45,21 @@ test.describe('Organizations', () => {
     // Fill form
     await page.getByLabel(/name/i).fill('E2E Test Org')
 
+    const creationResponse = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'POST' &&
+        new URL(response.url()).pathname === '/api/organizations'
+    )
+
     // Submit - clicking the submit button inside dialog
     await page.locator('[role="dialog"] button[type="submit"]').click()
+
+    const response = await creationResponse
+    expect(response.status()).toBe(201)
+    await expect(response.json()).resolves.toMatchObject({
+      name: 'E2E Test Org',
+      enabled: true,
+    })
 
     // Dialog should close after successful submission
     await expect(page.getByRole('dialog')).not.toBeVisible({ timeout: DIALOG_TIMEOUT })

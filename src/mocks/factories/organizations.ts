@@ -3,14 +3,16 @@ import { faker } from './index'
 
 export function createOrganization(overrides?: Partial<Organization>): Organization {
   const createdAt = faker.date.past().toISOString()
-  return {
+  const organization = {
     id: faker.string.uuid(),
     name: faker.company.name(),
     created_at: createdAt,
     updated_at: createdAt,
     users: [],
+    enabled: true,
     ...overrides,
   }
+  return organization
 }
 
 export function createOrganizationInfo(overrides?: Partial<OrganizationInfo>): OrganizationInfo {
