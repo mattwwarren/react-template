@@ -36,6 +36,11 @@ async function setTheme(page: Page, dark: boolean): Promise<void> {
   await waitForFiniteAnimations(page)
 }
 
+// A scan that lands while a toast fades out measures its half-transparent text.
+async function toastsGone(page: Page): Promise<void> {
+  await expect(page.locator('[data-sonner-toast]')).toHaveCount(0, { timeout: 15000 })
+}
+
 function switcher(page: Page): Locator {
   return page.locator('header button[aria-haspopup="menu"]').first()
 }
@@ -60,6 +65,7 @@ async function expectFits(page: Page, element: Locator): Promise<void> {
 }
 
 test('a disabled organization is marked everywhere and can be recovered', async ({ page }) => {
+  test.slow()
   const { href } = await selectFirstOrganization(page)
   await page.locator(`a[href="${href}"]`).click()
   await page.getByRole('button', { name: 'Edit' }).click()
@@ -78,6 +84,7 @@ test('a disabled organization is marked everywhere and can be recovered', async 
     .dblclick()
   await expect(page.getByRole('button', { name: 'Re-enable organization' })).toBeFocused()
   expect(disableRequests).toBe(1)
+  await toastsGone(page)
 
   await page.getByRole('link', { name: 'Organizations', exact: true }).click()
   const row = page.getByRole('row').filter({ hasText: LONG_NAME })
@@ -121,6 +128,7 @@ test('a disabled organization is marked everywhere and can be recovered', async 
   await expect(
     page.getByRole('button', { name: 'Disable organization', exact: true })
   ).toBeFocused()
+  await toastsGone(page)
   await capture(page, 'detail-recovered-dark', { dark: true })
 })
 
