@@ -49,7 +49,7 @@ describe('UserMenu after the disable request is sent', () => {
     await submit(user, request.posts)
 
     const cancel = screen.getByRole('button', { name: 'Cancel' })
-    expect(cancel).toBeDisabled()
+    expect(cancel).toHaveAttribute('aria-disabled', 'true')
     await user.click(cancel)
     await user.keyboard('{Escape}')
     expect(screen.getByRole('alertdialog')).toBeInTheDocument()

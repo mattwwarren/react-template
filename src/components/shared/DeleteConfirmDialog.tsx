@@ -55,6 +55,10 @@ export function DeleteConfirmDialog({
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange}>
       <AlertDialogContent
+        // Escape follows the same rule as Cancel.
+        onEscapeKeyDown={(event) => {
+          if (cancelDisabled) event.preventDefault()
+        }}
         onCloseAutoFocus={(event) => {
           const target = returnFocusRef?.current
           if (!target) return
@@ -72,16 +76,23 @@ export function DeleteConfirmDialog({
           )}
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogCancel disabled={cancelDisabled} className="min-h-10 min-w-10">
+          {/* Inert, not disabled: a disabled button drops focus to the body and leaves it there. */}
+          <AlertDialogCancel
+            aria-disabled={cancelDisabled}
+            onClick={(event) => {
+              if (cancelDisabled) event.preventDefault()
+            }}
+            className="min-h-10 min-w-10 aria-disabled:opacity-50"
+          >
             {cancelLabel}
           </AlertDialogCancel>
           <AlertDialogAction
             onClick={(event) => {
               event.preventDefault()
-              void confirm()
+              if (!isPending) void confirm()
             }}
-            disabled={isPending}
-            className="min-h-10 min-w-10 bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            aria-disabled={isPending}
+            className="min-h-10 min-w-10 bg-destructive text-destructive-foreground hover:bg-destructive/90 aria-disabled:opacity-50"
           >
             {isPending ? pendingLabel : confirmLabel}
           </AlertDialogAction>

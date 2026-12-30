@@ -151,12 +151,38 @@ describe('OrganizationAccess', () => {
 
     fireEvent.click(confirm)
     fireEvent.click(confirm)
-    await waitFor(() => expect(confirm).toBeDisabled())
+    await waitFor(() => expect(confirm).toHaveAttribute('aria-disabled', 'true'))
     fireEvent.click(confirm)
     await act(async () => release())
 
     await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
     expect(posts).toBe(1)
+  })
+
+  it('keeps the disable confirmation open on Escape while its request is in flight', async () => {
+    let release: () => void = () => {}
+    const held = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    let posts = 0
+    server.use(
+      http.post(apiUrl('/organizations/:id/disable'), async () => {
+        posts += 1
+        await held
+        return new HttpResponse(null, { status: 204 })
+      })
+    )
+    renderDetails()
+    fireEvent.click(await screen.findByRole('button', { name: 'Disable organization' }))
+    const dialog = screen.getByRole('alertdialog')
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Disable organization' }))
+    await waitFor(() => expect(posts).toBe(1))
+
+    fireEvent.keyDown(dialog, { key: 'Escape' })
+
+    expect(screen.getByRole('alertdialog')).toBeInTheDocument()
+    await act(async () => release())
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
   })
 
   it('lets an owner restore a disabled organization with no member expansion', async () => {
