@@ -2,6 +2,7 @@ import type { Page } from '@playwright/test'
 import { test as unauthenticatedTest } from '@playwright/test'
 import { assertAccessible } from './support/axe.mjs'
 import { contrastRatio } from './support/contrast'
+import { selectOrganization } from './support/organization'
 import { enableDarkTheme, expectScheme, waitForFiniteAnimations } from './support/theme'
 import { expect, test } from './utils/fixtures'
 
@@ -283,14 +284,7 @@ test.describe('Accessibility', () => {
     })
 
     test(`organization-detail${sfx}`, async ({ page }) => {
-      await page.goto('/organizations')
-      await expect(page.getByRole('table')).toBeVisible()
-      await page.waitForSelector('table tbody tr')
-      const organizationLink = page.locator('table tbody tr').first().locator('a').first()
-      const organizationName = (await organizationLink.textContent())?.trim() ?? ''
-      await page.locator('header button[aria-haspopup="menu"]').first().click()
-      await page.getByRole('menuitem', { name: organizationName, exact: true }).click()
-      await expect(page.getByRole('table')).toBeVisible()
+      const { name: organizationName } = await selectOrganization(page)
       if (dark) await enableDarkTheme(page)
       await expectScheme(page, dark)
       await page.locator('table tbody tr').first().locator('a').first().click()

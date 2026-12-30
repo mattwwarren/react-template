@@ -1,6 +1,6 @@
 import type { Locator, Page } from '@playwright/test'
 import { capture, setTheme, toastsGone } from './support/capture'
-import { selectOrganization } from './support/organization'
+import { selectOrganization, switchOrganization } from './support/organization'
 import { enableDarkTheme } from './support/theme'
 import { expect, test } from './utils/fixtures'
 
@@ -110,6 +110,7 @@ test('a disabled organization is marked everywhere and can be recovered', async 
 
 test('a disabled organization stays blocked after switching away and back', async ({ page }) => {
   const { name, href } = await selectOrganization(page)
+  const other = await page.locator('table tbody tr').nth(1).locator('a').first().innerText()
   await page.locator(`a[href="${href}"]`).click()
   await page.getByRole('button', { name: 'Disable organization', exact: true }).click()
   await page.getByRole('alertdialog').getByRole('button', { name: 'Disable organization' }).click()
@@ -117,8 +118,7 @@ test('a disabled organization stays blocked after switching away and back', asyn
   await page.getByRole('link', { name: 'Documents', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Organization disabled', level: 1 })).toBeVisible()
 
-  await switcher(page).click()
-  await page.getByRole('menuitem').filter({ hasNotText: name }).first().click()
+  await switchOrganization(page, other)
   await expect(page.getByRole('heading', { name: 'Documents', level: 1 })).toBeVisible()
   await page.getByRole('button', { name: 'Upload Document' }).click()
   await page.getByRole('dialog').getByRole('combobox').click()
@@ -131,8 +131,7 @@ test('a disabled organization stays blocked after switching away and back', asyn
   await page.keyboard.press('Escape')
   await expect(page.getByRole('dialog')).toHaveCount(0)
 
-  await switcher(page).click()
-  await page.getByRole('menuitem', { name: new RegExp(`${name}.*Disabled`) }).click()
+  await switchOrganization(page, name)
   await expect(page.getByRole('heading', { name: 'Organization disabled', level: 1 })).toBeVisible()
 })
 

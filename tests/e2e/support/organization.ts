@@ -13,7 +13,9 @@ export async function switchOrganization(page: Page, name: string): Promise<void
   if ((await switcher.getAttribute('title')) === name) return
   await switcher.click()
   const reloaded = page.waitForEvent('load')
-  await page.getByRole('menuitem', { name, exact: true }).click()
+  // By the name's own text: the item's accessible name also carries its badges.
+  const item = page.getByRole('menuitem').filter({ has: page.getByText(name, { exact: true }) })
+  await item.click()
   await reloaded
 }
 
