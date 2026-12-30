@@ -1,6 +1,7 @@
 import { useEffect, useSyncExternalStore } from 'react'
 import { clearSelectedOrganization } from '@/lib/organization'
 import { assertSameActor, observeSession } from '../sessionRevision'
+import { writeSignOutAttempt } from '../signOutAttempt'
 import type { AuthProviderImplementation, AuthState, AuthUser } from '../types'
 
 const STORAGE_KEY = 'mock_auth_user'
@@ -164,6 +165,7 @@ export function createMockProvider(): AuthProviderImplementation {
 
 // Reset for testing
 export function resetMockAuth(): void {
+  writeSignOutAttempt(null)
   const previousId = currentUser?.id
   currentUser = null
   isLoading = false

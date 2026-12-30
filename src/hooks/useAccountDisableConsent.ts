@@ -122,6 +122,14 @@ export function useAccountDisableConsent({
     }
   }
 
+  // Unmounting withdraws consent that has not been sent yet.
+  useEffect(
+    () => () => {
+      if (!bindingRef.current?.dispatched) bindingRef.current = null
+    },
+    []
+  )
+
   useEffect(() => {
     const active = bindingRef.current
     if (!active) return

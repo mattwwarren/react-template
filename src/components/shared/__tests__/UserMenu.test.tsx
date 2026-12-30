@@ -202,8 +202,10 @@ describe('UserMenu account disable', () => {
       window.dispatchEvent(new StorageEvent('storage', { key: 'mock_auth_user' }))
     })
 
-    expect(await screen.findByRole('status')).toHaveTextContent(
-      'Your session changed or could not be verified. Check which account is signed in and confirm again.'
+    await waitFor(() =>
+      expect(screen.getByRole('status')).toHaveTextContent(
+        'Your session changed or could not be verified. Check which account is signed in and confirm again.'
+      )
     )
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
     expect(posts).toBe(0)
@@ -249,7 +251,7 @@ describe('UserMenu account disable', () => {
     await openAccountConfirmation(user)
     await user.click(screen.getByRole('button', { name: 'Disable my account' }))
     await waitFor(() =>
-      expect(screen.getByRole('alert')).toHaveTextContent('Provider logout failed.')
+      expect(screen.getByRole('status')).toHaveTextContent('Provider logout failed.')
     )
     expect(disablePosts).toBe(1)
 
@@ -280,7 +282,7 @@ describe('UserMenu account disable', () => {
     await openAccountConfirmation(user)
     await user.click(screen.getByRole('button', { name: 'Disable my account' }))
     await waitFor(() =>
-      expect(screen.getByRole('alert')).toHaveTextContent('Sign out could not be completed.')
+      expect(screen.getByRole('status')).toHaveTextContent('Sign out could not be completed.')
     )
     expect(disablePosts).toBe(1)
 
@@ -306,7 +308,7 @@ describe('UserMenu account disable', () => {
     await openAccountConfirmation(user)
     await user.click(screen.getByRole('button', { name: 'Disable my account' }))
 
-    expect(await screen.findByRole('status')).toHaveTextContent(CONSENT_DISCARDED)
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(CONSENT_DISCARDED))
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
     expect(posts()).toBe(0)
   })
@@ -326,7 +328,7 @@ describe('UserMenu account disable', () => {
       window.dispatchEvent(new Event('focus'))
     })
 
-    expect(await screen.findByRole('status')).toHaveTextContent(CONSENT_DISCARDED)
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(CONSENT_DISCARDED))
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
     expect(posts()).toBe(0)
   })

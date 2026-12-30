@@ -1,6 +1,7 @@
 import { LogOut, User as UserIcon } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useRef } from 'react'
 import { useAuth } from '@/auth'
+import { AccountNotice } from '@/components/shared/AccountNotice'
 import { DeleteConfirmDialog } from '@/components/shared/DeleteConfirmDialog'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Button } from '@/components/ui/button'
@@ -12,30 +13,19 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import { INVALIDATED_CONSENT, useAccountDisableConsent } from '@/hooks/useAccountDisableConsent'
+import { useAccountDisableConsent } from '@/hooks/useAccountDisableConsent'
+import { useSignOut } from '@/hooks/useSignOut'
 
 const ACCOUNT_WARNING =
   'Disabling your account will sign you out and prevent you from accessing this application through any of your linked identities. You cannot undo this action.'
-const LOGOUT_FAILURE = 'Sign out could not be completed.'
 
 export function UserMenu(): React.ReactElement {
   const auth = useAuth()
-  const authRef = useRef(auth)
-  authRef.current = auth
-  const triggerRef = useRef<HTMLButtonElement>(null)
-  const logoutActorRef = useRef<string | null>(null)
-  const [logoutError, setLogoutError] = useState<string | null>(null)
-  const [isLogoutPending, setIsLogoutPending] = useState(false)
-  const [disableSucceeded, setDisableSucceeded] = useState(false)
+  const session = useSignOut()
   const consent = useAccountDisableConsent({
-    onDisabled: (actorId) => {
-      setDisableSucceeded(true)
-      setStatus('Account disabled. Signing you out.')
-      void performLogout(actorId)
-    },
+    onDisabled: (actorId) => void session.signOut(actorId, true),
   })
-  const status = consent.notice
-  const setStatus = consent.setNotice
+  const triggerRef = useRef<HTMLButtonElement>(null)
 
   const initials =
     auth.user?.name
@@ -44,76 +34,38 @@ export function UserMenu(): React.ReactElement {
       .join('')
       .toUpperCase() || 'U'
 
+  const { attempt } = session
+  const canRetry = session.error !== null && !session.replaced
+  const isSigningOut = attempt?.isPending === true
+  const isDisabledActor = attempt?.accountDisabled === true && attempt.actorId === auth.user?.id
+
+  const messages = consent.notice ? [consent.notice] : []
+  if (attempt?.accountDisabled && isSigningOut) {
+    messages.push('Account disabled. Signing you out.')
+  }
+  if (attempt?.accountDisabled && canRetry) messages.push('Account disabled. Retry sign out.')
+  if (session.error) messages.push(session.error)
+
+  const notice = (
+    <AccountNotice
+      messages={messages}
+      onRetry={canRetry ? () => void session.retry() : undefined}
+      isRetrying={isSigningOut}
+      onDismiss={() => {
+        consent.setNotice('')
+        session.dismiss()
+      }}
+    />
+  )
+
   function openDisableConfirmation(): void {
-    setLogoutError(null)
+    session.dismiss()
     consent.open()
-  }
-
-  async function performLogout(expectedActorId?: string): Promise<void> {
-    const current = authRef.current
-    const canRetryAfterProviderSignOut =
-      !current.user &&
-      expectedActorId !== undefined &&
-      logoutActorRef.current === expectedActorId &&
-      (current.error?.toLowerCase().includes('sign out') === true || disableSucceeded)
-    if (
-      expectedActorId &&
-      ((current.user && current.user.id !== expectedActorId) ||
-        (!current.user && !canRetryAfterProviderSignOut) ||
-        current.isLoading)
-    ) {
-      setLogoutError(INVALIDATED_CONSENT)
-      return
-    }
-
-    setIsLogoutPending(true)
-    setLogoutError(null)
-    const actorToLogout = expectedActorId ?? current.user?.id ?? null
-    logoutActorRef.current = actorToLogout
-    try {
-      await authRef.current.logout(expectedActorId)
-      const latest = authRef.current
-      if (latest.error?.toLowerCase().includes('sign out')) {
-        throw new Error(latest.error)
-      }
-      if (expectedActorId && (await latest.readActorId()) === expectedActorId) {
-        throw new Error('Sign out did not finish. Retry sign out.')
-      }
-    } catch (error) {
-      const message = error instanceof Error ? error.message : LOGOUT_FAILURE
-      logoutActorRef.current = actorToLogout
-      setLogoutError(message)
-      setStatus(disableSucceeded ? 'Account disabled. Retry sign out.' : '')
-    } finally {
-      setIsLogoutPending(false)
-    }
-  }
-
-  useEffect(() => {
-    if (!logoutActorRef.current || !auth.error?.toLowerCase().includes('sign out')) return
-    setLogoutError(auth.error)
-  }, [auth.error])
-
-  const providerLogoutError = auth.error?.toLowerCase().includes('sign out') ? auth.error : null
-  const visibleLogoutError = logoutError ?? providerLogoutError
-  const retryLogout = () => {
-    const actorId = logoutActorRef.current
-    const latest = authRef.current
-    const providerReportedFailure = latest.error?.toLowerCase().includes('sign out') === true
-    if (
-      actorId &&
-      ((latest.user && latest.user.id !== actorId) ||
-        (!latest.user && !providerReportedFailure && !disableSucceeded))
-    ) {
-      setLogoutError(INVALIDATED_CONSENT)
-      return
-    }
-    void performLogout(actorId ?? undefined)
   }
 
   if (!auth.isAuthenticated) {
     return (
-      <div className="flex items-center gap-2">
+      <div className="relative flex items-center gap-2">
         <Button
           variant="ghost"
           size="icon"
@@ -125,27 +77,13 @@ export function UserMenu(): React.ReactElement {
             <AvatarFallback>?</AvatarFallback>
           </Avatar>
         </Button>
-        {visibleLogoutError && (
-          <div className="max-w-64 space-y-1">
-            <p role="alert" className="text-sm text-destructive-text">
-              {visibleLogoutError}
-            </p>
-            <Button variant="outline" size="sm" disabled={isLogoutPending} onClick={retryLogout}>
-              {isLogoutPending ? 'Signing out...' : 'Retry sign out'}
-            </Button>
-          </div>
-        )}
-        {status && (
-          <p role="status" aria-live="assertive" className="sr-only">
-            {status}
-          </p>
-        )}
+        {notice}
       </div>
     )
   }
 
   return (
-    <div className="flex items-center gap-2">
+    <div className="relative flex items-center gap-2">
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Button
@@ -172,7 +110,7 @@ export function UserMenu(): React.ReactElement {
             <UserIcon className="mr-2 h-4 w-4" />
             Profile (Coming Soon)
           </DropdownMenuItem>
-          {!disableSucceeded && !visibleLogoutError && (
+          {!isDisabledActor && !canRetry && (
             <DropdownMenuItem
               onSelect={openDisableConfirmation}
               className="text-destructive-text focus:text-destructive-text-focus"
@@ -180,28 +118,19 @@ export function UserMenu(): React.ReactElement {
               Disable my account
             </DropdownMenuItem>
           )}
-          {visibleLogoutError ? (
-            <DropdownMenuItem disabled={isLogoutPending} onSelect={retryLogout}>
-              {isLogoutPending ? 'Signing out...' : 'Retry sign out'}
+          {canRetry ? (
+            <DropdownMenuItem disabled={isSigningOut} onSelect={() => void session.retry()}>
+              {isSigningOut ? 'Signing out...' : 'Retry sign out'}
             </DropdownMenuItem>
           ) : (
-            <DropdownMenuItem onSelect={() => void performLogout()}>
+            <DropdownMenuItem onSelect={() => void session.signOut()}>
               <LogOut className="mr-2 h-4 w-4" />
               Logout
             </DropdownMenuItem>
           )}
         </DropdownMenuContent>
       </DropdownMenu>
-      {status && (
-        <p role="status" aria-live="assertive" className="sr-only">
-          {status}
-        </p>
-      )}
-      {visibleLogoutError && (
-        <p role="alert" className="sr-only">
-          {visibleLogoutError}
-        </p>
-      )}
+      {notice}
       <DeleteConfirmDialog
         open={consent.isOpen}
         onOpenChange={(open) => {
