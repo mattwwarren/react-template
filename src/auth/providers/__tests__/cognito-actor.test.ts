@@ -119,4 +119,31 @@ describe('Cognito provider current actor', () => {
     unmount()
     providerModule.resetCognitoAuth()
   })
+
+  it('is the demo actor to the mock backend while signed in, and nobody after sign-out', async () => {
+    sdk.fetchAuthSession.mockResolvedValue({
+      tokens: { idToken: { payload: { sub: 'unrelated-cognito-subject' } } },
+    })
+    const providerModule = await import('../cognito')
+    const provider = providerModule.createCognitoProvider()
+    const { result, unmount } = renderHook(provider.useAuthState)
+    await waitFor(() => expect(result.current.isAuthenticated).toBe(true))
+
+    const read = async () => {
+      const response = await fetch(`${window.location.origin}/api/organizations?page=1&size=1`)
+      const body = (await response.json()) as { items: Array<{ caller_role: string | null }> }
+      return body.items[0]?.caller_role
+    }
+    await expect(read()).resolves.toBe('owner')
+
+    await act(async () => provider.logout())
+    await expect(read()).resolves.toBeNull()
+    const refused = await fetch(`${window.location.origin}/api/users/me/disable`, {
+      method: 'POST',
+    })
+    expect(refused.status).toBe(401)
+
+    unmount()
+    providerModule.resetCognitoAuth()
+  })
 })

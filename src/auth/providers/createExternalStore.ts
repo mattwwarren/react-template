@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react'
-import { advanceSessionRevision } from '../sessionRevision'
+import { observeSession } from '../sessionRevision'
 import type { AuthUser } from '../types'
 
 /**
@@ -48,7 +48,7 @@ export function createExternalAuthStore(
 
   function setState(updates: Partial<ExternalAuthState>): void {
     const nextState = { ...state, ...updates }
-    if (state.user?.id !== nextState.user?.id) advanceSessionRevision()
+    observeSession(state.user?.id, nextState.user?.id, !nextState.isLoading)
     state = nextState
     emitChange()
   }
@@ -66,7 +66,7 @@ export function createExternalAuthStore(
   }
 
   function reset(): void {
-    if (state.user?.id !== initialState.user?.id) advanceSessionRevision()
+    observeSession(state.user?.id, initialState.user?.id, !initialState.isLoading)
     state = { ...initialState }
     emitChange()
   }

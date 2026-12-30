@@ -36,20 +36,42 @@ export function readSessionRevision(): string | null {
   }
 }
 
-export function advanceSessionRevision(): string | null {
-  const revision =
+/** The revision is opaque apart from whether the app last saw a signed-in session. */
+const SIGNED_IN_PREFIX = 'in:'
+
+export function hasSignedInSession(): boolean {
+  return readSessionRevision()?.startsWith(SIGNED_IN_PREFIX) === true
+}
+
+function advanceSessionRevision(signedIn: boolean): void {
+  const random =
     typeof crypto.randomUUID === 'function'
       ? crypto.randomUUID()
       : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`
 
   try {
-    window.localStorage.setItem(STORAGE_KEY, revision)
+    window.localStorage.setItem(STORAGE_KEY, `${signedIn ? SIGNED_IN_PREFIX : 'out:'}${random}`)
   } catch {
-    emitChange()
-    return null
+    // An unreadable revision already invalidates consent.
   }
   emitChange()
-  return revision
+}
+
+/**
+ * Called by a provider on every auth state update. Advances the revision on sign-in, sign-out
+ * and actor changes, and not when a page load restores the session already recorded.
+ * No identity is stored.
+ */
+export function observeSession(
+  previousActorId: string | undefined,
+  actorId: string | undefined,
+  settled: boolean
+): void {
+  const recordedSignedIn = hasSignedInSession()
+  const changed = previousActorId !== actorId
+  const restored = previousActorId === undefined && recordedSignedIn
+  const endedUnobserved = settled && actorId === undefined && recordedSignedIn
+  if ((changed && !restored) || endedUnobserved) advanceSessionRevision(actorId !== undefined)
 }
 
 export function subscribeSessionRevision(listener: () => void): () => void {

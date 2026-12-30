@@ -1,6 +1,6 @@
 import { useEffect, useSyncExternalStore } from 'react'
 import { clearSelectedOrganization } from '@/lib/organization'
-import { advanceSessionRevision, assertSameActor } from '../sessionRevision'
+import { assertSameActor, observeSession } from '../sessionRevision'
 import type { AuthProviderImplementation, AuthState, AuthUser } from '../types'
 
 const STORAGE_KEY = 'mock_auth_user'
@@ -68,7 +68,7 @@ function readStoredUser(): AuthUser | null {
 }
 
 function updateUser(nextUser: AuthUser | null): void {
-  if (currentUser?.id !== nextUser?.id) advanceSessionRevision()
+  observeSession(currentUser?.id, nextUser?.id, true)
   currentUser = nextUser
   isLoading = false
   emitChange()
@@ -101,7 +101,7 @@ function initializeAuth(): void {
   } catch {
     // Ignore parse errors
   }
-  if (previousId !== currentUser?.id) advanceSessionRevision()
+  observeSession(previousId, currentUser?.id, true)
   isLoading = false
   emitChange()
 }
@@ -168,7 +168,7 @@ export function resetMockAuth(): void {
   currentUser = null
   isLoading = false
   localStorage.removeItem(STORAGE_KEY)
-  if (previousId != null) advanceSessionRevision()
+  observeSession(previousId, undefined, true)
   initialized = false
   emitChange()
 }

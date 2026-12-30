@@ -1,5 +1,6 @@
 import type { Membership, Organization } from '@/api/types'
 import { getMockAuthSnapshot } from '@/auth/providers/mock'
+import { hasSignedInSession } from '@/auth/sessionRevision'
 import { mockMemberships, mockOrganizations, mockUsers } from '../factories'
 import { oryMockState } from './oryState'
 
@@ -70,8 +71,9 @@ export function getLiveMemberships(): Membership[] {
   return memberships
 }
 
+/** Any signed-in provider is the one demo actor: provider subjects are never matched to members. */
 export function getDemoActorId(): string | null {
-  if (!getMockAuthSnapshot() && !oryMockState.currentUser) return null
+  if (!getMockAuthSnapshot() && !oryMockState.currentUser && !hasSignedInSession()) return null
   return mockUsers[0]?.id ?? null
 }
 
