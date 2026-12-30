@@ -88,7 +88,7 @@ test('a loaded detail page is kept when a later read fails', async ({ page }) =>
   await expect(page.getByRole('button', { name: 'Disable organization', exact: true })).toHaveCount(
     0
   )
-  await toastsGone(page)
+  await toastsGone(page, 'Organization updated successfully')
   await captureBothThemes(page, 'detail-kept-unavailable')
 
   await retryTwice(

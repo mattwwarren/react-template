@@ -70,7 +70,7 @@ test('a denied read that removes the focused button moves focus to the heading',
   await page.getByRole('button', { name: 'Update Organization' }).click()
   const retry = page.getByRole('button', { name: /^Retry(?!ing)/ })
   await expect(retry).toBeVisible()
-  await toastsGone(page)
+  await toastsGone(page, 'Organization updated successfully')
 
   // Naming the organization makes the client drop the selection, and the detail page with it.
   await failRequests(page, { ...read, detail: 'Organization access denied' })

@@ -23,7 +23,9 @@ export async function setTheme(page: Page, dark: boolean): Promise<void> {
   await waitForFiniteAnimations(page)
 }
 
-// A scan that lands while a toast fades out measures its half-transparent text.
-export async function toastsGone(page: Page): Promise<void> {
+// A scan that lands while a toast fades out measures its half-transparent text. `owed` names a toast
+// still to come: a mutation raises it only after its refetches, so none may exist yet.
+export async function toastsGone(page: Page, owed?: string): Promise<void> {
+  if (owed) await expect(page.getByText(owed)).toBeVisible()
   await expect(page.locator('[data-sonner-toast]')).toHaveCount(0, { timeout: 15000 })
 }
