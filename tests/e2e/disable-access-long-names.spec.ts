@@ -6,6 +6,8 @@ import { expect, test } from './utils/fixtures'
 // Acceptance criteria, at 390px with 100-character names that have no spaces:
 // - A confirmation keeps its description and buttons inside the dialog.
 // - The organization pages do not scroll sideways, selected or not, or after a confirmed disable.
+// - The organizations list wraps a long name, so the Disabled badge is on screen and the row actions
+//   can be scrolled to. Short names still break only between words.
 // - The user page wraps the name and email in its header and information card, does not scroll
 //   sideways, and keeps its back link at the 24px target minimum.
 // - The user page wraps a member organization's name inside the Organizations card.
@@ -41,6 +43,39 @@ async function expectInside(inner: Locator, outer: Locator): Promise<void> {
   )
 }
 
+/** Words of the listed names, other than the long one, that are drawn over two lines. */
+function splitShortWords(page: Page): Promise<string[]> {
+  return page
+    .getByRole('table')
+    .locator('tbody a')
+    .evaluateAll((links) =>
+      links.flatMap((link) => {
+        const node = link.firstChild as Text
+        return [...node.data.matchAll(/\S+/g)]
+          .filter((match) => {
+            const range = document.createRange()
+            range.setStart(node, match.index)
+            range.setEnd(node, match.index + match[0].length)
+            return match[0].length < 16 && range.getClientRects().length > 1
+          })
+          .map((match) => match[0])
+      })
+    )
+}
+
+/** In the list, the long name wraps within the visible table and short names stay whole. */
+async function expectListWraps(page: Page): Promise<Locator> {
+  const row = page.getByRole('row').filter({ has: page.getByRole('link', { name: LONG_NAME }) })
+  await expect(row).toBeVisible()
+  await expectNoSidewaysScroll(page)
+  // The table scrolls sideways at this width, so its own box is what has to hold the name.
+  const link = row.getByRole('link', { name: LONG_NAME })
+  await expectInside(link, page.getByRole('table').locator('..'))
+  expect(await link.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true)
+  expect(await splitShortWords(page)).toEqual([])
+  return row
+}
+
 test('confirmations naming a long organization stay inside the dialog', async ({ page }) => {
   await renameSelectedOrganization(page)
 
@@ -66,6 +101,12 @@ test('a long organization name does not widen its pages', async ({ page }) => {
   await capture(page, 'long-name-detail')
   await expectNoSidewaysScroll(page)
 
+  // With no disabled badge to hold the name column open.
+  await page.getByRole('link', { name: 'Back to organizations' }).click()
+  const row = await expectListWraps(page)
+  await capture(page, 'long-name-list-enabled')
+  await row.getByRole('link', { name: LONG_NAME }).click()
+
   // The selection is lost without a reload, which would restore the seeded name.
   await page.evaluate(() => {
     localStorage.removeItem('selectedOrganizationId')
@@ -76,7 +117,9 @@ test('a long organization name does not widen its pages', async ({ page }) => {
   await expectNoSidewaysScroll(page)
 })
 
-test('a disabled long organization name wraps in its status line', async ({ page }) => {
+test('a disabled long organization name wraps in its status line and in the list', async ({
+  page,
+}) => {
   await renameSelectedOrganization(page)
   await page.getByRole('button', { name: 'Disable organization', exact: true }).click()
   await page
@@ -89,6 +132,18 @@ test('a disabled long organization name wraps in its status line', async ({ page
   await status.scrollIntoViewIfNeeded()
   await capture(page, 'long-name-disabled')
   await expectNoSidewaysScroll(page)
+
+  // Followed in the app: a reload would restore the seeded name.
+  await page.getByRole('link', { name: 'Back to organizations' }).click()
+  const row = await expectListWraps(page)
+  await capture(page, 'long-name-list')
+  await expectInside(
+    row.getByText('Disabled', { exact: true }),
+    page.getByRole('table').locator('..')
+  )
+  const actions = row.getByRole('button', { name: 'Open menu' })
+  await actions.scrollIntoViewIfNeeded()
+  await expect(actions).toBeInViewport({ ratio: 1 })
 })
 
 test('a long organization name wraps on a member\u2019s user page', async ({ page }) => {

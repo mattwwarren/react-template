@@ -34,16 +34,21 @@ export function OrganizationsTable({
       {
         header: 'Name',
         accessor: (org: Organization) => (
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Link
               to={`/organizations/${org.id}`}
-              className="min-w-0 font-medium hover:underline"
+              // The cap lets a long unbroken name wrap; a short one still breaks between words.
+              className="max-w-32 font-medium break-words hover:underline sm:max-w-sm"
               onMouseEnter={() => prefetchOrganization(org.id)}
               onFocus={() => prefetchOrganization(org.id)}
             >
               {org.name}
             </Link>
-            {!org.enabled && <Badge variant="secondary">Disabled</Badge>}
+            {!org.enabled && (
+              <Badge variant="secondary" className="shrink-0">
+                Disabled
+              </Badge>
+            )}
           </div>
         ),
       },
