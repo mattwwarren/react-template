@@ -60,6 +60,8 @@ export function DeleteConfirmDialog({
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange}>
       <AlertDialogContent
+        // Scrolls on a short screen, such as a desktop zoomed to 400%.
+        className="max-h-[calc(100dvh-2rem)] overflow-y-auto"
         // Escape follows the same rule as Cancel.
         onEscapeKeyDown={(event) => {
           if (cancelDisabled) event.preventDefault()
