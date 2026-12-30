@@ -361,6 +361,80 @@ describe('OrganizationDetailPage when a refetch fails', () => {
     )
   })
 
+  it.each([
+    [401, 'Disable organization', true],
+    [403, 'Disable organization', true],
+    [404, 'Disable organization', true],
+    [403, 'Re-enable organization', false],
+  ])('withdraws the access action after a %i detail read: %s', async (status, name, enabled) => {
+    let isDenied = false
+    server.use(
+      http.get(apiUrl('/organizations/:id'), () =>
+        isDenied
+          ? HttpResponse.json({ detail: 'Detail read denied.' }, { status })
+          : HttpResponse.json({ ...OWNER, enabled })
+      )
+    )
+    const { queryClient } = renderDetails(quickRetries())
+    const action = await screen.findByRole('button', { name })
+    act(() => action.focus())
+
+    isDenied = true
+    await act(() => queryClient.invalidateQueries())
+
+    await waitFor(() => expect(screen.queryByRole('button', { name })).not.toBeInTheDocument())
+    expect(heading()).toHaveFocus()
+    expect(screen.getByRole('alert')).toHaveTextContent('Detail read denied.')
+
+    isDenied = false
+    fireEvent.click(screen.getByRole('button', { name: /^Retry/ }))
+    expect(await screen.findByRole('button', { name })).toBeVisible()
+  })
+
+  it('moves focus to the heading when a denied read closes an open confirmation', async () => {
+    let isDenied = false
+    server.use(
+      http.get(apiUrl('/organizations/:id'), () =>
+        isDenied
+          ? HttpResponse.json({ detail: 'Detail read denied.' }, { status: 403 })
+          : HttpResponse.json(OWNER)
+      )
+    )
+    const user = userEvent.setup()
+    const { queryClient } = renderDetails(quickRetries())
+    await user.click(await screen.findByRole('button', { name: 'Disable organization' }))
+
+    isDenied = true
+    await act(() => queryClient.invalidateQueries())
+
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
+    await waitFor(() => expect(heading()).toHaveFocus())
+    expect(screen.queryByRole('button', { name: 'Disable organization' })).not.toBeInTheDocument()
+  })
+
+  it('leaves focus where it is when a denied read withdraws an action without it', async () => {
+    let isDenied = false
+    server.use(
+      http.get(apiUrl('/organizations/:id'), () =>
+        isDenied
+          ? HttpResponse.json({ detail: 'Detail read denied.' }, { status: 403 })
+          : HttpResponse.json(OWNER)
+      )
+    )
+    const { queryClient } = renderDetails(quickRetries())
+    await screen.findByRole('button', { name: 'Disable organization' })
+    const edit = screen.getByRole('button', { name: 'Edit' })
+    act(() => edit.focus())
+
+    isDenied = true
+    await act(() => queryClient.invalidateQueries())
+
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Disable organization' })).not.toBeInTheDocument()
+    )
+    expect(edit).toHaveFocus()
+  })
+
   it('keeps the unselected view when the list refetch fails', async () => {
     act(() => clearSelectedOrganization())
     const { queryClient } = renderDetails(quickRetries())

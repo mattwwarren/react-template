@@ -13,7 +13,8 @@ import { expect, test } from './utils/fixtures'
 // - A failed read says what is unavailable and offers Retry, in light and dark.
 // - Retry keeps keyboard focus while it runs and when it fails again; on success focus moves to
 //   the page.
-// - A detail page with data already loaded stays when a later read fails.
+// - A detail page with data already loaded stays when a later read fails; a denied read
+//   withdraws the organization access action.
 // - A refused disable that costs the selection says why on the page that replaces the detail.
 
 const REFUSED = { status: 403, detail: 'Insufficient permissions' }
@@ -81,9 +82,10 @@ test('a loaded detail page is kept when a later read fails', async ({ page }) =>
 
   await expect(page.getByRole('alert')).toContainText('Organization details unavailable')
   await expect(page.getByText('Organization Information', { exact: true })).toBeVisible()
-  await expect(
-    page.getByRole('button', { name: 'Disable organization', exact: true })
-  ).toHaveAttribute('aria-disabled', 'true')
+  // The read was denied, so there is no role left to offer the access action on.
+  await expect(page.getByRole('button', { name: 'Disable organization', exact: true })).toHaveCount(
+    0
+  )
   await toastsGone(page)
   await captureBothThemes(page, 'detail-kept-unavailable')
 

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { Organization } from '@/api/types'
 import { DeleteConfirmDialog } from '@/components/shared'
 import { Button } from '@/components/ui/button'
@@ -10,6 +10,8 @@ interface OwnerAccessControlsProps {
   isRefreshing: boolean
   /** The last authority read failed: the actions are inert and no confirmation stays open. */
   isUnverified: boolean
+  /** The API denied the authority read: there is no role to offer an action on. */
+  isDenied: boolean
   /** Focus lands here when no access action replaces the one that ran. */
   headingRef: { current: HTMLElement | null }
   announce: (message: string) => void
@@ -21,6 +23,7 @@ export function OwnerAccessControls({
   organization,
   isRefreshing,
   isUnverified,
+  isDenied,
   headingRef,
   announce,
   onRefusal,
@@ -43,6 +46,15 @@ export function OwnerAccessControls({
   )
 
   const { id, name, enabled } = organization
+  // Withdrawn a commit after the denial, so focus can leave an action that still exists.
+  const [isWithheld, setWithheld] = useState(isDenied)
+  useLayoutEffect(() => {
+    const focused = document.activeElement
+    if (isDenied && (focused === disableRef.current || focused === enableRef.current)) {
+      headingRef.current?.focus()
+    }
+    setWithheld(isDenied)
+  }, [isDenied, headingRef])
   const isOwner = organization.caller_role === 'owner'
   const isInert = isRefreshing || isUnverified
   const isEnablePending = isInert || enableMutation.isPending
@@ -108,7 +120,7 @@ export function OwnerAccessControls({
 
   return (
     <>
-      {isOwner && enabled && (
+      {!isWithheld && isOwner && enabled && (
         <Button
           ref={disableRef}
           variant="destructive"
@@ -119,7 +131,7 @@ export function OwnerAccessControls({
           Disable organization
         </Button>
       )}
-      {isOwner && !enabled && (
+      {!isWithheld && isOwner && !enabled && (
         <Button
           ref={enableRef}
           className="aria-disabled:opacity-50"

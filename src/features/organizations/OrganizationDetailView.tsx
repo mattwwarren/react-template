@@ -9,6 +9,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { useDeleteOrganization, useToast } from '@/hooks'
+import { isAccessDenial } from '@/hooks/useOrganizations'
 import { MembersList } from './MembersList'
 import { OrganizationDialog } from './OrganizationDialog'
 import { OwnerAccessControls } from './OwnerAccessControls'
@@ -71,6 +72,7 @@ export function OrganizationDetailView({
             organization={organization}
             isRefreshing={read.isFetching}
             isUnverified={read.isError}
+            isDenied={isAccessDenial(read.error)}
             headingRef={headingRef}
             announce={setStatus}
             onRefusal={onRefusal}

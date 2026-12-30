@@ -39,8 +39,13 @@ function useSelectedOrganizationId(): string | null {
   return useSyncExternalStore(subscribeSelectedOrganization, getSelectedOrganization, () => null)
 }
 
+/** A read the API answered by denying it, as opposed to one that failed and may work again. */
+export function isAccessDenial(error: unknown): boolean {
+  return error instanceof ApiError && [401, 403, 404].includes(error.status)
+}
+
 function retryAccessRead(failureCount: number, error: unknown): boolean {
-  if (error instanceof ApiError && [401, 403, 404].includes(error.status)) return false
+  if (isAccessDenial(error)) return false
   return failureCount < 2
 }
 
