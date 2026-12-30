@@ -50,20 +50,11 @@ function toggleHandler(enabled: boolean) {
       )
     }
     const role = getCallerRole(selectedId, actorId)
-    if (selectedId !== params.id) {
-      return role === 'owner'
-        ? new HttpResponse(null, { status: 404 })
-        : HttpResponse.json(
-            { detail: 'Only an enabled organization owner can change organization access.' },
-            { status: 403 }
-          )
-    }
+    // The backend's role check runs before its path check and says only this.
     if (role !== 'owner') {
-      return HttpResponse.json(
-        { detail: 'Only an enabled organization owner can change organization access.' },
-        { status: 403 }
-      )
+      return HttpResponse.json({ detail: 'Insufficient permissions' }, { status: 403 })
     }
+    if (selectedId !== params.id) return new HttpResponse(null, { status: 404 })
     const organization = disableOrganization(String(params.id), enabled)
     if (!organization) return new HttpResponse(null, { status: 404 })
     return new HttpResponse(null, { status: 204 })

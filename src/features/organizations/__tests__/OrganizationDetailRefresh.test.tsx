@@ -5,7 +5,11 @@ import { Route, Routes } from 'react-router-dom'
 import { toast } from 'sonner'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMockProvider, resetMockAuth } from '@/auth/providers/mock'
-import { clearSelectedOrganization, setSelectedOrganization } from '@/lib/organization'
+import {
+  clearSelectedOrganization,
+  getSelectedOrganization,
+  setSelectedOrganization,
+} from '@/lib/organization'
 import { mockOrganizations } from '@/mocks/factories'
 import { apiUrl } from '@/mocks/handlers/utils'
 import { server } from '@/test/setup'
@@ -174,5 +178,45 @@ describe('OrganizationDetailPage during refetches', () => {
     expect(screen.queryByRole('button', { name: 'Disable organization' })).not.toBeInTheDocument()
     await screen.findByRole('heading', { name: organization.name })
     expect(screen.queryByRole('button', { name: 'Disable organization' })).not.toBeInTheDocument()
+  })
+
+  it('keeps the refusal explanation when the refusal also clears the selection', async () => {
+    const explanation = 'Insufficient organization permissions.'
+    server.use(
+      http.post(apiUrl('/organizations/:id/disable'), () =>
+        HttpResponse.json({ detail: explanation }, { status: 403 })
+      )
+    )
+    const user = userEvent.setup()
+    renderDetails()
+
+    await user.click(await screen.findByRole('button', { name: 'Disable organization' }))
+    await user.click(
+      within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Disable organization' })
+    )
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(explanation)
+    expect(getSelectedOrganization()).toBeNull()
+    expect(toast.error).toHaveBeenCalledWith(explanation, undefined)
+  })
+
+  it('opens a fresh confirmation without the previous attempt error', async () => {
+    server.use(
+      http.post(apiUrl('/organizations/:id/disable'), () =>
+        HttpResponse.json({ detail: 'Try again later.' }, { status: 409 })
+      )
+    )
+    const user = userEvent.setup()
+    renderDetails()
+
+    await user.click(await screen.findByRole('button', { name: 'Disable organization' }))
+    await user.click(
+      within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Disable organization' })
+    )
+    expect(await within(screen.getByRole('alertdialog')).findByRole('alert')).toBeVisible()
+    await user.click(screen.getByRole('button', { name: 'Cancel' }))
+    await user.click(await screen.findByRole('button', { name: 'Disable organization' }))
+
+    expect(within(screen.getByRole('alertdialog')).queryByRole('alert')).not.toBeInTheDocument()
   })
 })

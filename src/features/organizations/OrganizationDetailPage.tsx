@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from 'react'
+import { useState, useSyncExternalStore } from 'react'
 import { useParams } from 'react-router-dom'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -17,14 +17,27 @@ export function OrganizationDetailPage(): React.ReactElement {
   )
   const detail = useOrganization(id ?? '')
   const discovery = useOrganizationDiscovery()
+  const [refusal, setRefusal] = useState({ id: '', message: '' })
 
   if (!id) {
     return <h1 className="text-3xl font-bold">Organization not found</h1>
   }
 
+  const refusalNotice = refusal.id === id && (
+    <p role="alert" className="text-sm text-destructive-text">
+      {refusal.message}
+    </p>
+  )
+  const withRefusal = (content: React.ReactElement) => (
+    <div className="space-y-6">
+      {refusalNotice}
+      {content}
+    </div>
+  )
+
   if (selectedId !== id) {
     if (discovery.isLoading) {
-      return (
+      return withRefusal(
         <div className="space-y-6">
           <Skeleton className="h-8 w-48" />
           <Skeleton className="h-48" />
@@ -32,7 +45,7 @@ export function OrganizationDetailPage(): React.ReactElement {
       )
     }
     if (discovery.isError) {
-      return (
+      return withRefusal(
         <Card>
           <CardHeader>
             <CardTitle>Organization details unavailable</CardTitle>
@@ -47,18 +60,18 @@ export function OrganizationDetailPage(): React.ReactElement {
     }
     const organization = discovery.data?.find((candidate) => candidate.id === id)
     if (!organization) {
-      return (
+      return withRefusal(
         <div className="space-y-6">
           <BackToOrganizations />
           <h1 className="text-3xl font-bold">Organization not found</h1>
         </div>
       )
     }
-    return <OrganizationUnselected organization={organization} />
+    return withRefusal(<OrganizationUnselected organization={organization} />)
   }
 
   if (detail.isError) {
-    return (
+    return withRefusal(
       <Card>
         <CardHeader>
           <CardTitle>Organization details unavailable</CardTitle>
@@ -77,7 +90,7 @@ export function OrganizationDetailPage(): React.ReactElement {
 
   // Owner actions come only from a role read after this page mounted.
   if (detail.isLoading || !detail.isFetchedAfterMount) {
-    return (
+    return withRefusal(
       <div className="space-y-6">
         <div className="flex items-center gap-4">
           <Skeleton className="h-10 w-10" />
@@ -99,7 +112,13 @@ export function OrganizationDetailPage(): React.ReactElement {
     return <h1 className="text-3xl font-bold">Organization not found</h1>
   }
 
-  return <OrganizationDetailView organization={organization} isRefreshing={detail.isFetching} />
+  return (
+    <OrganizationDetailView
+      organization={organization}
+      isRefreshing={detail.isFetching}
+      onRefused={(message) => setRefusal({ id, message })}
+    />
+  )
 }
 
 export default OrganizationDetailPage

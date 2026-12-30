@@ -11,6 +11,8 @@ interface OwnerAccessControlsProps {
   /** Focus lands here when no access action replaces the one that ran. */
   headingRef: { current: HTMLElement | null }
   announce: (message: string) => void
+  /** A refused disable can clear the selection and unmount this control. */
+  onRefused: (message: string) => void
 }
 
 export function OwnerAccessControls({
@@ -18,6 +20,7 @@ export function OwnerAccessControls({
   isRefreshing,
   headingRef,
   announce,
+  onRefused,
 }: OwnerAccessControlsProps): React.ReactElement {
   const disableMutation = useDisableOrganization()
   const enableMutation = useEnableOrganization()
@@ -70,8 +73,11 @@ export function OwnerAccessControls({
       setFocusWhenEnabled(false)
       announce(`${name} disabled.`)
       toast.success('Organization disabled')
-    } catch {
-      // The shared confirmation renders the server's error message inline.
+    } catch (error) {
+      // Shown inline while the confirmation is open, and by the toast and page if it is not.
+      const message = error instanceof Error ? error.message : 'Could not disable organization'
+      toast.error(message)
+      onRefused(message)
     }
   }
 

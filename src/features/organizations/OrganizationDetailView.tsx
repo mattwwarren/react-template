@@ -14,11 +14,13 @@ import { OwnerAccessControls } from './OwnerAccessControls'
 interface OrganizationDetailViewProps {
   organization: Organization
   isRefreshing: boolean
+  onRefused: (message: string) => void
 }
 
 export function OrganizationDetailView({
   organization,
   isRefreshing,
+  onRefused,
 }: OrganizationDetailViewProps): React.ReactElement {
   const navigate = useNavigate()
   const deleteMutation = useDeleteOrganization()
@@ -71,6 +73,7 @@ export function OrganizationDetailView({
             isRefreshing={isRefreshing}
             headingRef={headingRef}
             announce={setStatus}
+            onRefused={onRefused}
           />
           {organization.enabled && (
             <>
