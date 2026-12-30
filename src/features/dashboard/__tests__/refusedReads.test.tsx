@@ -117,6 +117,50 @@ describe('a refused read', () => {
     }
   )
 
+  it('drops the block when the read recovers after a failed retry', async () => {
+    let isRefused = true
+    let reads = 0
+    server.use(
+      http.get(apiUrl('/users'), () => {
+        reads += 1
+        return isRefused ? refused() : undefined
+      })
+    )
+    const user = userEvent.setup()
+    const { queryClient } = renderWithProviders(<UsersPage />)
+    await user.click(await screen.findByRole('button', { name: /^Retry / }))
+    await waitFor(() => expect(reads).toBe(2))
+    await screen.findByRole('button', { name: /^Retry / })
+
+    isRefused = false
+    await act(() => queryClient.invalidateQueries())
+
+    expect(await screen.findByRole('table')).toBeVisible()
+    expect(screen.queryByRole('button', { name: /^Retr/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('offers Retry again when the retried read is cancelled', async () => {
+    let reads = 0
+    server.use(
+      http.get(apiUrl('/users'), () => {
+        reads += 1
+        return reads === 1 ? refused() : new Promise<Response>(() => {})
+      })
+    )
+    const user = userEvent.setup()
+    const { queryClient } = renderWithProviders(<UsersPage />)
+    await user.click(await screen.findByRole('button', { name: /^Retry / }))
+    await waitFor(() => expect(reads).toBe(2))
+
+    await act(() => queryClient.cancelQueries())
+
+    const retry = await screen.findByRole('button', { name: /^Retry / })
+    expect(retry).not.toHaveAttribute('aria-disabled', 'true')
+    await user.click(retry)
+    await waitFor(() => expect(reads).toBe(3))
+  })
+
   it('gates changes while the selected organization is disabled', async () => {
     const disabled = { ...organization, enabled: false, caller_role: 'owner' as const }
     const other = mockOrganizations[1]
