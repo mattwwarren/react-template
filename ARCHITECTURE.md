@@ -439,7 +439,10 @@ so its cross-template check can run against an unmodified sibling `main`.
   on `localhost`.
 - The nginx image proxies `/ws/socket.io/` to runtime `API_URL`, preserving the
   request path, query and session cookies for polling and WebSocket upgrades. The
-  backend must serve that exact path. This location disables access logging so
+  backend must serve that exact path. nginx forwards the browser `Origin`, so the
+  backend must allow the public app origin for Socket.IO even through this
+  same-origin proxy (`CORS_ALLOWED_ORIGINS` or `SOCKETIO_CORS_ORIGINS` for
+  fastapi-template). This location disables access logging so
   Engine.IO session IDs in query strings are not written to nginx access logs.
 - For sockets hosted outside the nginx upstream, set build-time `VITE_WS_URL`.
   The HTTP and socket paths must still reach the same trusted gateway. Allow its

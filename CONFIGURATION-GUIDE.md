@@ -148,7 +148,10 @@ For local screens also:
   `/ws/socket.io/`. An explicit `VITE_WS_URL` keeps precedence. The production
   nginx image forwards `/ws/socket.io/` to runtime `API_URL` as an upstream
   origin, without replacing the socket path or query. The backend must serve
-  `/ws/socket.io/`; polling and WebSocket upgrades share this route. The socket
+  `/ws/socket.io/`; polling and WebSocket upgrades share this route. nginx
+  forwards the browser `Origin`, so the backend must allow the public app origin
+  for Socket.IO even through the same-origin proxy (`CORS_ALLOWED_ORIGINS` or
+  `SOCKETIO_CORS_ORIGINS` for fastapi-template). The socket
   location disables nginx access logging to keep Engine.IO session IDs out of
   request logs. It also raises its nginx error log level to `crit`, because
   upstream error messages quote the session ID. The trade-off is that upstream
