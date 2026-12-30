@@ -6,9 +6,13 @@ import { expect, test } from './utils/fixtures'
 // Acceptance criteria, at 390px with 100-character names that have no spaces:
 // - A confirmation keeps its description and buttons inside the dialog.
 // - The organization pages do not scroll sideways, selected or not.
+// - The user page wraps the name and email, and keeps its back link at the 24px target minimum.
 
 const NARROW = { width: 390, height: 844 }
 const LONG_NAME = 'Unbroken'.repeat(13).slice(0, 100)
+const SPACED_NAME = 'Northern Lights Community Cooperative Research Alliance of the Valleys'
+const WIDE = { width: 1280, height: 720 }
+const LONG_EMAIL = `${'a'.repeat(60)}@${'b'.repeat(60)}.example`
 
 async function renameSelectedOrganization(page: Page): Promise<void> {
   const { href } = await selectOrganization(page)
@@ -68,4 +72,39 @@ test('a long organization name does not widen its pages', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Select organization', exact: true })).toBeVisible()
   await capture(page, 'long-name-unselected')
   await expectNoSidewaysScroll(page)
+})
+
+async function renameFirstUser(page: Page, name: string, email: string): Promise<void> {
+  await page.setViewportSize(WIDE)
+  await page.getByRole('button', { name: 'Edit' }).click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByLabel(/name/i).fill(name)
+  await dialog.getByLabel(/email/i).fill(email)
+  await dialog.locator('button[type="submit"]').click()
+  await expect(page.getByRole('heading', { name, level: 1 })).toBeVisible()
+  await toastsGone(page)
+  await page.setViewportSize(NARROW)
+}
+
+test('a long user name and email wrap beside a full-size back link', async ({ page }) => {
+  await page.goto('/users')
+  await page.locator('table tbody tr').first().locator('a').first().click()
+  const back = page.getByRole('link', { name: 'Back to users' })
+  // A short address lets the row shrink, which is what squeezes the link; unbroken text does not.
+  for (const [name, email, capturedAs] of [
+    [SPACED_NAME, 'a@b.example', 'long-name-user-words'],
+    [LONG_NAME, LONG_EMAIL, 'long-name-user'],
+  ] as const) {
+    await renameFirstUser(page, name, email)
+    await capture(page, capturedAs)
+
+    expect((await back.boundingBox())?.width ?? 0).toBeGreaterThanOrEqual(24)
+    const heading = page.getByRole('heading', { name, level: 1 })
+    // The header's address comes before the same one in the information card.
+    const address = page.getByRole('main').getByText(email, { exact: true }).first()
+    for (const text of [heading, address]) {
+      await expectInside(text, page.getByRole('main'))
+      expect(await text.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true)
+    }
+  }
 })
