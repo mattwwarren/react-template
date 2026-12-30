@@ -3,12 +3,24 @@ import { useAuth } from '@/auth'
 import { SessionActorChangedError } from '@/auth/sessionRevision'
 import {
   readSignOutAttempt,
+  type SignOutAttempt,
   subscribeSignOutAttempt,
   writeSignOutAttempt,
 } from '@/auth/signOutAttempt'
 import { REPLACED_ACCOUNT } from './useAccountDisableConsent'
 
 const FAILED = 'Sign out could not be completed.'
+
+/** Records a dismissal when the failure came from the provider's state, not from an attempt. */
+const NO_ATTEMPT: SignOutAttempt = {
+  actorId: null,
+  accountDisabled: false,
+  replaced: false,
+  error: null,
+  isPending: false,
+  hidden: false,
+  retried: false,
+}
 
 export function useSignOut() {
   const auth = useAuth()
@@ -29,18 +41,32 @@ export function useSignOut() {
     auth.user != null &&
     auth.user.id !== attempt.actorId
 
-  /** Pass an actor only for the sign-out after self-disable, which must not hit anyone else. */
-  async function signOut(actorId: string | null = null, accountDisabled = false): Promise<void> {
-    const base = { actorId, accountDisabled, replaced: false, error: null, isPending: false }
-    writeSignOutAttempt({ ...base, isPending: true })
+  const error = superseded ? REPLACED_ACCOUNT : (attempt?.error ?? providerError)
+
+  /** `previousError` marks a retry: it stays on record so the retry control stays mounted. */
+  async function run(
+    actorId: string | null,
+    accountDisabled: boolean,
+    previousError: string | null
+  ): Promise<void> {
+    const base: SignOutAttempt = {
+      actorId,
+      accountDisabled,
+      replaced: false,
+      error: null,
+      isPending: false,
+      hidden: false,
+      retried: previousError !== null,
+    }
+    writeSignOutAttempt({ ...base, error: previousError, isPending: true })
     try {
       await authRef.current.logout(actorId ?? undefined)
       writeSignOutAttempt(base)
-    } catch (error) {
-      if (error instanceof SessionActorChangedError) {
+    } catch (failure) {
+      if (failure instanceof SessionActorChangedError) {
         writeSignOutAttempt({ ...base, replaced: true, error: REPLACED_ACCOUNT })
       } else {
-        const message = error instanceof Error ? error.message : FAILED
+        const message = failure instanceof Error ? failure.message : FAILED
         writeSignOutAttempt({ ...base, error: message })
       }
     }
@@ -49,9 +75,16 @@ export function useSignOut() {
   return {
     attempt,
     replaced: superseded || attempt?.replaced === true,
-    error: superseded ? REPLACED_ACCOUNT : (attempt?.error ?? providerError),
-    signOut,
-    retry: () => signOut(attempt?.actorId ?? null, attempt?.accountDisabled ?? false),
-    dismiss: () => writeSignOutAttempt(null),
+    error,
+    /** Pass an actor only for the sign-out after self-disable, which must not hit anyone else. */
+    signOut: (actorId: string | null = null, accountDisabled = false) =>
+      run(actorId, accountDisabled, null),
+    retry: async (): Promise<void> => {
+      if (readSignOutAttempt()?.isPending) return
+      await run(attempt?.actorId ?? null, attempt?.accountDisabled ?? false, error)
+    },
+    /** Dismiss the message of a failure that can still be retried. */
+    hide: () => writeSignOutAttempt({ ...(attempt ?? NO_ATTEMPT), hidden: true }),
+    clear: () => writeSignOutAttempt(null),
   }
 }

@@ -10,6 +10,10 @@ export interface SignOutAttempt {
   replaced: boolean
   error: string | null
   isPending: boolean
+  /** The message was dismissed. The attempt stays, so a retry keeps its actor guard. */
+  hidden: boolean
+  /** This attempt is a retry, so its control keeps focus if the menu is remounted. */
+  retried: boolean
 }
 
 let attempt: SignOutAttempt | null = null

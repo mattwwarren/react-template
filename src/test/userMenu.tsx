@@ -1,8 +1,13 @@
 import { screen } from '@testing-library/react'
 import type userEvent from '@testing-library/user-event'
-import { HttpResponse, http } from 'msw'
+import { delay, HttpResponse, http } from 'msw'
+import { type ReactNode, useState } from 'react'
+import { AuthContext } from '@/auth/AuthContext'
+import type { AuthContextValue } from '@/auth/types'
+import { UserMenu } from '@/components/shared/UserMenu'
 import { apiUrl } from '@/mocks/handlers/utils'
 import { server } from '@/test/setup'
+import { renderWithProviders } from '@/test/utils'
 
 export const CONSENT_DISCARDED =
   'Your session changed or could not be verified. Check which account is signed in and confirm again.'
@@ -42,4 +47,83 @@ export function replaceSessionFromAnotherTab(id: string): void {
     JSON.stringify({ id, email: `${id}@example.test`, name: 'Replacement' })
   )
   window.dispatchEvent(new StorageEvent('storage', { key: 'mock_auth_user' }))
+}
+
+export const DEV_USER = {
+  id: '00000000-0000-0000-0000-000000000000',
+  email: 'dev@example.com',
+  name: 'Dev User',
+}
+
+export function renderMenu(auth: Partial<AuthContextValue>) {
+  const value: AuthContextValue = {
+    user: DEV_USER,
+    isAuthenticated: true,
+    isLoading: false,
+    error: null,
+    login: () => {},
+    logout: () => {},
+    readActorId: () => Promise.resolve(DEV_USER.id),
+    ...auth,
+  }
+  return renderWithProviders(
+    <AuthContext.Provider value={value}>
+      <UserMenu />
+    </AuthContext.Provider>,
+    { withAuth: false }
+  )
+}
+
+/**
+ * A provider that loads while it signs out, as Ory does, so ProtectedRoute unmounts the menu.
+ * The first `failures` sign-outs are refused.
+ */
+export function LoadingLogoutAuth({
+  calls,
+  failures = 1,
+  children,
+}: {
+  calls: Array<string | undefined>
+  failures?: number
+  children: ReactNode
+}): React.ReactElement {
+  const [user, setUser] = useState<typeof DEV_USER | null>(DEV_USER)
+  const [isLoading, setLoading] = useState(false)
+  const value: AuthContextValue = {
+    user,
+    isAuthenticated: user !== null,
+    isLoading,
+    error: null,
+    login: () => {},
+    readActorId: () => Promise.resolve(DEV_USER.id),
+    logout: async (expectedActorId) => {
+      calls.push(expectedActorId)
+      setLoading(true)
+      await delay(10)
+      setLoading(false)
+      if (calls.length <= failures) throw new Error('Sign out could not be completed.')
+      setUser(null)
+    },
+  }
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
+}
+
+export async function disableAccount(user: ReturnType<typeof userEvent.setup>) {
+  await openAccountConfirmation(user)
+  await user.click(screen.getByRole('button', { name: 'Disable my account' }))
+}
+
+export function acceptDisable() {
+  server.use(http.post(apiUrl('/users/me/disable'), () => new HttpResponse(null, { status: 204 })))
+}
+
+export function expectShown(text: string) {
+  const status = screen.getByRole('status')
+  expect(status).toHaveTextContent(text)
+  expect(status).not.toHaveClass('sr-only')
+}
+
+export async function chooseLogout(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(screen.getByRole('button', { name: /Account menu/ }))
+  await user.click(await screen.findByRole('menuitem', { name: 'Logout' }))
 }

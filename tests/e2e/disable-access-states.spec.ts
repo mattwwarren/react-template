@@ -237,6 +237,34 @@ test('a failed sign-out is visible with its retry', async ({ page }) => {
   await expect(page).toHaveURL(/\/login$/)
 })
 
+test('a failed sign-out can be put away to reach the page actions', async ({ page }) => {
+  await page.getByRole('link', { name: 'Organizations', exact: true }).click()
+  const create = page.getByRole('button', { name: 'Create Organization' })
+  await expect(create).toBeVisible()
+  const repair = await breakSignOut(page)
+  const account = page.getByRole('button', { name: /Account menu/ })
+  await account.click()
+  await page.getByRole('menuitem', { name: 'Logout' }).click()
+  const retry = page.getByRole('button', { name: 'Retry sign out' })
+  await expect(retry).toBeVisible()
+  await expect(account).toBeFocused()
+
+  await page.keyboard.press('Escape')
+
+  await expect(retry).toHaveCount(0)
+  await expect(account).toBeFocused()
+  // Playwright refuses to click a control that something else covers.
+  await create.click()
+  await expect(page.getByRole('dialog')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+
+  await repair()
+  await account.click()
+  await page.getByRole('menuitem', { name: 'Retry sign out' }).click()
+  await expect(page).toHaveURL(/\/login$/)
+})
+
 test('the organization picker offers account access with visible messages', async ({ page }) => {
   await page.evaluate(() => localStorage.removeItem('selectedOrganizationId'))
   await page.setViewportSize({ width: 700, height: 800 })

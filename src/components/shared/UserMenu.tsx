@@ -1,5 +1,5 @@
 import { LogOut, User as UserIcon } from 'lucide-react'
-import { useRef } from 'react'
+import { useCallback, useRef } from 'react'
 import { useAuth } from '@/auth'
 import { AccountNotice } from '@/components/shared/AccountNotice'
 import { DeleteConfirmDialog } from '@/components/shared/DeleteConfirmDialog'
@@ -38,39 +38,57 @@ export function UserMenu({
       .join('')
       .toUpperCase() || 'U'
 
+  const containerRef = useRef<HTMLDivElement>(null)
+  /** Where focus goes when a notice control disappears. */
+  const focusAccountControl = useCallback((): void => {
+    const control = triggerRef.current ?? containerRef.current
+    control?.focus()
+  }, [])
+
   const { attempt } = session
   const canRetry = session.error !== null && !session.replaced
   const isSigningOut = attempt?.isPending === true
   const isDisabledActor = attempt?.accountDisabled === true && attempt.actorId === auth.user?.id
+  const isHidden = attempt?.hidden === true
 
   const messages = consent.notice ? [consent.notice] : []
-  if (attempt?.accountDisabled && isSigningOut) {
+  if (!isHidden && isSigningOut && attempt?.accountDisabled) {
     messages.push('Account disabled. Signing you out.')
   }
-  if (attempt?.accountDisabled && canRetry) messages.push('Account disabled. Retry sign out.')
-  if (session.error) messages.push(session.error)
+  if (!isHidden && !isSigningOut) {
+    if (attempt?.accountDisabled && canRetry) messages.push('Account disabled. Retry sign out.')
+    if (session.error) messages.push(session.error)
+  }
 
   const notice = (
     <AccountNotice
       align={noticeAlign}
       messages={messages}
-      onRetry={canRetry ? () => void session.retry() : undefined}
+      onRetry={canRetry && !isHidden ? () => void session.retry() : undefined}
       isRetrying={isSigningOut}
+      restoreRetryFocus={attempt?.retried === true}
+      containerRef={containerRef}
+      onFocusLost={focusAccountControl}
       onDismiss={() => {
+        // Escape can come from elsewhere on the page, where the user's place is kept.
+        const focused = document.activeElement
+        const isHere = focused === document.body || containerRef.current?.contains(focused)
+        if (isHere) focusAccountControl()
         consent.setNotice('')
-        session.dismiss()
+        if (canRetry) session.hide()
+        else session.clear()
       }}
     />
   )
 
   function openDisableConfirmation(): void {
-    session.dismiss()
+    session.clear()
     consent.open()
   }
 
   if (!auth.isAuthenticated) {
     return (
-      <div className="relative flex items-center gap-2">
+      <div ref={containerRef} tabIndex={-1} className="relative flex items-center gap-2">
         <Button
           variant="ghost"
           size="icon"
@@ -88,7 +106,7 @@ export function UserMenu({
   }
 
   return (
-    <div className="relative flex items-center gap-2">
+    <div ref={containerRef} className="relative flex items-center gap-2">
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Button
