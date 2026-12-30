@@ -184,9 +184,12 @@ export function UserDetailPage(): React.ReactElement {
                 {user.organizations.map((org) => (
                   <div
                     key={org.id}
-                    className="flex items-center justify-between rounded-md border p-3"
+                    className="flex items-center justify-between gap-2 rounded-md border p-3"
                   >
-                    <Link to={`/organizations/${org.id}`} className="font-medium hover:underline">
+                    <Link
+                      to={`/organizations/${org.id}`}
+                      className="min-w-0 break-words font-medium hover:underline"
+                    >
                       {org.name}
                     </Link>
                     <Badge variant="secondary">Member</Badge>

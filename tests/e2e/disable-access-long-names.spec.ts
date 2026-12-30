@@ -8,6 +8,7 @@ import { expect, test } from './utils/fixtures'
 // - The organization pages do not scroll sideways, selected or not.
 // - The user page wraps the name and email in its header and information card, does not scroll
 //   sideways, and keeps its back link at the 24px target minimum.
+// - The user page wraps a member organization's name inside the Organizations card.
 
 const NARROW = { width: 390, height: 844 }
 const LONG_NAME = 'Unbroken'.repeat(13).slice(0, 100)
@@ -73,6 +74,19 @@ test('a long organization name does not widen its pages', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Select organization', exact: true })).toBeVisible()
   await capture(page, 'long-name-unselected')
   await expectNoSidewaysScroll(page)
+})
+
+test('a long organization name wraps on a member\u2019s user page', async ({ page }) => {
+  await renameSelectedOrganization(page)
+  // Followed in the app: a reload would restore the seeded name.
+  await page.getByRole('main').locator('a[href^="/users/"]').first().click()
+  const membership = page.getByRole('main').getByRole('link', { name: LONG_NAME, exact: true })
+  await expect(membership).toBeVisible()
+  await membership.scrollIntoViewIfNeeded()
+  await capture(page, 'long-name-membership')
+  await expectNoSidewaysScroll(page)
+  await expectInside(membership, page.getByRole('main'))
+  expect(await membership.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true)
 })
 
 async function renameFirstUser(page: Page, name: string, email: string): Promise<void> {
