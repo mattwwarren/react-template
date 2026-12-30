@@ -1,3 +1,4 @@
+import { QueryClient } from '@tanstack/react-query'
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { delay, HttpResponse, http } from 'msw'
@@ -25,12 +26,15 @@ if (!organization) throw new Error('Seeded organization required')
 
 const OWNER = { ...organization, enabled: true, caller_role: 'owner' as const }
 
-function renderDetails() {
+function renderDetails(queryClient?: QueryClient) {
   return renderWithProviders(
     <Routes>
       <Route path="/organizations/:id" element={<OrganizationDetailPage />} />
     </Routes>,
-    { routerProps: { initialEntries: [`/organizations/${organization?.id}`] } }
+    {
+      routerProps: { initialEntries: [`/organizations/${organization?.id}`] },
+      ...(queryClient ? { queryClient } : {}),
+    }
   )
 }
 
@@ -155,7 +159,11 @@ describe('OrganizationDetailPage during refetches', () => {
 
   it('waits for a fresh read before offering owner actions from a cached role', async () => {
     server.use(http.get(apiUrl('/organizations/:id'), () => HttpResponse.json(OWNER)))
-    const first = renderDetails()
+    // The app keeps reads fresh for five minutes; the role must not be one of them.
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false, staleTime: 5 * 60 * 1000 } },
+    })
+    const first = renderDetails(queryClient)
     await screen.findByRole('button', { name: 'Disable organization' })
     first.unmount()
 
@@ -165,15 +173,7 @@ describe('OrganizationDetailPage during refetches', () => {
         return HttpResponse.json({ ...OWNER, caller_role: 'member' })
       })
     )
-    renderWithProviders(
-      <Routes>
-        <Route path="/organizations/:id" element={<OrganizationDetailPage />} />
-      </Routes>,
-      {
-        queryClient: first.queryClient,
-        routerProps: { initialEntries: [`/organizations/${organization.id}`] },
-      }
-    )
+    renderDetails(queryClient)
 
     expect(screen.queryByRole('button', { name: 'Disable organization' })).not.toBeInTheDocument()
     await screen.findByRole('heading', { name: organization.name })

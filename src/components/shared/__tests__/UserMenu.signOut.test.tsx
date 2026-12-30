@@ -270,4 +270,24 @@ describe('UserMenu sign-out', () => {
     expectShown('A different account is signed in now')
     expect(screen.queryByRole('button', { name: 'Retry sign out' })).not.toBeInTheDocument()
   })
+
+  it('does not call a redirect sign-out failed because the actor is still readable', async () => {
+    const user = userEvent.setup()
+    acceptDisable()
+    let logouts = 0
+    // A redirect provider resolves before the browser leaves, with its session still in place.
+    renderMenu({
+      logout: () => {
+        logouts += 1
+        return Promise.resolve()
+      },
+    })
+
+    await disableAccount(user)
+    await waitFor(() => expect(logouts).toBe(1))
+    await act(async () => delay(20))
+
+    expect(screen.queryByRole('button', { name: 'Retry sign out' })).not.toBeInTheDocument()
+    expect(screen.getByRole('status')).toBeEmptyDOMElement()
+  })
 })
