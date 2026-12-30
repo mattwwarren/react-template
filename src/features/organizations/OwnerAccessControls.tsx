@@ -8,19 +8,22 @@ interface OwnerAccessControlsProps {
   organization: Organization
   /** Authority is being re-read: the actions stay in place but do nothing. */
   isRefreshing: boolean
+  /** The last authority read failed: the actions are inert and no confirmation stays open. */
+  isUnverified: boolean
   /** Focus lands here when no access action replaces the one that ran. */
   headingRef: { current: HTMLElement | null }
   announce: (message: string) => void
-  /** A refused disable can clear the selection and unmount this control. */
-  onRefused: (message: string) => void
+  /** A refused disable can clear the selection and unmount this control. Empty clears it. */
+  onRefusal: (message: string) => void
 }
 
 export function OwnerAccessControls({
   organization,
   isRefreshing,
+  isUnverified,
   headingRef,
   announce,
-  onRefused,
+  onRefusal,
 }: OwnerAccessControlsProps): React.ReactElement {
   const disableMutation = useDisableOrganization()
   const enableMutation = useEnableOrganization()
@@ -41,18 +44,19 @@ export function OwnerAccessControls({
 
   const { id, name, enabled } = organization
   const isOwner = organization.caller_role === 'owner'
-  const isEnablePending = isRefreshing || enableMutation.isPending
+  const isInert = isRefreshing || isUnverified
+  const isEnablePending = isInert || enableMutation.isPending
 
   useEffect(() => {
     // The page's own successful disable is not a loss of access.
     if (!isDisableOpen || disableMutation.isPending || disableMutation.isSuccess) return
-    if (isOwner && enabled) return
+    if (isOwner && enabled && !isUnverified) return
     setIsDisableOpen(false)
     announce(
       disableMutation.error?.message ??
         'Organization owner access changed. Check current permissions.'
     )
-  }, [announce, disableMutation, enabled, isDisableOpen, isOwner])
+  }, [announce, disableMutation, enabled, isDisableOpen, isOwner, isUnverified])
 
   useEffect(() => {
     if (focusWhenEnabled === null || enabled !== focusWhenEnabled) return
@@ -61,7 +65,8 @@ export function OwnerAccessControls({
   }, [actionRef, enabled, focusWhenEnabled])
 
   function openConfirmation(): void {
-    if (isRefreshing) return
+    if (isInert) return
+    onRefusal('')
     disableMutation.reset()
     setIsDisableOpen(true)
   }
@@ -77,13 +82,14 @@ export function OwnerAccessControls({
       // Shown inline while the confirmation is open, and by the toast and page if it is not.
       const message = error instanceof Error ? error.message : 'Could not disable organization'
       toast.error(message)
-      onRefused(message)
+      onRefusal(message)
     }
   }
 
   async function handleEnable(): Promise<void> {
     if (isEnablePending) return
     announce('')
+    onRefusal('')
     try {
       await enableMutation.mutateAsync(id)
       setFocusWhenEnabled(true)
@@ -101,7 +107,7 @@ export function OwnerAccessControls({
           ref={disableRef}
           variant="destructive"
           className="aria-disabled:opacity-50"
-          aria-disabled={isRefreshing}
+          aria-disabled={isInert}
           onClick={openConfirmation}
         >
           Disable organization

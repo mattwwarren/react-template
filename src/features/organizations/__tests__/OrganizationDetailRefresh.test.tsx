@@ -196,6 +196,7 @@ describe('OrganizationDetailPage during refetches', () => {
     )
 
     expect(await screen.findByRole('alert')).toHaveTextContent(explanation)
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveFocus())
     expect(getSelectedOrganization()).toBeNull()
     expect(toast.error).toHaveBeenCalledWith(explanation, undefined)
   })
@@ -218,5 +219,139 @@ describe('OrganizationDetailPage during refetches', () => {
     await user.click(await screen.findByRole('button', { name: 'Disable organization' }))
 
     expect(within(screen.getByRole('alertdialog')).queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('does not carry a refusal over to a later view', async () => {
+    server.use(
+      http.post(apiUrl('/organizations/:id/disable'), () =>
+        HttpResponse.json({ detail: 'Try again later.' }, { status: 409 })
+      )
+    )
+    const user = userEvent.setup()
+    renderDetails()
+    await user.click(await screen.findByRole('button', { name: 'Disable organization' }))
+    await user.click(
+      within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Disable organization' })
+    )
+    await within(screen.getByRole('alertdialog')).findByRole('alert')
+    await user.click(screen.getByRole('button', { name: 'Cancel' }))
+
+    act(() => clearSelectedOrganization())
+
+    expect(await screen.findByRole('button', { name: 'Select organization' })).toBeVisible()
+    expect(screen.queryByText('Try again later.')).not.toBeInTheDocument()
+  })
+})
+
+describe('OrganizationDetailPage when a refetch fails', () => {
+  beforeEach(() => {
+    cleanup()
+    vi.clearAllMocks()
+    act(() => {
+      resetMockAuth()
+      createMockProvider().login()
+      setSelectedOrganization(organization.id)
+    })
+  })
+
+  afterEach(() => {
+    cleanup()
+    resetMockAuth()
+    clearSelectedOrganization()
+  })
+
+  const quickRetries = () =>
+    new QueryClient({ defaultOptions: { queries: { retry: false, retryDelay: 0 } } })
+
+  /** Serve detail until the test breaks the read. */
+  function breakableDetail() {
+    let isBroken = false
+    server.use(
+      http.get(apiUrl('/organizations/:id'), () =>
+        isBroken
+          ? HttpResponse.json({ detail: 'Detail read failed.' }, { status: 500 })
+          : HttpResponse.json(OWNER)
+      )
+    )
+    return (broken: boolean) => {
+      isBroken = broken
+    }
+  }
+
+  const heading = () => screen.getByRole('heading', { name: organization.name, level: 1 })
+
+  it('reports a saved rename and keeps the page when the follow-up read fails', async () => {
+    const setBroken = breakableDetail()
+    server.use(
+      http.patch(apiUrl('/organizations/:id'), () => {
+        setBroken(true)
+        return HttpResponse.json(OWNER)
+      })
+    )
+    renderDetails(quickRetries())
+
+    await rename('Renamed Organization')
+
+    await waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith('Organization updated successfully', undefined)
+    )
+    expect(screen.getByRole('alert')).toHaveTextContent('Detail read failed.')
+    expect(screen.getByRole('button', { name: 'Disable organization' })).toHaveAttribute(
+      'aria-disabled',
+      'true'
+    )
+    expect(screen.getByRole('button', { name: 'Edit' })).toBeVisible()
+  })
+
+  it('keeps the dialog and the typed name when the save and the read both fail', async () => {
+    const setBroken = breakableDetail()
+    server.use(
+      http.patch(apiUrl('/organizations/:id'), () => {
+        setBroken(true)
+        return HttpResponse.json({ detail: 'Save failed.' }, { status: 500 })
+      })
+    )
+    renderDetails(quickRetries())
+
+    await rename('Renamed Organization')
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Save failed.', undefined))
+    expect(screen.getByRole('textbox')).toHaveValue('Renamed Organization')
+  })
+
+  it('withdraws an open disable confirmation and recovers on retry', async () => {
+    const setBroken = breakableDetail()
+    const user = userEvent.setup()
+    const { queryClient } = renderDetails(quickRetries())
+    await user.click(await screen.findByRole('button', { name: 'Disable organization' }))
+
+    setBroken(true)
+    await act(() => queryClient.invalidateQueries())
+
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
+    setBroken(false)
+    await user.click(screen.getByRole('button', { name: /^Retry/ }))
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument())
+    expect(heading()).toHaveFocus()
+    expect(screen.getByRole('button', { name: 'Disable organization' })).not.toHaveAttribute(
+      'aria-disabled',
+      'true'
+    )
+  })
+
+  it('keeps the unselected view when the list refetch fails', async () => {
+    act(() => clearSelectedOrganization())
+    const { queryClient } = renderDetails(quickRetries())
+    await screen.findByRole('button', { name: 'Select organization' })
+
+    server.use(
+      http.get(apiUrl('/organizations'), () =>
+        HttpResponse.json({ detail: 'List read failed.' }, { status: 500 })
+      )
+    )
+    await act(() => queryClient.invalidateQueries())
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('List read failed.')
+    expect(screen.getByRole('button', { name: 'Select organization' })).toBeVisible()
   })
 })

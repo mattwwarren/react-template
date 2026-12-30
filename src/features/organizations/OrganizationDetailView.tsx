@@ -3,6 +3,8 @@ import { useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import type { Organization } from '@/api/types'
 import { DeleteConfirmDialog } from '@/components/shared'
+import { PageHeading } from '@/components/shared/PageHeading'
+import { ReadUnavailable } from '@/components/shared/ReadUnavailable'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -13,14 +15,15 @@ import { OwnerAccessControls } from './OwnerAccessControls'
 
 interface OrganizationDetailViewProps {
   organization: Organization
-  isRefreshing: boolean
-  onRefused: (message: string) => void
+  /** The query the organization came from, which may since have failed to refetch. */
+  read: React.ComponentProps<typeof ReadUnavailable>['read'] & { isFetching: boolean }
+  onRefusal: (message: string) => void
 }
 
 export function OrganizationDetailView({
   organization,
-  isRefreshing,
-  onRefused,
+  read,
+  onRefusal,
 }: OrganizationDetailViewProps): React.ReactElement {
   const navigate = useNavigate()
   const deleteMutation = useDeleteOrganization()
@@ -50,13 +53,7 @@ export function OrganizationDetailView({
             </Link>
           </Button>
           <div className="min-w-0">
-            <h1
-              ref={headingRef}
-              tabIndex={-1}
-              className="break-words rounded-sm text-3xl font-bold tracking-tight outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              {organization.name}
-            </h1>
+            <PageHeading ref={headingRef}>{organization.name}</PageHeading>
             <p className="text-muted-foreground">
               {organization.enabled && organization.users
                 ? `${organization.users.length} members`
@@ -70,10 +67,11 @@ export function OrganizationDetailView({
           {!organization.enabled && <Badge variant="secondary">Disabled</Badge>}
           <OwnerAccessControls
             organization={organization}
-            isRefreshing={isRefreshing}
+            isRefreshing={read.isFetching}
+            isUnverified={read.isError}
             headingRef={headingRef}
             announce={setStatus}
-            onRefused={onRefused}
+            onRefusal={onRefusal}
           />
           {organization.enabled && (
             <>
@@ -89,6 +87,8 @@ export function OrganizationDetailView({
           )}
         </div>
       </div>
+
+      <ReadUnavailable subject="Organization details" read={read} focusRef={headingRef} />
 
       <Card>
         <CardHeader>

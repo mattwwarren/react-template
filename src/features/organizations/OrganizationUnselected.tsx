@@ -1,6 +1,9 @@
 import { ArrowLeft } from 'lucide-react'
+import { useRef } from 'react'
 import { Link } from 'react-router-dom'
 import type { Organization } from '@/api/types'
+import { PageHeading } from '@/components/shared/PageHeading'
+import { ReadUnavailable } from '@/components/shared/ReadUnavailable'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -19,16 +22,21 @@ export function BackToOrganizations(): React.ReactElement {
 /** Discovery metadata for an organization that is not selected, with no scoped requests. */
 export function OrganizationUnselected({
   organization,
+  read,
 }: {
   organization: Organization
+  /** The discovery query, which may since have failed to refetch. */
+  read: React.ComponentProps<typeof ReadUnavailable>['read']
 }): React.ReactElement {
+  const headingRef = useRef<HTMLHeadingElement>(null)
   const disabled = !organization.enabled
   return (
     <div className="space-y-6">
       <div className="flex items-center gap-4">
         <BackToOrganizations />
-        <h1 className="text-3xl font-bold tracking-tight">Organization details</h1>
+        <PageHeading ref={headingRef}>Organization details</PageHeading>
       </div>
+      <ReadUnavailable subject="Organization list" read={read} focusRef={headingRef} />
       <Card>
         <CardHeader>
           <CardTitle className="flex flex-wrap items-center gap-2 break-words">

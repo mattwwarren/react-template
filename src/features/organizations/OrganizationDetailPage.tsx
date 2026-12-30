@@ -7,6 +7,7 @@ import { useOrganization, useOrganizationDiscovery } from '@/hooks'
 import { getSelectedOrganization, subscribeSelectedOrganization } from '@/lib/organization'
 import { OrganizationDetailView } from './OrganizationDetailView'
 import { BackToOrganizations, OrganizationUnselected } from './OrganizationUnselected'
+import { RefusalNotice } from './RefusalNotice'
 
 export function OrganizationDetailPage(): React.ReactElement {
   const { id } = useParams<{ id: string }>()
@@ -23,10 +24,8 @@ export function OrganizationDetailPage(): React.ReactElement {
     return <h1 className="text-3xl font-bold">Organization not found</h1>
   }
 
-  const refusalNotice = refusal.id === id && (
-    <p role="alert" className="text-sm text-destructive-text">
-      {refusal.message}
-    </p>
+  const refusalNotice = refusal.id === id && refusal.message && (
+    <RefusalNotice message={refusal.message} />
   )
   const withRefusal = (content: React.ReactElement) => (
     <div className="space-y-6">
@@ -44,7 +43,7 @@ export function OrganizationDetailPage(): React.ReactElement {
         </div>
       )
     }
-    if (discovery.isError) {
+    if (discovery.isError && !discovery.data) {
       return withRefusal(
         <Card>
           <CardHeader>
@@ -69,10 +68,10 @@ export function OrganizationDetailPage(): React.ReactElement {
         </div>
       )
     }
-    return withRefusal(<OrganizationUnselected organization={organization} />)
+    return withRefusal(<OrganizationUnselected organization={organization} read={discovery} />)
   }
 
-  if (detail.isError) {
+  if (detail.isError && !detail.data) {
     return withRefusal(
       <Card>
         <CardHeader>
@@ -119,8 +118,12 @@ export function OrganizationDetailPage(): React.ReactElement {
   return (
     <OrganizationDetailView
       organization={organization}
-      isRefreshing={detail.isFetching}
-      onRefused={(message) => setRefusal({ id, message })}
+      read={detail}
+      onRefusal={(message) => {
+        // Kept only when the refusal also cost the selection, which replaces this view.
+        const isReplaced = getSelectedOrganization() !== id
+        setRefusal({ id, message: isReplaced ? message : '' })
+      }}
     />
   )
 }
