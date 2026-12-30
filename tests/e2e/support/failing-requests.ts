@@ -10,6 +10,8 @@ export interface FailingRequest {
   detail: string
   /** Hold from the first matching request, not only after holdRequest. */
   held?: boolean
+  /** Answer with this body in place of the failure detail. */
+  body?: unknown
 }
 
 interface RequestControl {
@@ -52,7 +54,7 @@ function install(rule: FailingRequest): void {
       })
     }
     if (isPassing) return original(input, init)
-    return new Response(JSON.stringify({ detail: rule.detail }), {
+    return new Response(JSON.stringify(rule.body ?? { detail: rule.detail }), {
       status: rule.status,
       headers: { 'Content-Type': 'application/json' },
     })

@@ -40,6 +40,26 @@ function noContent(): Response {
   return new HttpResponse(null, { status: 204 })
 }
 
+/**
+ * Keep organization discovery pending until the returned release is called. It then answers with
+ * `organizations`, or hands the read on to the default handler when there are none to give.
+ */
+export function holdDiscovery(organizations?: object[]): () => void {
+  let release: () => void = () => {}
+  const gate = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  server.use(
+    http.get(apiUrl('/organizations'), async () => {
+      await gate
+      if (!organizations) return undefined
+      const total = organizations.length
+      return HttpResponse.json({ items: organizations, total, page: 1, size: 100, pages: 1 })
+    })
+  )
+  return () => release()
+}
+
 /** Replace the mock session as another tab would. */
 export function replaceSessionFromAnotherTab(id: string): void {
   localStorage.setItem(

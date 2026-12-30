@@ -2,6 +2,7 @@ import { LogOut, User as UserIcon } from 'lucide-react'
 import { useCallback, useRef } from 'react'
 import { useAuth } from '@/auth'
 import { AccountNotice } from '@/components/shared/AccountNotice'
+import { useAccountFocusHandoff } from '@/components/shared/accountFocus'
 import { DeleteConfirmDialog } from '@/components/shared/DeleteConfirmDialog'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Button } from '@/components/ui/button'
@@ -21,8 +22,11 @@ const ACCOUNT_WARNING =
 
 export function UserMenu({
   noticeAlign = 'end',
+  receivesFocus = false,
 }: {
   noticeAlign?: 'start' | 'end'
+  /** Set on the app header's menu, which replaces the post-login picker's. */
+  receivesFocus?: boolean
 }): React.ReactElement {
   const auth = useAuth()
   const session = useSignOut()
@@ -30,6 +34,7 @@ export function UserMenu({
     onDisabled: (actorId) => void session.signOut(actorId, true),
   })
   const triggerRef = useRef<HTMLButtonElement>(null)
+  useAccountFocusHandoff(triggerRef, receivesFocus)
 
   const initials =
     auth.user?.name

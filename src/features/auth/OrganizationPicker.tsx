@@ -1,7 +1,8 @@
-import { type Ref, useEffect, useRef, useState } from 'react'
+import { type Ref, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '@/auth'
 import { LoadingSpinner, UserMenu } from '@/components/shared'
+import { handOffAccountFocus } from '@/components/shared/accountFocus'
 import { RetryButton } from '@/components/shared/RetryButton'
 import { type HeldRetry, useHeldRetry } from '@/components/shared/useHeldRetry'
 import { Button } from '@/components/ui/button'
@@ -82,6 +83,14 @@ export function OrganizationPicker({
   // The select needs no ref: the dialog focuses it as it opens.
   const targetRef = useRef<HTMLDivElement>(null)
   const retry = useHeldRetry(discovery, targetRef)
+  const lostAccountFocusRef = useRef(false)
+
+  // The welcome page replaces the account control: its title is where focus goes if it was there.
+  useEffect(() => {
+    if (!lostAccountFocusRef.current) return
+    lostAccountFocusRef.current = false
+    if (document.activeElement === document.body) targetRef.current?.focus()
+  })
 
   useEffect(() => {
     if (auth.isAuthenticated) {
@@ -95,6 +104,8 @@ export function OrganizationPicker({
     const firstOrg = organizations?.[0]
     if (firstOrg?.enabled && organizations?.length === 1 && !autoSelectedRef.current) {
       autoSelectedRef.current = true
+      // Selecting leaves this page: the header's account control takes over any focus held here.
+      if (document.activeElement !== document.body) handOffAccountFocus()
       onSelect(firstOrg.id)
     }
   }, [organizations, onSelect])
@@ -103,7 +114,7 @@ export function OrganizationPicker({
   if (retry.isRetrying || isError) {
     return (
       <>
-        <AccountControl />
+        <AccountControl lostFocusRef={lostAccountFocusRef} />
         <ErrorDisplay retry={retry} failureCount={discovery.errorUpdateCount} />
       </>
     )
@@ -112,7 +123,7 @@ export function OrganizationPicker({
   if (isLoading) {
     return (
       <>
-        <AccountControl />
+        <AccountControl lostFocusRef={lostAccountFocusRef} />
         <CenteredLoading message="Loading organizations..." />
       </>
     )
@@ -125,7 +136,7 @@ export function OrganizationPicker({
   if (organizations.length === 1 && organizations[0]?.enabled) {
     return (
       <>
-        <AccountControl />
+        <AccountControl lostFocusRef={lostAccountFocusRef} />
         <CenteredLoading ref={targetRef} message={`Selecting ${organizations[0].name}...`} />
       </>
     )
@@ -183,7 +194,20 @@ export function OrganizationPicker({
   )
 }
 
-function AccountControl(): React.ReactElement {
+/** The account menu of the states with no other place for it. */
+function AccountControl({
+  lostFocusRef,
+}: {
+  lostFocusRef: { current: boolean }
+}): React.ReactElement {
+  // Read before React removes the menu. Its menu and dialog are portalled, so any focus counts.
+  useLayoutEffect(
+    () => () => {
+      lostFocusRef.current = document.activeElement !== document.body
+    },
+    [lostFocusRef]
+  )
+
   return (
     <div className="fixed right-4 top-4 z-20">
       <UserMenu />

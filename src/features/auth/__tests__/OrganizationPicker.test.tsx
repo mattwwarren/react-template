@@ -13,6 +13,7 @@ import {
   CONSENT_DISCARDED,
   DEV_USER,
   holdDisablePost,
+  holdDiscovery,
   openAccountConfirmation,
   replaceSessionFromAnotherTab,
   signedInAuth,
@@ -256,17 +257,6 @@ describe('OrganizationPicker', () => {
       expect(screen.getByRole('status')).toHaveTextContent('The confirmed account was disabled.')
     )
   })
-
-  /** Keep the picker loading until the returned release is called. */
-  function holdDiscovery(): () => void {
-    let release: () => void = () => {}
-    const discovery = new Promise<void>((resolve) => {
-      release = resolve
-    })
-    // Returning nothing hands the read on to the default handler once released.
-    server.use(http.get(apiUrl('/organizations'), () => discovery))
-    return () => release()
-  }
 
   it.each([
     ['is still open', false],
