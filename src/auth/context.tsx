@@ -1,6 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { AuthContext } from './AuthContext'
+import { writeConsentNotice } from './consentNotice'
 import { createAuthProvider, createMockProviderSync } from './providers'
 import type { AuthContextValue, AuthProviderImplementation, AuthProviderType } from './types'
 
@@ -55,6 +56,12 @@ function AuthProviderContent({
       queryClient.removeQueries({ predicate: isPriorActorQuery })
     })()
   }, [actorId, queryClient])
+
+  // A message about one session's confirmation must not greet the next sign-in.
+  const isSignedOut = !authState.isLoading && !authState.isAuthenticated
+  useEffect(() => {
+    if (isSignedOut) writeConsentNotice('')
+  }, [isSignedOut])
 
   const value: AuthContextValue = useMemo(
     () => ({

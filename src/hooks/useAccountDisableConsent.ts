@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { useAuth } from '@/auth'
+import { readConsentNotice, subscribeConsentNotice, writeConsentNotice } from '@/auth/consentNotice'
 import { readSessionRevision, subscribeSessionRevision } from '@/auth/sessionRevision'
 import {
   type DisableAccountConsent,
@@ -35,7 +36,7 @@ export function useAccountDisableConsent({
   const bindingRef = useRef<Binding | null>(null)
   const [binding, setBinding] = useState<Binding | null>(null)
   const [isDispatched, setDispatched] = useState(false)
-  const [notice, setNotice] = useState('')
+  const notice = useSyncExternalStore(subscribeConsentNotice, readConsentNotice, readConsentNotice)
 
   const end = useCallback((): void => {
     bindingRef.current = null
@@ -48,7 +49,7 @@ export function useAccountDisableConsent({
       const active = bindingRef.current
       if (!active || active.dispatched || (expected && active !== expected)) return
       end()
-      if (message) setNotice(message)
+      if (message) writeConsentNotice(message)
     },
     [end]
   )
@@ -58,12 +59,12 @@ export function useAccountDisableConsent({
     const reader = auth.readActorId
     const revision = readSessionRevision()
     if (!actorId || !auth.isAuthenticated || auth.isLoading || !revision) {
-      setNotice(INVALIDATED_CONSENT)
+      writeConsentNotice(INVALIDATED_CONSENT)
       return
     }
 
     mutation.reset()
-    setNotice('')
+    writeConsentNotice('')
     const next: Binding = {
       actorId,
       revision,
@@ -106,7 +107,7 @@ export function useAccountDisableConsent({
     try {
       const result = await mutation.mutateAsync(active)
       end()
-      if (result.actorChanged) setNotice(REPLACED_ACCOUNT)
+      if (result.actorChanged) writeConsentNotice(REPLACED_ACCOUNT)
       else onDisabled(active.actorId)
     } catch (error) {
       active.submitting = false
@@ -176,6 +177,6 @@ export function useAccountDisableConsent({
     isDispatched,
     error: mutation.error?.message ?? null,
     notice,
-    setNotice,
+    setNotice: writeConsentNotice,
   }
 }

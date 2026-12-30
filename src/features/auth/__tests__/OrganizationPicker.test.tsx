@@ -8,6 +8,12 @@ import { clearSelectedOrganization } from '@/lib/organization'
 import { mockOrganizations } from '@/mocks/factories'
 import { apiUrl } from '@/mocks/handlers/utils'
 import { server } from '@/test/setup'
+import {
+  CONSENT_DISCARDED,
+  holdDisablePost,
+  openAccountConfirmation,
+  replaceSessionFromAnotherTab,
+} from '@/test/userMenu'
 import { renderWithProviders } from '@/test/utils'
 import { OrganizationPicker } from '../OrganizationPicker'
 
@@ -166,5 +172,37 @@ describe('OrganizationPicker', () => {
     await user.click(screen.getByRole('button', { name: 'Retry' }))
 
     await waitFor(() => expect(onSelect).toHaveBeenCalledExactlyOnceWith(organization.id))
+  })
+
+  async function openPickerConfirmation(user: ReturnType<typeof userEvent.setup>) {
+    renderWithProviders(<OrganizationPicker onSelect={vi.fn()} />)
+    await screen.findByRole('heading', { name: 'Select Organization' })
+    await openAccountConfirmation(user)
+    await screen.findByRole('alertdialog')
+  }
+
+  it('keeps the discarded-consent message when another account signs in', async () => {
+    const user = userEvent.setup()
+    await openPickerConfirmation(user)
+
+    act(() => replaceSessionFromAnotherTab('replacement-actor'))
+
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(CONSENT_DISCARDED))
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+  })
+
+  it('keeps the replaced-account message when the account changes during the request', async () => {
+    const user = userEvent.setup()
+    const held = holdDisablePost()
+    await openPickerConfirmation(user)
+    await user.click(screen.getByRole('button', { name: 'Disable my account' }))
+    await waitFor(() => expect(held.posts()).toBe(1))
+
+    act(() => replaceSessionFromAnotherTab('replacement-actor'))
+    await act(async () => held.release())
+
+    await waitFor(() =>
+      expect(screen.getByRole('status')).toHaveTextContent('The confirmed account was disabled.')
+    )
   })
 })

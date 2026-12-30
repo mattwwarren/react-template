@@ -1,3 +1,5 @@
+import { createValueStore } from '@/lib/valueStore'
+
 /**
  * The last sign-out asked for from the account menu. It lives outside React because a provider
  * that loads while signing out unmounts the menu, and its retry must keep the actor guard.
@@ -16,21 +18,8 @@ export interface SignOutAttempt {
   retried: boolean
 }
 
-let attempt: SignOutAttempt | null = null
-const listeners = new Set<() => void>()
+const store = createValueStore<SignOutAttempt | null>(null)
 
-export function readSignOutAttempt(): SignOutAttempt | null {
-  return attempt
-}
-
-export function writeSignOutAttempt(next: SignOutAttempt | null): void {
-  attempt = next
-  for (const listener of listeners) listener()
-}
-
-export function subscribeSignOutAttempt(listener: () => void): () => void {
-  listeners.add(listener)
-  return () => {
-    listeners.delete(listener)
-  }
-}
+export const readSignOutAttempt = store.read
+export const writeSignOutAttempt = store.write
+export const subscribeSignOutAttempt = store.subscribe

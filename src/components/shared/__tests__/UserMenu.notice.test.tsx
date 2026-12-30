@@ -7,12 +7,15 @@ import { SessionActorChangedError } from '@/auth/sessionRevision'
 import { ProtectedRoute } from '@/features/auth/ProtectedRoute'
 import {
   acceptDisable,
+  CONSENT_DISCARDED,
   chooseLogout,
   DEV_USER,
   disableAccount,
   expectShown,
   LoadingLogoutAuth,
+  openAccountConfirmation,
   renderMenu,
+  replaceSessionFromAnotherTab,
 } from '@/test/userMenu'
 import { renderWithProviders } from '@/test/utils'
 import { UserMenu } from '../UserMenu'
@@ -185,5 +188,23 @@ describe('UserMenu account notice', () => {
     expect(records.some((record) => record.target === region && record.addedNodes.length)).toBe(
       true
     )
+  })
+
+  it('forgets a discarded-consent message once the user has signed out', async () => {
+    const user = userEvent.setup()
+    const first = renderWithProviders(<UserMenu />)
+    await openAccountConfirmation(user)
+    act(() => replaceSessionFromAnotherTab('replacement-actor'))
+    await waitFor(() => expectShown(CONSENT_DISCARDED))
+
+    await act(async () => createMockProvider().logout())
+    first.unmount()
+    act(() => {
+      void createMockProvider().login()
+    })
+    renderWithProviders(<UserMenu />)
+
+    await screen.findByRole('button', { name: /Account menu/ })
+    expect(screen.getByRole('status')).toBeEmptyDOMElement()
   })
 })
