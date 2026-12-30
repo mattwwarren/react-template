@@ -150,8 +150,11 @@ For local screens also:
   origin, without replacing the socket path or query. The backend must serve
   `/ws/socket.io/`; polling and WebSocket upgrades share this route. The socket
   location disables nginx access logging to keep Engine.IO session IDs out of
-  request logs. For nginx, set runtime `API_URL` and `ORY_SDK_ORIGIN` to the
-  corresponding API and Kratos origins.
+  request logs. It also raises its nginx error log level to `crit`, because
+  upstream error messages quote the session ID. The trade-off is that upstream
+  errors on this route (refused, reset or timed out) are not logged by nginx;
+  look for them in backend or load balancer logs. For nginx, set runtime
+  `API_URL` and `ORY_SDK_ORIGIN` to the corresponding API and Kratos origins.
 - If sockets use an external endpoint, set build-time `VITE_WS_URL` and allow
   that endpoint in the deployment CSP `connect-src`. Configure credentialed
   access for the exact app origin and redact session IDs from gateway and

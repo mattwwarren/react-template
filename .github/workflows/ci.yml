@@ -177,8 +177,23 @@ jobs:
               probe_status=$?
             fi
 
+            # The probe has exited, so nothing listens upstream. It must run after the probe: a refused
+            # connection marks both localhost peers of the default upstream as failed for a while.
+            local refused_sid="refused-sid-${token}"
+            local refused_status
+            refused_status="$(curl --silent --show-error --max-time 10 --output /dev/null --write-out '%{http_code}' \
+              "http://${address}/ws/socket.io/?EIO=4&transport=polling&sid=${refused_sid}")"
+            if [[ "$refused_status" != 502 ]]; then
+              echo "Expected HTTP 502 with no socket upstream, got: $refused_status ($label)" >&2
+              exit 1
+            fi
+
             if ! logs="$(docker logs "$active_cid" 2>&1)"; then
               echo "Could not read production access logs ($label)" >&2
+              exit 1
+            fi
+            if [[ "$logs" == *"$refused_sid"* ]]; then
+              echo "A refused socket upstream wrote its session ID to production logs ($label)" >&2
               exit 1
             fi
             if [[ "$logs" != *"$control_marker"* ]]; then
