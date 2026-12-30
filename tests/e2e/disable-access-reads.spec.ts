@@ -71,7 +71,7 @@ async function retryTwice(page: Page, name: string, landing: Locator): Promise<v
 }
 
 test('a failed list read offers a retry that keeps focus', async ({ page }) => {
-  await failRequests(page, { method: 'GET', path: '/api/users', ...REFUSED })
+  await failRequests(page, { method: 'GET', path: '/users', ...REFUSED })
   await page.getByRole('link', { name: 'Users', exact: true }).click()
   // The Dashboard reads users too, and stays up until the Users page has loaded.
   await expect(page.getByRole('heading', { name: 'Users', level: 1 })).toBeVisible()
@@ -86,7 +86,7 @@ test('a loaded detail page is kept when a later read fails', async ({ page }) =>
   const { href, id } = await selectFirstOrganization(page)
   await page.locator(`a[href="${href}"]`).click()
   await page.getByRole('button', { name: 'Edit' }).click()
-  await failRequests(page, { method: 'GET', path: `/api/organizations/${id}`, ...REFUSED })
+  await failRequests(page, { method: 'GET', path: `/organizations/${id}`, ...REFUSED })
   await page.getByRole('textbox').fill('Renamed Organization')
   await page.getByRole('button', { name: 'Update Organization' }).click()
 
@@ -108,7 +108,7 @@ test('a loaded detail page is kept when a later read fails', async ({ page }) =>
 test('a failed first detail read offers a retry that keeps focus', async ({ page }) => {
   test.slow()
   const { name, href, id } = await selectFirstOrganization(page)
-  await failRequests(page, { method: 'GET', path: `/api/organizations/${id}`, ...REFUSED })
+  await failRequests(page, { method: 'GET', path: `/organizations/${id}`, ...REFUSED })
   await navigate(page, href)
   await expect(
     page.getByRole('heading', { name: 'Organization details unavailable', level: 1 })
@@ -123,7 +123,7 @@ test('a failed first access check offers a retry that keeps focus', async ({ pag
   await selectFirstOrganization(page)
   await failRequestsAfterReload(page, {
     method: 'GET',
-    path: '/api/organizations',
+    path: '/organizations',
     query: 'size=100',
     ...REFUSED,
   })
@@ -141,7 +141,7 @@ test('a refused disable that costs the selection says why', async ({ page }) => 
   const explanation = 'Insufficient organization permissions.'
   await failRequests(page, {
     method: 'POST',
-    path: `/api/organizations/${id}/disable`,
+    path: `/organizations/${id}/disable`,
     status: 403,
     detail: explanation,
   })
