@@ -8,6 +8,8 @@ interface StatsCardProps {
   icon: LucideIcon
   description: string
   isLoading?: boolean
+  /** The count could not be read, which is not the same as zero. */
+  isUnavailable?: boolean
 }
 
 export function StatsCard({
@@ -16,6 +18,7 @@ export function StatsCard({
   icon: Icon,
   description,
   isLoading = false,
+  isUnavailable = false,
 }: StatsCardProps): React.ReactElement {
   return (
     <Card>
@@ -26,6 +29,8 @@ export function StatsCard({
       <CardContent>
         {isLoading ? (
           <Skeleton className="h-8 w-16" />
+        ) : isUnavailable ? (
+          <div className="text-2xl font-bold text-muted-foreground">Unavailable</div>
         ) : (
           <div className="text-2xl font-bold">{value?.toLocaleString() ?? 0}</div>
         )}

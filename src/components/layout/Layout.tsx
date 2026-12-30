@@ -2,13 +2,13 @@ import { useQueryClient } from '@tanstack/react-query'
 import { type ReactNode, useEffect, useSyncExternalStore } from 'react'
 import { Link, Outlet, useLocation } from 'react-router-dom'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { organizationKeys, useOrganizationDiscovery } from '@/hooks/useOrganizations'
 import {
   clearSelectedOrganization,
   getSelectedOrganization,
   subscribeSelectedOrganization,
 } from '@/lib/organization'
+import { GateCard } from './GateCard'
 import { Header } from './Header'
 import { Sidebar } from './Sidebar'
 
@@ -33,8 +33,9 @@ export function Layout({ children }: LayoutProps): React.ReactElement {
     refetch,
   } = useOrganizationDiscovery()
   const selectedOrganization = organizations?.find((organization) => organization.id === selectedId)
+  // Organization pages send no scoped request for a disabled selection, and offer the way back.
   const isRecoveryRoute =
-    selectedId !== null && location.pathname === `/organizations/${selectedId}`
+    location.pathname === '/organizations' || location.pathname.startsWith('/organizations/')
 
   // Deleted, or disabled for this member: nothing can be requested for it any more.
   const selectionMissing =
@@ -66,41 +67,31 @@ export function Layout({ children }: LayoutProps): React.ReactElement {
 
   const content =
     (selectedId && discoveryLoading) || (selectionMissing && !discoveryFailed) ? (
-      <Card>
-        <CardHeader>
-          <CardTitle>Checking organization access</CardTitle>
-          <CardDescription>Loading current organization status.</CardDescription>
-        </CardHeader>
-      </Card>
-    ) : selectedId && discoveryFailed ? (
-      <Card>
-        <CardHeader>
-          <CardTitle>Organization access unavailable</CardTitle>
-          <CardDescription>
-            {discoveryError instanceof Error
-              ? discoveryError.message
-              : 'Could not verify organization access.'}
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <Button onClick={() => void refetch()}>Retry</Button>
-        </CardContent>
-      </Card>
+      <GateCard
+        title="Checking organization access"
+        description="Loading current organization status."
+      />
+    ) : selectedId && discoveryFailed && !selectedOrganization ? (
+      <GateCard
+        title="Organization access unavailable"
+        description={
+          discoveryError instanceof Error
+            ? discoveryError.message
+            : 'Could not verify organization access.'
+        }
+        isFailure
+      >
+        <Button onClick={() => void refetch()}>Retry</Button>
+      </GateCard>
     ) : selectedOrganization?.enabled === false && !isRecoveryRoute ? (
-      <Card>
-        <CardHeader>
-          <CardTitle>Organization disabled</CardTitle>
-          <CardDescription>
-            This organization’s resources are unavailable. Open its details to restore access, or
-            choose another organization from the header.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <Button asChild>
-            <Link to={`/organizations/${selectedOrganization.id}`}>View organization details</Link>
-          </Button>
-        </CardContent>
-      </Card>
+      <GateCard
+        title="Organization disabled"
+        description="This organization’s resources are unavailable. Open its details to restore access, or choose another organization from the header."
+      >
+        <Button asChild>
+          <Link to={`/organizations/${selectedOrganization.id}`}>View organization details</Link>
+        </Button>
+      </GateCard>
     ) : (
       (children ?? <Outlet />)
     )

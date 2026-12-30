@@ -2,6 +2,7 @@ import { Plus } from 'lucide-react'
 import { useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { Pagination } from '@/components/shared'
+import { ReadUnavailable } from '@/components/shared/ReadUnavailable'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { useUsers } from '@/hooks'
@@ -37,12 +38,13 @@ export function UsersPage(): React.ReactElement {
         </CardHeader>
         <CardContent className="space-y-4">
           {users.isError && (
-            <p role="alert" className="text-sm text-destructive-text">
-              User data unavailable:{' '}
-              {users.error instanceof Error ? users.error.message : 'Request failed.'}
-            </p>
+            <ReadUnavailable
+              subject="User data"
+              error={users.error}
+              onRetry={() => void users.refetch()}
+            />
           )}
-          <UsersTable data={data?.items} isLoading={isLoading} />
+          {(data || !users.isError) && <UsersTable data={data?.items} isLoading={isLoading} />}
           {data && data.pages > 1 && (
             <Pagination total={data.total} page={data.page} size={data.size} pages={data.pages} />
           )}

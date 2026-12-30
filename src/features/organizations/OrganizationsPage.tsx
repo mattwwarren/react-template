@@ -2,9 +2,10 @@ import { Plus } from 'lucide-react'
 import { useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { Pagination } from '@/components/shared'
+import { ReadUnavailable } from '@/components/shared/ReadUnavailable'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import { useOrganizations } from '@/hooks'
+import { useIsSelectionDisabled, useOrganizations } from '@/hooks'
 import { getPaginationParams } from '@/lib/utils'
 import { OrganizationDialog } from './OrganizationDialog'
 import { OrganizationsTable } from './OrganizationsTable'
@@ -16,6 +17,7 @@ export function OrganizationsPage(): React.ReactElement {
   const organizations = useOrganizations({ page, size })
   const { data, isLoading } = organizations
   const [isCreateOpen, setIsCreateOpen] = useState(false)
+  const isSelectionDisabled = useIsSelectionDisabled()
 
   return (
     <div className="space-y-6">
@@ -24,11 +26,21 @@ export function OrganizationsPage(): React.ReactElement {
           <h1 className="text-3xl font-bold tracking-tight">Organizations</h1>
           <p className="text-muted-foreground">Manage organizations and their members</p>
         </div>
-        <Button onClick={() => setIsCreateOpen(true)}>
+        <Button
+          disabled={isSelectionDisabled}
+          aria-describedby={isSelectionDisabled ? 'organization-changes-blocked' : undefined}
+          onClick={() => setIsCreateOpen(true)}
+        >
           <Plus className="mr-2 h-4 w-4" />
           Create Organization
         </Button>
       </div>
+      {isSelectionDisabled && (
+        <p id="organization-changes-blocked" className="text-sm text-muted-foreground">
+          Your selected organization is disabled. Choose another organization from the header to
+          create or change organizations.
+        </p>
+      )}
 
       <Card>
         <CardHeader>
@@ -37,14 +49,19 @@ export function OrganizationsPage(): React.ReactElement {
         </CardHeader>
         <CardContent className="space-y-4">
           {organizations.isError && (
-            <p role="alert" className="text-sm text-destructive-text">
-              Organization data unavailable:{' '}
-              {organizations.error instanceof Error
-                ? organizations.error.message
-                : 'Request failed.'}
-            </p>
+            <ReadUnavailable
+              subject="Organization data"
+              error={organizations.error}
+              onRetry={() => void organizations.refetch()}
+            />
           )}
-          <OrganizationsTable data={data?.items} isLoading={isLoading} />
+          {(data || !organizations.isError) && (
+            <OrganizationsTable
+              data={data?.items}
+              isLoading={isLoading}
+              isReadOnly={isSelectionDisabled}
+            />
+          )}
           {data && data.pages > 1 && (
             <Pagination total={data.total} page={data.page} size={data.size} pages={data.pages} />
           )}

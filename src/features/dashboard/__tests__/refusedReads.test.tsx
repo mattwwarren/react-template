@@ -1,0 +1,101 @@
+import { act, cleanup, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { HttpResponse, http } from 'msw'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { createMockProvider, resetMockAuth } from '@/auth/providers/mock'
+import { OrganizationsPage } from '@/features/organizations/OrganizationsPage'
+import { UsersPage } from '@/features/users/UsersPage'
+import { clearSelectedOrganization, setSelectedOrganization } from '@/lib/organization'
+import { mockOrganizations } from '@/mocks/factories'
+import { apiUrl } from '@/mocks/handlers/utils'
+import { server } from '@/test/setup'
+import { renderWithProviders } from '@/test/utils'
+import { DashboardPage } from '../DashboardPage'
+
+const organization = mockOrganizations[0]
+if (!organization) throw new Error('Seeded organization required')
+
+const refused = () => HttpResponse.json({ detail: 'Insufficient permissions' }, { status: 403 })
+
+describe('a refused read', () => {
+  beforeEach(() => {
+    cleanup()
+    act(() => {
+      resetMockAuth()
+      createMockProvider().login()
+      setSelectedOrganization(organization.id)
+    })
+  })
+
+  afterEach(() => {
+    cleanup()
+    resetMockAuth()
+    clearSelectedOrganization()
+  })
+
+  it.each([
+    ['users', UsersPage, '/users', 'No users found'],
+    ['organizations', OrganizationsPage, '/organizations', 'No organizations found'],
+  ])(
+    'shows the %s list as unavailable, with a retry, not as empty',
+    async (_name, Page, path, empty) => {
+      server.use(http.get(apiUrl(path), refused, { once: true }))
+      const user = userEvent.setup()
+      renderWithProviders(<Page />)
+
+      expect(await screen.findByRole('alert')).toHaveTextContent('Insufficient permissions')
+      expect(screen.queryByText(empty)).not.toBeInTheDocument()
+      expect(screen.queryByRole('table')).not.toBeInTheDocument()
+
+      await user.click(screen.getByRole('button', { name: /^Retry / }))
+      expect(await screen.findByRole('table')).toBeVisible()
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    }
+  )
+
+  it('shows dashboard counts as unavailable, not zero', async () => {
+    server.use(
+      http.get(apiUrl('/users'), refused, { once: true }),
+      http.get(apiUrl('/organizations'), refused, { once: true })
+    )
+    const user = userEvent.setup()
+    renderWithProviders(<DashboardPage />)
+
+    await waitFor(() => expect(screen.getAllByText('Unavailable')).toHaveLength(2))
+    expect(screen.getAllByRole('alert')).toHaveLength(2)
+
+    for (const retry of screen.getAllByRole('button', { name: /Retry/ })) await user.click(retry)
+    await waitFor(() => expect(screen.queryByText('Unavailable')).not.toBeInTheDocument())
+  })
+
+  it('gates changes while the selected organization is disabled', async () => {
+    const disabled = { ...organization, enabled: false, caller_role: 'owner' as const }
+    const other = mockOrganizations[1]
+    if (!other) throw new Error('Second seeded organization required')
+    server.use(
+      http.get(apiUrl('/organizations'), () =>
+        HttpResponse.json({
+          items: [disabled, { ...other, enabled: true }],
+          total: 2,
+          page: 1,
+          size: 100,
+          pages: 1,
+        })
+      )
+    )
+    const user = userEvent.setup()
+    renderWithProviders(<OrganizationsPage />)
+
+    expect(await screen.findByRole('table')).toHaveTextContent(`${disabled.name}Disabled`)
+    const create = screen.getByRole('button', { name: 'Create Organization' })
+    expect(create).toBeDisabled()
+    expect(create).toHaveAccessibleDescription(/selected organization is disabled/i)
+    for (const menu of screen.getAllByRole('button', { name: 'Open menu' })) {
+      await user.click(menu)
+      expect(screen.getByRole('menuitem', { name: 'View Details' })).toBeVisible()
+      expect(screen.queryByRole('menuitem', { name: 'Edit' })).not.toBeInTheDocument()
+      expect(screen.queryByRole('menuitem', { name: 'Delete' })).not.toBeInTheDocument()
+      await user.keyboard('{Escape}')
+    }
+  })
+})

@@ -18,11 +18,14 @@ import { OrganizationDialog } from './OrganizationDialog'
 interface OrganizationsTableProps {
   data: Organization[] | undefined
   isLoading: boolean
+  /** Changes are refused, so only viewing is offered. */
+  isReadOnly?: boolean
 }
 
 export function OrganizationsTable({
   data,
   isLoading,
+  isReadOnly = false,
 }: OrganizationsTableProps): React.ReactElement {
   const prefetchOrganization = usePrefetchOrganization()
 
@@ -58,11 +61,13 @@ export function OrganizationsTable({
       },
       {
         header: '',
-        accessor: (org: Organization) => <OrganizationActions organization={org} />,
+        accessor: (org: Organization) => (
+          <OrganizationActions organization={org} canChange={org.enabled && !isReadOnly} />
+        ),
         className: 'w-[50px]',
       },
     ],
-    [prefetchOrganization]
+    [prefetchOrganization, isReadOnly]
   )
 
   return (
@@ -78,8 +83,10 @@ export function OrganizationsTable({
 
 const OrganizationActions = memo(function OrganizationActions({
   organization,
+  canChange,
 }: {
   organization: Organization
+  canChange: boolean
 }): React.ReactElement {
   const [isEditOpen, setIsEditOpen] = useState(false)
   const [isDeleteOpen, setIsDeleteOpen] = useState(false)
@@ -112,7 +119,7 @@ const OrganizationActions = memo(function OrganizationActions({
               View Details
             </Link>
           </DropdownMenuItem>
-          {organization.enabled && (
+          {canChange && (
             <>
               <DropdownMenuItem onSelect={() => setIsEditOpen(true)}>
                 <Pencil className="mr-2 h-4 w-4" />
@@ -130,7 +137,7 @@ const OrganizationActions = memo(function OrganizationActions({
         </DropdownMenuContent>
       </DropdownMenu>
 
-      {organization.enabled && (
+      {canChange && (
         <OrganizationDialog
           open={isEditOpen}
           onOpenChange={setIsEditOpen}
@@ -138,7 +145,7 @@ const OrganizationActions = memo(function OrganizationActions({
         />
       )}
 
-      {organization.enabled && (
+      {canChange && (
         <DeleteConfirmDialog
           open={isDeleteOpen}
           onOpenChange={setIsDeleteOpen}

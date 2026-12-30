@@ -1,4 +1,5 @@
 import { Activity, Building2, FileText, Users } from 'lucide-react'
+import { ReadUnavailable } from '@/components/shared/ReadUnavailable'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { useOrganizations, useUsers } from '@/hooks'
 import { StatsCard } from './StatsCard'
@@ -23,6 +24,7 @@ export function DashboardPage(): React.ReactElement {
           icon={Users}
           description="Active users in the system"
           isLoading={usersQuery.isLoading}
+          isUnavailable={usersQuery.isError && !usersQuery.data}
         />
         <StatsCard
           title="Discoverable organizations"
@@ -30,17 +32,25 @@ export function DashboardPage(): React.ReactElement {
           icon={Building2}
           description="Includes disabled organizations available to owners"
           isLoading={organizationsQuery.isLoading}
+          isUnavailable={organizationsQuery.isError && !organizationsQuery.data}
         />
         <StatsCard title="Documents" value={0} icon={FileText} description="Uploaded documents" />
         <StatsCard title="Activity" value={0} icon={Activity} description="Recent actions" />
       </div>
 
-      {(usersQuery.isError || organizationsQuery.isError) && (
-        <p role="alert" className="text-sm text-destructive-text">
-          {usersQuery.isError
-            ? `User data unavailable: ${usersQuery.error instanceof Error ? usersQuery.error.message : 'Request failed.'}`
-            : `Organization data unavailable: ${organizationsQuery.error instanceof Error ? organizationsQuery.error.message : 'Request failed.'}`}
-        </p>
+      {usersQuery.isError && (
+        <ReadUnavailable
+          subject="User data"
+          error={usersQuery.error}
+          onRetry={() => void usersQuery.refetch()}
+        />
+      )}
+      {organizationsQuery.isError && (
+        <ReadUnavailable
+          subject="Organization data"
+          error={organizationsQuery.error}
+          onRetry={() => void organizationsQuery.refetch()}
+        />
       )}
 
       <div className="grid gap-4 md:grid-cols-2">

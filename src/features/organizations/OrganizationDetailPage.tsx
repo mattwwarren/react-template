@@ -48,8 +48,10 @@ export function OrganizationDetailPage(): React.ReactElement {
       return withRefusal(
         <Card>
           <CardHeader>
-            <CardTitle>Organization details unavailable</CardTitle>
-            <CardDescription>
+            <CardTitle>
+              <h1>Organization details unavailable</h1>
+            </CardTitle>
+            <CardDescription role="alert">
               {discovery.error instanceof Error
                 ? discovery.error.message
                 : 'Could not load organizations.'}
@@ -74,8 +76,10 @@ export function OrganizationDetailPage(): React.ReactElement {
     return withRefusal(
       <Card>
         <CardHeader>
-          <CardTitle>Organization details unavailable</CardTitle>
-          <CardDescription>
+          <CardTitle>
+            <h1>Organization details unavailable</h1>
+          </CardTitle>
+          <CardDescription role="alert">
             {detail.error instanceof Error
               ? detail.error.message
               : 'Could not load organization details.'}

@@ -79,6 +79,13 @@ export function useOrganizationDiscovery() {
   })
 }
 
+/** True while the selected organization is known to be disabled, when the API refuses changes. */
+export function useIsSelectionDisabled(): boolean {
+  const selectedId = useSelectedOrganizationId()
+  const { data } = useOrganizationDiscovery()
+  return data?.some((item) => item.id === selectedId && !item.enabled) === true
+}
+
 export function useOrganization(id: string) {
   const { user, isLoading } = useAuth()
   const selectedId = useSelectedOrganizationId()

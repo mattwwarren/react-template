@@ -1,8 +1,9 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
-import { HttpResponse, http } from 'msw'
+import { delay, HttpResponse, http } from 'msw'
 import { Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { Organization } from '@/api/types'
+import { usersApi } from '@/api/users'
 import { createMockProvider, resetMockAuth } from '@/auth/providers/mock'
 import { OrganizationDetailPage } from '@/features/organizations/OrganizationDetailPage'
 import {
@@ -17,6 +18,18 @@ import { renderWithProviders } from '@/test/utils'
 import { Layout } from '../Layout'
 
 const STALE_ID = '00000000-0000-4000-8000-000000000099'
+
+function seeded(): Organization {
+  const organization = mockOrganizations[0]
+  if (!organization) throw new Error('Seeded organization required')
+  return organization
+}
+
+function refusedDiscovery() {
+  return http.get(apiUrl('/organizations'), () =>
+    HttpResponse.json({ detail: 'Insufficient permissions' }, { status: 403 })
+  )
+}
 
 function renderLayout(path: string) {
   return renderWithProviders(
@@ -95,5 +108,78 @@ describe('Layout organization gate', () => {
     await screen.findByRole('heading', { name: 'Dashboard content' })
 
     expect(getSelectedOrganization()).toBe(selected.id)
+  })
+
+  it('keeps the page when a background discovery refetch fails with data cached', async () => {
+    const organization = seeded()
+    setSelectedOrganization(organization.id)
+    server.use(discoveryOf(() => [organization]))
+    const { queryClient } = renderLayout('/')
+    await screen.findByRole('heading', { name: 'Dashboard content' })
+
+    server.use(refusedDiscovery())
+    await act(() => queryClient.invalidateQueries())
+    // Query observers are notified on a timer, after the refetch promise settles.
+    await act(() => delay(20))
+
+    expect(screen.getByRole('heading', { name: 'Dashboard content' })).toBeVisible()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('announces a failed first discovery read under a page heading', async () => {
+    setSelectedOrganization(seeded().id)
+    server.use(refusedDiscovery())
+
+    renderLayout('/')
+
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Organization access unavailable' })
+    ).toBeVisible()
+    expect(screen.getByRole('alert')).toHaveTextContent('Insufficient permissions')
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeVisible()
+  })
+
+  it('blocks scoped routes, and not the list, while the selection is disabled', async () => {
+    const organization = { ...seeded(), enabled: false, caller_role: 'owner' as const }
+    setSelectedOrganization(organization.id)
+    server.use(discoveryOf(() => [organization]))
+
+    const blocked = renderLayout('/users')
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Organization disabled' })
+    ).toBeVisible()
+    expect(screen.queryByRole('heading', { name: 'Users content' })).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'View organization details' })).toHaveAttribute(
+      'href',
+      `/organizations/${organization.id}`
+    )
+    blocked.unmount()
+
+    renderLayout('/organizations')
+    expect(await screen.findByRole('heading', { name: 'Organization list' })).toBeVisible()
+  })
+
+  it('recovers when a refused request clears the selection', async () => {
+    const organization = seeded()
+    setSelectedOrganization(organization.id)
+    server.use(
+      discoveryOf(() => [organization]),
+      http.get(apiUrl('/users'), () =>
+        HttpResponse.json({ detail: 'Organization access denied' }, { status: 403 })
+      )
+    )
+    const { queryClient } = renderLayout('/')
+    await screen.findByRole('heading', { name: 'Dashboard content' })
+    queryClient.setQueryData(['users', 'previous-organization'], ['cached'])
+
+    await act(async () => {
+      await expect(usersApi.list()).rejects.toThrow('Organization access denied')
+    })
+
+    expect(getSelectedOrganization()).toBeNull()
+    await waitFor(() =>
+      expect(queryClient.getQueryData(['users', 'previous-organization'])).toBeUndefined()
+    )
+    expect(await screen.findByRole('heading', { name: 'Dashboard content' })).toBeVisible()
   })
 })
