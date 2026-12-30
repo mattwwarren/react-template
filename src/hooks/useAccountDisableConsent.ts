@@ -34,6 +34,7 @@ export function useAccountDisableConsent({
   authRef.current = auth
   const mutation = useDisableMyAccount()
   const bindingRef = useRef<Binding | null>(null)
+  const isMountedRef = useRef(false)
   const [binding, setBinding] = useState<Binding | null>(null)
   const [isDispatched, setDispatched] = useState(false)
   const notice = useSyncExternalStore(subscribeConsentNotice, readConsentNotice, readConsentNotice)
@@ -120,18 +121,22 @@ export function useAccountDisableConsent({
       } else if (!active.isCurrent()) {
         const reason = error instanceof Error ? `${error.message} ` : ''
         discard(`${reason}${INVALIDATED_CONSENT}`, active)
+      } else if (!isMountedRef.current && error instanceof Error) {
+        // The menu was remounted while the request was out: its dialog is gone, the notice is not.
+        writeConsentNotice(error.message)
       }
       // Otherwise the dialog stays open and shows the server's explanation.
     }
   }
 
   // Unmounting withdraws consent that has not been sent yet.
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    isMountedRef.current = true
+    return () => {
+      isMountedRef.current = false
       if (!bindingRef.current?.dispatched) bindingRef.current = null
-    },
-    []
-  )
+    }
+  }, [])
 
   useEffect(() => {
     const active = bindingRef.current

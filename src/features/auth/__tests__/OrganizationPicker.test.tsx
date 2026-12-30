@@ -254,6 +254,30 @@ describe('OrganizationPicker', () => {
     )
   })
 
+  it('shows the refusal when discovery settles while the request is out', async () => {
+    const user = userEvent.setup()
+    const explanation = 'Server refuses this account action.'
+    const held = holdDisablePost(() => HttpResponse.json({ detail: explanation }, { status: 409 }))
+    let releaseDiscovery: () => void = () => {}
+    const discovery = new Promise<void>((resolve) => {
+      releaseDiscovery = resolve
+    })
+    // Returning nothing hands the read on to the default handler once released.
+    server.use(http.get(apiUrl('/organizations'), () => discovery))
+    renderWithProviders(<OrganizationPicker onSelect={vi.fn()} />)
+    expect(screen.getByText('Loading organizations...')).toBeVisible()
+
+    await openAccountConfirmation(user)
+    await user.click(screen.getByRole('button', { name: 'Disable my account' }))
+    await waitFor(() => expect(held.posts()).toBe(1))
+    // The loaded picker is a different tree, so the account menu is mounted again.
+    await act(async () => releaseDiscovery())
+    await screen.findByRole('heading', { name: 'Select Organization' })
+    await act(async () => held.release())
+
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(explanation))
+  })
+
   it('closes its own notice with Escape without closing the dialog, which would log out', async () => {
     const user = userEvent.setup()
     const onLogout = vi.fn()
