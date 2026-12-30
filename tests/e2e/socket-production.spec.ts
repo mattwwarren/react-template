@@ -63,6 +63,8 @@ async function buildProduction(): Promise<GeneratedOutput[]> {
   const appEntryPath = fileURLToPath(new URL('../../index.html', import.meta.url))
   const observerEntryPath = fileURLToPath(new URL('./support/socket-options.ts', import.meta.url))
   const environmentKeys = [
+    // Vite derives import.meta.env.DEV from NODE_ENV, not from the build mode.
+    'NODE_ENV',
     'VITE_API_URL',
     'VITE_WS_URL',
     'VITE_USE_MOCKS',
@@ -71,6 +73,7 @@ async function buildProduction(): Promise<GeneratedOutput[]> {
   const previousEnvironment = new Map(
     environmentKeys.map((key) => [key, process.env[key] ?? null] as const)
   )
+  process.env.NODE_ENV = 'production'
   process.env.VITE_API_URL = '/api'
   process.env.VITE_WS_URL = ''
   process.env.VITE_USE_MOCKS = 'true'
