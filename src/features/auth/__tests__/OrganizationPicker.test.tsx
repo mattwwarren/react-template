@@ -205,4 +205,25 @@ describe('OrganizationPicker', () => {
       expect(screen.getByRole('status')).toHaveTextContent('The confirmed account was disabled.')
     )
   })
+
+  it('closes its own notice with Escape without closing the dialog, which would log out', async () => {
+    const user = userEvent.setup()
+    const onLogout = vi.fn()
+    renderWithProviders(<OrganizationPicker onSelect={vi.fn()} onLogout={onLogout} />)
+    await screen.findByRole('heading', { name: 'Select Organization' })
+    await openAccountConfirmation(user)
+    act(() => replaceSessionFromAnotherTab('replacement-actor'))
+    // The picker reloads for the new account, then offers the dialog again.
+    await screen.findByRole('heading', { name: 'Select Organization' })
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(CONSENT_DISCARDED))
+    const account = screen.getByRole('button', { name: /Account menu/ })
+    act(() => account.focus())
+    expect(account).toHaveFocus()
+
+    await user.keyboard('{Escape}')
+
+    expect(screen.getByRole('status')).toBeEmptyDOMElement()
+    expect(screen.getByRole('heading', { name: 'Select Organization' })).toBeVisible()
+    expect(onLogout).not.toHaveBeenCalled()
+  })
 })
