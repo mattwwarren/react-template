@@ -431,10 +431,17 @@ so its cross-template check can run against an unmodified sibling `main`.
 <!-- profile:demo -->
 - Production HTTP requests use configured `VITE_API_URL` when present and
   otherwise keep `/api` on the app origin. The nginx container proxies `/api/`
-  to runtime `API_URL`.
-- Socket.IO URL selection is independent: `VITE_WS_URL` wins over `VITE_API_URL`,
-  then defaults to port `8000` on `localhost`. Set the intended socket endpoint for
-  deployed environments. The connection path is `/ws/socket.io/`.
+  to runtime `API_URL`, an upstream origin.
+- Production Socket.IO uses explicit build-time `VITE_WS_URL` when set. Otherwise
+  it resolves `VITE_API_URL` against the page origin and uses only that origin,
+  selecting the default namespace `/`. The transport path stays `/ws/socket.io/`.
+- The nginx image proxies `/ws/socket.io/` to runtime `API_URL`, preserving the
+  request path, query and session cookies for polling and WebSocket upgrades. The
+  backend must serve that exact path. This location disables access logging so
+  Engine.IO session IDs in query strings are not written to nginx access logs.
+- For sockets hosted outside the nginx upstream, set build-time `VITE_WS_URL`.
+  Allow its origin in deployment CSP `connect-src`, configure credentialed access
+  for the exact app origin, and redact session IDs from gateway and backend logs.
 <!-- profile:end -->
 
 ### OpenAPI export

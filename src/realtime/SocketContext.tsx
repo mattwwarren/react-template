@@ -15,7 +15,10 @@ import {
 } from '@/lib/organization'
 
 const WS_URL =
-  import.meta.env.VITE_WS_URL || import.meta.env.VITE_API_URL || 'http://localhost:8000'
+  import.meta.env.VITE_WS_URL ||
+  (import.meta.env.DEV
+    ? import.meta.env.VITE_API_URL || 'http://localhost:8000'
+    : new URL(import.meta.env.VITE_API_URL || '/api', window.location.origin).origin)
 
 export const SocketContext = createContext<Socket | null>(null)
 
