@@ -66,7 +66,8 @@ export function DeleteConfirmDialog({
           target.focus()
         }}
       >
-        <AlertDialogHeader>
+        {/* The content is a grid: without these an unbroken name widens its column past it. */}
+        <AlertDialogHeader className="min-w-0 break-words">
           <AlertDialogTitle>{title}</AlertDialogTitle>
           <AlertDialogDescription>{description}</AlertDialogDescription>
           {error && (
