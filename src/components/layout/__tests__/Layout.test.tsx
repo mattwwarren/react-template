@@ -7,6 +7,7 @@ import type { Organization } from '@/api/types'
 import { usersApi } from '@/api/users'
 import { createMockProvider, resetMockAuth } from '@/auth/providers/mock'
 import { OrganizationDetailPage } from '@/features/organizations/OrganizationDetailPage'
+import { UsersPage } from '@/features/users/UsersPage'
 import {
   clearSelectedOrganization,
   getSelectedOrganization,
@@ -224,5 +225,57 @@ describe('Layout organization gate', () => {
       expect(queryClient.getQueryData(['users', 'previous-organization'])).toBeUndefined()
     )
     expect(await screen.findByRole('heading', { name: 'Dashboard content' })).toBeVisible()
+  })
+
+  /** The real backend's answer to a tenant route sent without a selection. */
+  function refusedUsers(reads: { count: number }, firstDetail?: string) {
+    return http.get(apiUrl('/users'), () => {
+      reads.count += 1
+      const detail =
+        reads.count === 1 && firstDetail
+          ? firstDetail
+          : 'Organization context required but not provided'
+      return HttpResponse.json({ detail }, { status: 403 })
+    })
+  }
+
+  function renderUsersPage() {
+    return renderWithProviders(
+      <Routes>
+        <Route element={<Layout />}>
+          <Route path="/users" element={<UsersPage />} />
+        </Route>
+      </Routes>,
+      { routerProps: { initialEntries: ['/users'] } }
+    )
+  }
+
+  it('does not repeat a refused read when there was no selection to lose', async () => {
+    const reads = { count: 0 }
+    server.use(refusedUsers(reads))
+
+    renderUsersPage()
+
+    expect(await screen.findByText(/User data unavailable/)).toBeVisible()
+    await act(() => delay(100))
+    expect(reads.count).toBe(1)
+  })
+
+  it('cleans up once when a selection is lost, however the next reads are refused', async () => {
+    const organization = seeded()
+    setSelectedOrganization(organization.id)
+    const reads = { count: 0 }
+    server.use(
+      discoveryOf(() => [organization]),
+      refusedUsers(reads, 'Organization access denied')
+    )
+
+    renderUsersPage()
+
+    await waitFor(() => expect(getSelectedOrganization()).toBeNull())
+    expect(await screen.findByText(/User data unavailable/)).toBeVisible()
+    await act(() => delay(100))
+    // The read that lost the selection, and the one unselected read that follows it.
+    expect(reads.count).toBe(2)
   })
 })

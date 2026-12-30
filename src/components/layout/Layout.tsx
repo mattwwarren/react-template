@@ -48,21 +48,30 @@ export function Layout({ children }: LayoutProps): React.ReactElement {
     if (selectionMissing && !discoveryFetching && !discoveryFailed) clearSelectedOrganization()
   }, [selectionMissing, discoveryFetching, discoveryFailed])
 
+  // The client reports a loss after clearing the selection, and also when nothing was selected.
+  const heldSelectionRef = useRef<string | null>(null)
+  useEffect(() => {
+    if (selectedId) heldSelectionRef.current = selectedId
+  }, [selectedId])
+
   useEffect(() => {
     const handleOrganizationCleared = () => {
-      void (async () => {
-        await queryClient.cancelQueries()
-        for (const key of [
-          ['users'],
-          ['memberships'],
-          ['documents'],
-          organizationKeys.lists(),
-          organizationKeys.details(),
-        ]) {
-          queryClient.removeQueries({ queryKey: key })
-        }
-        await queryClient.invalidateQueries({ queryKey: organizationKeys.discoveries() })
-      })()
+      // Cleaning up with nothing lost would refetch the same refused read without end.
+      if (!heldSelectionRef.current) return
+      heldSelectionRef.current = null
+      // All at once, before React renders the cleared selection: a later removal would also take
+      // the queries that render starts, and leave their pages with neither data nor an error.
+      void queryClient.cancelQueries()
+      for (const key of [
+        ['users'],
+        ['memberships'],
+        ['documents'],
+        organizationKeys.lists(),
+        organizationKeys.details(),
+      ]) {
+        queryClient.removeQueries({ queryKey: key })
+      }
+      void queryClient.invalidateQueries({ queryKey: organizationKeys.discoveries() })
     }
     window.addEventListener('org:cleared', handleOrganizationCleared)
     return () => window.removeEventListener('org:cleared', handleOrganizationCleared)
