@@ -5,6 +5,7 @@ import { expect, test } from './utils/fixtures'
 
 // Acceptance criteria, at 390px with 100-character names that have no spaces:
 // - A confirmation keeps its description and buttons inside the dialog.
+// - The organization pages do not scroll sideways, selected or not.
 
 const NARROW = { width: 390, height: 844 }
 const LONG_NAME = 'Unbroken'.repeat(13).slice(0, 100)
@@ -18,6 +19,11 @@ async function renameSelectedOrganization(page: Page): Promise<void> {
   await expect(page.getByRole('heading', { name: LONG_NAME, level: 1 })).toBeVisible()
   await toastsGone(page)
   await page.setViewportSize(NARROW)
+}
+
+async function expectNoSidewaysScroll(page: Page): Promise<void> {
+  const fits = await page.getByRole('main').evaluate((main) => main.scrollWidth <= main.clientWidth)
+  expect(fits).toBe(true)
 }
 
 async function expectInside(inner: Locator, outer: Locator): Promise<void> {
@@ -47,4 +53,19 @@ test('confirmations naming a long organization stay inside the dialog', async ({
     await page.keyboard.press('Escape')
     await expect(dialog).toHaveCount(0)
   }
+})
+
+test('a long organization name does not widen its pages', async ({ page }) => {
+  await renameSelectedOrganization(page)
+  await capture(page, 'long-name-detail')
+  await expectNoSidewaysScroll(page)
+
+  // The selection is lost without a reload, which would restore the seeded name.
+  await page.evaluate(() => {
+    localStorage.removeItem('selectedOrganizationId')
+    dispatchEvent(new StorageEvent('storage', { key: 'selectedOrganizationId' }))
+  })
+  await expect(page.getByRole('button', { name: 'Select organization', exact: true })).toBeVisible()
+  await capture(page, 'long-name-unselected')
+  await expectNoSidewaysScroll(page)
 })

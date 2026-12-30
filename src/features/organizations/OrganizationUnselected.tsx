@@ -41,7 +41,7 @@ export function OrganizationUnselected({
       <Card>
         <CardHeader>
           <CardTitle className="flex flex-wrap items-center gap-2 break-words">
-            {organization.name}
+            <span className="min-w-0 break-words">{organization.name}</span>
             {disabled && <Badge variant="secondary">Disabled</Badge>}
           </CardTitle>
           <CardDescription>
