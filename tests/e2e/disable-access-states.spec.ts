@@ -199,6 +199,8 @@ test('discarded consent is visible on a narrow screen', async ({ page }) => {
   await expect(message).toBeVisible()
   await expectFits(page, message)
   await capture(page, 'consent-discarded-narrow', { within: 'header' })
+  await setTheme(page, true)
+  await capture(page, 'consent-discarded-narrow-dark', { dark: true, within: 'header' })
   await page.getByRole('button', { name: 'Dismiss' }).click()
   await expect(message).toHaveCount(0)
   await otherPage.close()
@@ -285,6 +287,8 @@ test('the organization picker offers account access with visible messages', asyn
   await expect(retry).toBeVisible()
   await expectFits(page, picker.getByText('Storage is unavailable.'))
   await capture(page, 'picker-logout-failed')
+  await setTheme(page, true)
+  await capture(page, 'picker-logout-failed-dark', { dark: true })
 })
 
 test('the welcome screen offers account access', async ({ page }) => {
@@ -308,4 +312,6 @@ test('the welcome screen offers account access', async ({ page }) => {
   await page.getByRole('button', { name: 'Cancel' }).click()
   await expect(account).toBeFocused()
   await capture(page, 'welcome-account-narrow')
+  await setTheme(page, true)
+  await capture(page, 'welcome-account-narrow-dark', { dark: true })
 })
