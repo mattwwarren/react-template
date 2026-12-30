@@ -9,7 +9,8 @@ describe('useDocuments', () => {
   beforeEach(() => clearSelectedOrganization())
   // Use a real document ID from mock data
   const testDocId = mockDocuments[0]?.id ?? 'test-doc-id'
-  const organizationId = mockOrganizations[0]?.id ?? 'missing-organization'
+  // Not the first: an upload that ignored its target would still land there.
+  const organizationId = mockOrganizations[1]?.id ?? 'missing-organization'
 
   describe('useDocument hook', () => {
     it('returns single document by id', async () => {
