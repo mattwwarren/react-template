@@ -123,26 +123,31 @@ describe('OrganizationAccess', () => {
     expect(screen.getByText('Members unavailable')).toBeVisible()
   })
 
-  it.each([
-    ['admin', 'admin' as MembershipRole],
-    ['member', 'member' as MembershipRole],
-    ['explicit null', null],
-    ['omitted', undefined],
-  ])('hides owner controls for %s caller role', async (_label, callerRole) => {
-    if (!organization) throw new Error('Seeded organization required')
-    const { caller_role: _seeded, ...base } = organization
-    const detail = {
-      ...base,
-      enabled: true,
-      ...(callerRole === undefined ? {} : { caller_role: callerRole }),
-    }
-    if (callerRole === undefined) expect(detail).not.toHaveProperty('caller_role')
-    server.use(http.get(apiUrl('/organizations/:id'), () => HttpResponse.json(detail)))
-    renderDetails()
+  describe.each([true, false])('with enabled: %s', (enabled) => {
+    it.each([
+      ['admin', 'admin' as MembershipRole],
+      ['member', 'member' as MembershipRole],
+      ['explicit null', null],
+      ['omitted', undefined],
+    ])('hides owner controls for %s caller role', async (_label, callerRole) => {
+      if (!organization) throw new Error('Seeded organization required')
+      const { caller_role: _seeded, ...base } = organization
+      const detail = {
+        ...base,
+        enabled,
+        ...(callerRole === undefined ? {} : { caller_role: callerRole }),
+      }
+      if (callerRole === undefined) expect(detail).not.toHaveProperty('caller_role')
+      server.use(http.get(apiUrl('/organizations/:id'), () => HttpResponse.json(detail)))
+      renderDetails()
 
-    await screen.findByRole('heading', { name: organization.name })
-    expect(screen.queryByRole('button', { name: 'Disable organization' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Re-enable organization' })).not.toBeInTheDocument()
+      await screen.findByRole('heading', { name: organization.name })
+      if (!enabled) await screen.findByText('Member access is disabled')
+      expect(screen.queryByRole('button', { name: 'Disable organization' })).not.toBeInTheDocument()
+      expect(
+        screen.queryByRole('button', { name: 'Re-enable organization' })
+      ).not.toBeInTheDocument()
+    })
   })
 
   it('takes the role from the response, not from a member who looks like the signed-in user', async () => {
