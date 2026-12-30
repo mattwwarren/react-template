@@ -99,48 +99,50 @@ export function OrganizationDetailView({
         focusRef={headingRef}
       />
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Organization Information</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <div>
-            <p className="text-sm font-medium text-muted-foreground">Name</p>
-            <p className="break-words">{organization.name}</p>
-          </div>
-          <div>
-            <p className="text-sm font-medium text-muted-foreground">ID</p>
-            <code className="break-all text-xs">{organization.id}</code>
-          </div>
-          <div>
-            <p className="text-sm font-medium text-muted-foreground">Created</p>
-            <p>{new Date(organization.created_at).toLocaleDateString()}</p>
-          </div>
-          <div>
-            <p className="text-sm font-medium text-muted-foreground">Updated</p>
-            <p>{new Date(organization.updated_at).toLocaleDateString()}</p>
-          </div>
-        </CardContent>
-      </Card>
-
-      {organization.enabled && (
+      <div className="grid grid-cols-1 gap-6 md:grid-cols-3">
         <Card>
           <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <Users className="h-5 w-5" />
-              Members
-            </CardTitle>
-            <CardDescription>Users who belong to this organization</CardDescription>
+            <CardTitle>Organization Information</CardTitle>
           </CardHeader>
-          <CardContent>
-            {organization.users ? (
-              <MembersList members={organization.users} />
-            ) : (
-              <p className="text-sm text-muted-foreground">Member list unavailable</p>
-            )}
+          <CardContent className="space-y-4">
+            <div>
+              <p className="text-sm font-medium text-muted-foreground">Name</p>
+              <p className="break-words">{organization.name}</p>
+            </div>
+            <div>
+              <p className="text-sm font-medium text-muted-foreground">ID</p>
+              <code className="break-all text-xs">{organization.id}</code>
+            </div>
+            <div>
+              <p className="text-sm font-medium text-muted-foreground">Created</p>
+              <p>{new Date(organization.created_at).toLocaleDateString()}</p>
+            </div>
+            <div>
+              <p className="text-sm font-medium text-muted-foreground">Updated</p>
+              <p>{new Date(organization.updated_at).toLocaleDateString()}</p>
+            </div>
           </CardContent>
         </Card>
-      )}
+
+        {organization.enabled && (
+          <Card className="min-w-0 md:col-span-2">
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <Users className="h-5 w-5" />
+                Members
+              </CardTitle>
+              <CardDescription>Users who belong to this organization</CardDescription>
+            </CardHeader>
+            <CardContent>
+              {organization.users ? (
+                <MembersList members={organization.users} />
+              ) : (
+                <p className="text-sm text-muted-foreground">Member list unavailable</p>
+              )}
+            </CardContent>
+          </Card>
+        )}
+      </div>
 
       <p role="status" aria-live="polite">
         {status}
