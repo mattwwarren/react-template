@@ -96,6 +96,26 @@ describe('UserDetailPage failed read', () => {
     await waitFor(() => expect(heading).toHaveFocus())
   })
 
+  it('says the user shown is stale when a refresh fails, and recovers on retry', async () => {
+    const user = userEvent.setup()
+    const account = mockUsers[0]
+    if (!account) throw new Error('Seeded user required')
+    const { queryClient } = renderDetails(account.id)
+    const heading = await screen.findByRole('heading', { name: account.name, level: 1 })
+
+    server.use(http.get(apiUrl('/users/:id'), () => refusal('Read failed.'), { once: true }))
+    await act(() => queryClient.invalidateQueries())
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'User details could not be refreshed; showing earlier data: Read failed.'
+    )
+    expect(heading).toBeVisible()
+    await user.click(screen.getByRole('button', { name: 'Retry User details' }))
+
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument())
+    expect(heading).toHaveFocus()
+  })
+
   it('moves focus to the not-found heading when a retry finds no user', async () => {
     const user = userEvent.setup()
     const held = heldReads()

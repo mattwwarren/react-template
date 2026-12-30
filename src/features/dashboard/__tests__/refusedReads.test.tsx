@@ -43,7 +43,9 @@ describe('a refused read', () => {
       const user = userEvent.setup()
       renderWithProviders(<Page />)
 
-      expect(await screen.findByRole('alert')).toHaveTextContent('Insufficient permissions')
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        /data unavailable: Insufficient permissions/
+      )
       expect(screen.queryByText(empty)).not.toBeInTheDocument()
       expect(screen.queryByRole('table')).not.toBeInTheDocument()
 
@@ -67,6 +69,27 @@ describe('a refused read', () => {
     for (const retry of screen.getAllByRole('button', { name: /Retry/ })) await user.click(retry)
     await waitFor(() => expect(screen.queryByText('Unavailable')).not.toBeInTheDocument())
   })
+
+  it.each([
+    ['users', UsersPage, '/users', 'User data'],
+    ['organizations', OrganizationsPage, '/organizations', 'Organization data'],
+    ['dashboard', DashboardPage, '/users', 'User data'],
+  ])(
+    'words a failed refresh of the %s data as stale, not unavailable',
+    async (_name, Page, path, subject) => {
+      const { queryClient } = renderWithProviders(<Page />)
+      await waitFor(() => expect(queryClient.isFetching()).toBe(0))
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+
+      server.use(http.get(apiUrl(path), refused))
+      await act(() => queryClient.invalidateQueries())
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        `${subject} could not be refreshed; showing earlier data: Insufficient permissions`
+      )
+      expect(screen.queryByText('Unavailable')).not.toBeInTheDocument()
+    }
+  )
 
   it.each([
     ['users', UsersPage, '/users', 'Users'],

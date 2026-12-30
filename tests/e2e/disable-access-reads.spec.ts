@@ -80,7 +80,9 @@ test('a loaded detail page is kept when a later read fails', async ({ page }) =>
   await page.getByRole('textbox').fill('Renamed Organization')
   await page.getByRole('button', { name: 'Update Organization' }).click()
 
-  await expect(page.getByRole('alert')).toContainText('Organization details unavailable')
+  await expect(page.getByRole('alert')).toContainText(
+    'Organization details could not be refreshed; showing earlier data'
+  )
   await expect(page.getByText('Organization Information', { exact: true })).toBeVisible()
   // The read was denied, so there is no role left to offer the access action on.
   await expect(page.getByRole('button', { name: 'Disable organization', exact: true })).toHaveCount(

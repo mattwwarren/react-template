@@ -50,7 +50,12 @@ export function OrganizationsPage(): React.ReactElement {
           <CardDescription>A list of all organizations in the system</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
-          <ReadUnavailable subject="Organization data" read={organizations} focusRef={headingRef} />
+          <ReadUnavailable
+            subject="Organization data"
+            read={organizations}
+            isShowingData={data !== undefined}
+            focusRef={headingRef}
+          />
           {(data || !organizations.isError) && (
             <OrganizationsTable
               data={data?.items}

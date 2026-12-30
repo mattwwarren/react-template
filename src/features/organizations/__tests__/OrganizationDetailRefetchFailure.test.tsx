@@ -92,7 +92,9 @@ describe('OrganizationDetailPage when a refetch fails', () => {
     await waitFor(() =>
       expect(toast.success).toHaveBeenCalledWith('Organization updated successfully', undefined)
     )
-    expect(screen.getByRole('alert')).toHaveTextContent('Detail read failed.')
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Organization details could not be refreshed; showing earlier data: Detail read failed.'
+    )
     expect(screen.getByRole('button', { name: 'Disable organization' })).toHaveAttribute(
       'aria-disabled',
       'true'
@@ -225,7 +227,9 @@ describe('OrganizationDetailPage when a refetch fails', () => {
     )
     await act(() => queryClient.invalidateQueries())
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('List read failed.')
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Organization list could not be refreshed; showing earlier data: List read failed.'
+    )
     expect(screen.getByRole('button', { name: 'Select organization' })).toBeVisible()
   })
 })

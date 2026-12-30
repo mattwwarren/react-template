@@ -39,7 +39,12 @@ export function UsersPage(): React.ReactElement {
           <CardDescription>A list of all users in the system</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
-          <ReadUnavailable subject="User data" read={users} focusRef={headingRef} />
+          <ReadUnavailable
+            subject="User data"
+            read={users}
+            isShowingData={data !== undefined}
+            focusRef={headingRef}
+          />
           {(data || !users.isError) && <UsersTable data={data?.items} isLoading={isLoading} />}
           {data && data.pages > 1 && (
             <Pagination total={data.total} page={data.page} size={data.size} pages={data.pages} />

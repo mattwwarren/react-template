@@ -92,7 +92,12 @@ export function OrganizationDetailView({
         </div>
       </div>
 
-      <ReadUnavailable subject="Organization details" read={read} focusRef={headingRef} />
+      <ReadUnavailable
+        subject="Organization details"
+        read={read}
+        isShowingData
+        focusRef={headingRef}
+      />
 
       <Card>
         <CardHeader>

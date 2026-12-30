@@ -41,10 +41,16 @@ export function DashboardPage(): React.ReactElement {
         <StatsCard title="Activity" value={0} icon={Activity} description="Recent actions" />
       </div>
 
-      <ReadUnavailable subject="User data" read={usersQuery} focusRef={headingRef} />
+      <ReadUnavailable
+        subject="User data"
+        read={usersQuery}
+        isShowingData={usersQuery.data !== undefined}
+        focusRef={headingRef}
+      />
       <ReadUnavailable
         subject="Organization data"
         read={organizationsQuery}
+        isShowingData={organizationsQuery.data !== undefined}
         focusRef={headingRef}
       />
 

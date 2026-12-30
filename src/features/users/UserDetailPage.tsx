@@ -5,6 +5,7 @@ import { ApiError } from '@/api'
 import { GateCard } from '@/components/layout/GateCard'
 import { DeleteConfirmDialog } from '@/components/shared'
 import { PageHeading } from '@/components/shared/PageHeading'
+import { ReadUnavailable } from '@/components/shared/ReadUnavailable'
 import { RetryButton } from '@/components/shared/RetryButton'
 import { useHeldRetry } from '@/components/shared/useHeldRetry'
 import { Badge } from '@/components/ui/badge'
@@ -143,6 +144,13 @@ export function UserDetailPage(): React.ReactElement {
           </Button>
         </div>
       </div>
+
+      <ReadUnavailable
+        subject="User details"
+        read={userQuery}
+        isShowingData
+        focusRef={headingRef}
+      />
 
       <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
         <Card>

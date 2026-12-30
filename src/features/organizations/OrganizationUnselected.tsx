@@ -37,7 +37,12 @@ export function OrganizationUnselected({
         <BackToOrganizations />
         <PageHeading ref={headingRef}>Organization details</PageHeading>
       </div>
-      <ReadUnavailable subject="Organization list" read={read} focusRef={headingRef} />
+      <ReadUnavailable
+        subject="Organization list"
+        read={read}
+        isShowingData
+        focusRef={headingRef}
+      />
       <Card>
         <CardHeader>
           <CardTitle className="flex flex-wrap items-center gap-2 break-words">
