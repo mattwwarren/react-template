@@ -198,6 +198,9 @@ describe('OrganizationDetailPage during refetches', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent(explanation)
     await waitFor(() => expect(screen.getByRole('alert')).toHaveFocus())
+    // The replacement's heading does not take focus back from the notice.
+    await screen.findByRole('heading', { name: 'Organization details', level: 1 })
+    expect(screen.getByRole('alert')).toHaveFocus()
     expect(getSelectedOrganization()).toBeNull()
     expect(toast.error).toHaveBeenCalledWith(explanation, undefined)
   })
@@ -217,6 +220,9 @@ describe('OrganizationDetailPage during refetches', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent(explanation)
     await waitFor(() => expect(screen.getByRole('alert')).toHaveFocus())
+    // The replacement's heading does not take focus back from the notice.
+    await screen.findByRole('heading', { name: 'Organization details', level: 1 })
+    expect(screen.getByRole('alert')).toHaveFocus()
     expect(getSelectedOrganization()).toBeNull()
   })
 

@@ -1,4 +1,4 @@
-import { useRef, useState, useSyncExternalStore } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { useParams } from 'react-router-dom'
 import { GateCard } from '@/components/layout/GateCard'
 import { PageHeading } from '@/components/shared/PageHeading'
@@ -15,10 +15,12 @@ function DetailUnavailable({
   retry,
   failureCount,
   fallback,
+  headingRef,
 }: {
   retry: HeldRetry
   failureCount: number
   fallback: string
+  headingRef: React.RefObject<HTMLHeadingElement | null>
 }): React.ReactElement {
   return (
     <GateCard
@@ -26,6 +28,7 @@ function DetailUnavailable({
       description={retry.error instanceof Error ? retry.error.message : fallback}
       isFailure
       announcementKey={failureCount}
+      headingRef={headingRef}
     >
       <RetryButton retry={retry} />
     </GateCard>
@@ -45,6 +48,17 @@ export function OrganizationDetailPage(): React.ReactElement {
   const headingRef = useRef<HTMLHeadingElement>(null)
   const detailRetry = useHeldRetry(detail, headingRef)
   const listRetry = useHeldRetry(discovery, headingRef)
+  // A selection lost under this view takes the focused control with it.
+  const heldIdRef = useRef<string | undefined>(undefined)
+  useEffect(() => {
+    if (selectedId === id) {
+      heldIdRef.current = id
+    } else if (heldIdRef.current === id && headingRef.current) {
+      // Waits for the replacement's heading, which can come after a discovery read.
+      heldIdRef.current = undefined
+      if (document.activeElement === document.body) headingRef.current.focus()
+    }
+  })
 
   if (!id) {
     return <h1 className="text-3xl font-bold">Organization not found</h1>
@@ -69,6 +83,7 @@ export function OrganizationDetailPage(): React.ReactElement {
           retry={listRetry}
           failureCount={discovery.errorUpdateCount}
           fallback="Could not load organizations."
+          headingRef={headingRef}
         />
       )
     }
@@ -104,6 +119,7 @@ export function OrganizationDetailPage(): React.ReactElement {
         retry={detailRetry}
         failureCount={detail.errorUpdateCount}
         fallback="Could not load organization details."
+        headingRef={headingRef}
       />
     )
   }
