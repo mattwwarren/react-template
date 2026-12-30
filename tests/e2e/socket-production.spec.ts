@@ -1,16 +1,65 @@
-import { randomUUID } from 'node:crypto'
+import { readFile } from 'node:fs/promises'
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
+import { extname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { build } from 'vite'
-import { expect, test } from './utils/fixtures'
+import { expect, test as signedInTest } from './utils/fixtures'
 
 // Acceptance criteria:
 // - A signed-in production build with VITE_API_URL=/api and no socket override creates namespace /.
 // - The browser opens its Socket.IO transport against the page origin at /ws/socket.io/.
 // - Mock auth and MSW keep this browser flow independent of a real backend.
 // demo-profile:start
+const test = signedInTest.extend({
+  // The automatic sign-in follows baseURL, so the session belongs to the production origin.
+  baseURL: async ({ browserName: _browserName }, use) => {
+    const server = await serveProductionBuild(await buildProduction())
+    await use(server.origin)
+    await server.close()
+  },
+})
+
 test('production socket defaults to same-origin namespace /', async ({ page }, testInfo) => {
   const origin = new URL(page.url()).origin
-  const assetBase = `/__socket-production-${randomUUID()}/`
+  // The switcher renders only once organizations load, and only MSW can answer that here.
+  await expect(
+    page.getByRole('banner').getByRole('button', { name: /select organization/i })
+  ).toBeVisible()
+  await page.screenshot({
+    path: testInfo.outputPath('socket-production/signed-in.png'),
+    fullPage: true,
+  })
+
+  const namespaces = await page.evaluate(() => window.__socketNamespaces ?? [])
+  expect(
+    namespaces.length,
+    'The production observer must record Socket.IO namespaces'
+  ).toBeGreaterThan(0)
+  expect(namespaces, `Observed Socket.IO namespaces: ${JSON.stringify(namespaces)}`).toContain('/')
+  const websocketUrls = await page.evaluate(() => window.__socketWebSocketUrls ?? [])
+  expect(
+    websocketUrls.length,
+    `Observed browser WebSocket URLs: ${JSON.stringify(websocketUrls)}`
+  ).toBeGreaterThan(0)
+
+  const socketUrl = new URL(websocketUrls[0] ?? '')
+  expect(socketUrl.host).toBe(new URL(origin).host)
+  expect(['ws:', 'wss:']).toContain(socketUrl.protocol)
+  expect(socketUrl.pathname).toBe('/ws/socket.io/')
+})
+// demo-profile:end
+
+type GeneratedOutput = {
+  fileName: string
+  contentType: string
+  body: string | Buffer
+  type: string
+  name?: string
+  isEntry?: boolean
+}
+
+async function buildProduction(): Promise<GeneratedOutput[]> {
   const appEntryPath = fileURLToPath(new URL('../../index.html', import.meta.url))
   const observerEntryPath = fileURLToPath(new URL('./support/socket-options.ts', import.meta.url))
   const environmentKeys = [
@@ -27,12 +76,10 @@ test('production socket defaults to same-origin namespace /', async ({ page }, t
   process.env.VITE_USE_MOCKS = 'true'
   process.env.VITE_AUTH_PROVIDER = 'mock'
 
-  let outputs: GeneratedOutput[]
   try {
     const result = await build({
       configFile: 'vite.config.ts',
       mode: 'production',
-      base: assetBase,
       logLevel: 'silent',
       plugins: [
         {
@@ -76,8 +123,8 @@ test('production socket defaults to same-origin namespace /', async ({ page }, t
             }
 
             const marker = '<!-- socket-production-observer -->'
-            const appScript = `<script type="module" crossorigin src="${assetBase}${app.fileName}"></script>`
-            const observerScript = `<script type="module" crossorigin src="${assetBase}${observer.fileName}"></script>`
+            const appScript = `<script type="module" crossorigin src="/${app.fileName}"></script>`
+            const observerScript = `<script type="module" crossorigin src="/${observer.fileName}"></script>`
             if (!indexHtml.source.includes(marker) || !indexHtml.source.includes(appScript)) {
               throw new Error('Production HTML did not retain the observer marker and app entry')
             }
@@ -93,105 +140,50 @@ test('production socket defaults to same-origin namespace /', async ({ page }, t
         },
       },
     })
-    outputs = generatedOutputs(result)
+    return generatedOutputs(result)
   } finally {
     for (const [key, value] of previousEnvironment) {
       if (value === null) delete process.env[key]
       else process.env[key] = value
     }
   }
+}
 
-  const indexHtml = outputs.find((output) => output.fileName === 'index.html')
-  if (!indexHtml || typeof indexHtml.body !== 'string') {
-    throw new Error('Production build did not emit an HTML entry')
-  }
-  const failedRequests: string[] = []
-  page.on('requestfailed', (request) => {
-    failedRequests.push(
-      `${new URL(request.url()).origin}${new URL(request.url()).pathname}: ${request.failure()?.errorText ?? 'unknown'}`
-    )
-  })
-  page.on('console', (message) => {
-    if (message.type() === 'error') failedRequests.push(`console: ${message.text()}`)
-  })
-
-  await page.evaluate(async () => {
-    const registrations = await navigator.serviceWorker.getRegistrations()
-    await Promise.all(registrations.map((registration) => registration.unregister()))
-  })
-  await page.goto('about:blank')
-  await page.addInitScript(() => {
-    const register = navigator.serviceWorker.register.bind(navigator.serviceWorker)
-    navigator.serviceWorker.register = (scriptURL, options = {}) =>
-      register(scriptURL, { ...options, scope: '/api/' })
-  })
-
-  await page.route(
-    (url) => url.origin === origin && url.pathname === '/',
-    async (route) => {
-      await route.fulfill({
-        status: 200,
-        contentType: indexHtml.contentType,
-        body: indexHtml.body,
-      })
-    }
+// A real server, because requests made by a controlling service worker bypass page.route.
+async function serveProductionBuild(outputs: GeneratedOutput[]) {
+  const files = new Map<string, Pick<GeneratedOutput, 'contentType' | 'body'>>(
+    outputs.map((output) => [`/${output.fileName}`, output])
   )
-  await page.route(
-    (url) => url.origin === origin && url.pathname.startsWith(assetBase),
-    async (route) => {
-      const fileName = new URL(route.request().url()).pathname.slice(assetBase.length)
-      const output = outputs.find((entry) => entry.fileName === fileName)
-      if (!output) {
-        failedRequests.push(`missing production asset: ${fileName ?? '<unknown>'}`)
-        await route.fulfill({ status: 404, body: 'Production asset not found' })
-        return
-      }
-      await route.fulfill({
-        status: 200,
-        contentType: output.contentType,
-        body: output.body,
-      })
-    }
-  )
-
-  await page.goto(origin)
-  try {
-    await expect(page.getByRole('banner')).toBeVisible()
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error)
-    throw new Error(`${message}\nFailed requests: ${failedRequests.join(', ') || '<none>'}`)
-  }
-  await page.screenshot({
-    path: testInfo.outputPath('socket-production/signed-in.png'),
-    fullPage: true,
+  files.set('/mockServiceWorker.js', {
+    contentType: 'text/javascript',
+    body: await readFile(new URL('../../public/mockServiceWorker.js', import.meta.url)),
   })
 
-  const namespaces = await page.evaluate(() => window.__socketNamespaces ?? [])
-  expect(
-    namespaces.length,
-    'The production observer must record Socket.IO namespaces'
-  ).toBeGreaterThan(0)
-  expect(namespaces, `Observed Socket.IO namespaces: ${JSON.stringify(namespaces)}`).toContain('/')
-  const websocketUrls = await page.evaluate(() => window.__socketWebSocketUrls ?? [])
-  expect(
-    websocketUrls.length,
-    `Observed browser WebSocket URLs: ${JSON.stringify(websocketUrls)}`
-  ).toBeGreaterThan(0)
+  const server = createServer((request, response) => {
+    const { pathname } = new URL(request.url ?? '/', 'http://127.0.0.1')
+    // There is no backend: only application routes fall back to the SPA entry.
+    const isRoute = extname(pathname) === '' && !/^\/(api|ws)\//.test(pathname)
+    const file = files.get(pathname) ?? (isRoute ? files.get('/index.html') : undefined)
+    if (!file) {
+      response.writeHead(404).end()
+      return
+    }
+    response.writeHead(200, { 'content-type': file.contentType }).end(file.body)
+  })
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject)
+    server.listen(0, '127.0.0.1', resolve)
+  })
+  const { port } = server.address() as AddressInfo
 
-  const socketUrl = new URL(websocketUrls[0] ?? '')
-  expect(socketUrl.host).toBe(new URL(origin).host)
-  expect(['ws:', 'wss:']).toContain(socketUrl.protocol)
-  expect(socketUrl.pathname).toBe('/ws/socket.io/')
-})
-// demo-profile:end
-
-type GeneratedOutput = {
-  fileName: string
-  contentType: string
-  body: string | Buffer
-  type: string
-  name?: string
-  isEntry?: boolean
+  return {
+    origin: `http://127.0.0.1:${port}`,
+    close: () =>
+      new Promise((resolve) => {
+        server.close(resolve)
+        server.closeAllConnections()
+      }),
+  }
 }
 
 function generatedOutputs(result: unknown): GeneratedOutput[] {
