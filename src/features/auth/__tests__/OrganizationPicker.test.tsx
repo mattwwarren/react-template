@@ -174,6 +174,54 @@ describe('OrganizationPicker', () => {
     await waitFor(() => expect(onSelect).toHaveBeenCalledExactlyOnceWith(organization.id))
   })
 
+  it.each([
+    ['the organization select', 2, () => screen.getByRole('combobox', { name: /Select organiz/ })],
+    ['the welcome title', 0, () => screen.getByText('Welcome!')],
+    ['the selection notice', 1, () => screen.getByText(/^Selecting /).parentElement],
+  ])('holds a retried failure with its focus, then moves to %s', async (_name, count, target) => {
+    const user = userEvent.setup()
+    let release: (response: Response) => void = () => {}
+    let reads = 0
+    server.use(
+      http.get(apiUrl('/organizations'), () => {
+        reads += 1
+        if (reads === 1) return HttpResponse.json({ detail: 'First refusal.' }, { status: 403 })
+        return new Promise<Response>((resolve) => {
+          release = resolve
+        })
+      })
+    )
+    renderWithProviders(<OrganizationPicker onSelect={vi.fn()} />)
+    expect(await screen.findByRole('alert')).toHaveTextContent('First refusal.')
+    await user.click(screen.getByRole('button', { name: 'Retry' }))
+
+    const pending = screen.getByRole('button', { name: 'Retrying...' })
+    expect(pending).toHaveAttribute('aria-disabled', 'true')
+    expect(pending).toHaveFocus()
+    expect(screen.getByRole('alert')).toHaveTextContent('First refusal.')
+    await waitFor(() => expect(reads).toBe(2))
+    await act(async () =>
+      release(HttpResponse.json({ detail: 'Second refusal.' }, { status: 403 }))
+    )
+
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Second refusal.'))
+    const retry = await screen.findByRole('button', { name: 'Retry' })
+    expect(retry).toBe(pending)
+    expect(retry).toHaveFocus()
+    await user.click(retry)
+    await waitFor(() => expect(reads).toBe(3))
+    const items = mockOrganizations.slice(0, count).map((organization) => ({
+      ...organization,
+      enabled: true,
+      caller_role: 'member',
+    }))
+    await act(async () =>
+      release(HttpResponse.json({ items, total: count, page: 1, size: 100, pages: 1 }))
+    )
+
+    await waitFor(() => expect(target()).toHaveFocus())
+  })
+
   async function openPickerConfirmation(user: ReturnType<typeof userEvent.setup>) {
     renderWithProviders(<OrganizationPicker onSelect={vi.fn()} />)
     await screen.findByRole('heading', { name: 'Select Organization' })

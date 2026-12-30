@@ -1,7 +1,9 @@
-import { useEffect, useRef, useState } from 'react'
+import { type Ref, useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '@/auth'
 import { LoadingSpinner, UserMenu } from '@/components/shared'
+import { RetryButton } from '@/components/shared/RetryButton'
+import { type HeldRetry, useHeldRetry } from '@/components/shared/useHeldRetry'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -19,6 +21,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { useOrganizationDiscovery } from '@/hooks/useOrganizations'
+import { cn } from '@/lib/utils'
 import { WelcomePage } from './WelcomePage'
 
 interface OrganizationPickerProps {
@@ -28,11 +31,14 @@ interface OrganizationPickerProps {
   onLogout?: () => void
 }
 
+/** A retry can land here once the organizations arrive, so it takes focus. */
+const FOCUS_TARGET = 'rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring'
+
 // Centralized loading component (review fix #7)
-function CenteredLoading({ message }: { message?: string }) {
+function CenteredLoading({ message, ref }: { message?: string; ref?: Ref<HTMLDivElement> }) {
   return (
     <div className="flex min-h-screen items-center justify-center">
-      <div className="text-center">
+      <div ref={ref} tabIndex={-1} className={cn('text-center', FOCUS_TARGET)}>
         <LoadingSpinner />
         {message && <p className="mt-4 text-sm text-muted-foreground">{message}</p>}
       </div>
@@ -41,13 +47,18 @@ function CenteredLoading({ message }: { message?: string }) {
 }
 
 // Error display component (review fix #2)
-function ErrorDisplay({ error, onRetry }: { error: Error; onRetry: () => void }) {
+function ErrorDisplay({ retry, failureCount }: { retry: HeldRetry; failureCount: number }) {
   return (
     <div className="flex min-h-screen items-center justify-center">
       <div className="space-y-4 text-center">
-        <p className="text-destructive-text">Failed to load organizations</p>
-        <p className="text-sm text-muted-foreground">{error.message}</p>
-        <Button onClick={onRetry}>Retry</Button>
+        {/* Keyed so a repeated failure is announced again. */}
+        <div key={failureCount} role="alert" className="space-y-4">
+          <p className="text-destructive-text">Failed to load organizations</p>
+          <p className="text-sm text-muted-foreground">
+            {retry.error instanceof Error ? retry.error.message : 'Request failed.'}
+          </p>
+        </div>
+        <RetryButton retry={retry} />
       </div>
     </div>
   )
@@ -66,7 +77,11 @@ export function OrganizationPicker({
   const autoSelectedRef = useRef(false)
   const wasAuthenticatedRef = useRef(false)
   const [selectedOrgId, setSelectedOrgId] = useState<string>('')
-  const { data: organizations, isLoading, isError, error, refetch } = useOrganizationDiscovery()
+  const discovery = useOrganizationDiscovery()
+  const { data: organizations, isLoading, isError } = discovery
+  // The select needs no ref: the dialog focuses it as it opens.
+  const targetRef = useRef<HTMLDivElement>(null)
+  const retry = useHeldRetry(discovery, targetRef)
 
   useEffect(() => {
     if (auth.isAuthenticated) {
@@ -84,6 +99,16 @@ export function OrganizationPicker({
     }
   }, [organizations, onSelect])
 
+  // Checked first: while a retry runs, the query is back to pending and must not replace this.
+  if (retry.isRetrying || isError) {
+    return (
+      <>
+        <AccountControl />
+        <ErrorDisplay retry={retry} failureCount={discovery.errorUpdateCount} />
+      </>
+    )
+  }
+
   if (isLoading) {
     return (
       <>
@@ -93,24 +118,15 @@ export function OrganizationPicker({
     )
   }
 
-  if (isError) {
-    return (
-      <>
-        <AccountControl />
-        <ErrorDisplay error={error as Error} onRetry={() => void refetch()} />
-      </>
-    )
-  }
-
   if (!organizations || organizations.length === 0) {
-    return <WelcomePage />
+    return <WelcomePage titleRef={targetRef} />
   }
 
   if (organizations.length === 1 && organizations[0]?.enabled) {
     return (
       <>
         <AccountControl />
-        <CenteredLoading message={`Selecting ${organizations[0].name}...`} />
+        <CenteredLoading ref={targetRef} message={`Selecting ${organizations[0].name}...`} />
       </>
     )
   }

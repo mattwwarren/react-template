@@ -124,6 +124,24 @@ test('a failed first access check offers a retry that keeps focus', async ({ pag
   await retryTwice(page, 'gate', page.getByRole('main'))
 })
 
+test('a failed picker read offers a retry that keeps focus', async ({ page }) => {
+  test.slow()
+  await page.evaluate(() => {
+    localStorage.removeItem('selectedOrganizationId')
+    history.replaceState({}, '', '/auth/callback?aal=aal1')
+  })
+  await failRequestsAfterReload(page, {
+    method: 'GET',
+    path: '/api/organizations',
+    query: 'size=100',
+    ...REFUSED,
+  })
+  await expect(page.getByRole('alert')).toContainText(REFUSED.detail)
+  await captureBothThemes(page, 'picker-unavailable')
+
+  await retryTwice(page, 'picker', page.getByRole('combobox', { name: 'Select organization' }))
+})
+
 test('a refused disable that costs the selection says why', async ({ page }) => {
   const { href, id } = await selectOrganization(page)
   await page.locator(`a[href="${href}"]`).click()
