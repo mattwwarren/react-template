@@ -9,7 +9,11 @@ import {
   type PaginationParams,
 } from '@/api'
 import { useAuth } from '@/auth'
-import { getSelectedOrganization, subscribeSelectedOrganization } from '@/lib/organization'
+import {
+  clearSelectedOrganization,
+  getSelectedOrganization,
+  subscribeSelectedOrganization,
+} from '@/lib/organization'
 import { documentKeys } from './useDocuments'
 import { membershipKeys } from './useMemberships'
 
@@ -197,6 +201,9 @@ export function useDeleteOrganization() {
       const previousOrg = queryClient.getQueryData<Organization>(key)
       queryClient.removeQueries({ queryKey: key })
       return { previousOrg, key }
+    },
+    onSuccess: (_data, id) => {
+      if (getSelectedOrganization() === id) clearSelectedOrganization()
     },
     onError: (_error, _id, context) => {
       if (context?.previousOrg) queryClient.setQueryData(context.key, context.previousOrg)

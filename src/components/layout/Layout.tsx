@@ -4,7 +4,11 @@ import { Link, Outlet, useLocation } from 'react-router-dom'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { organizationKeys, useOrganizationDiscovery } from '@/hooks/useOrganizations'
-import { getSelectedOrganization, subscribeSelectedOrganization } from '@/lib/organization'
+import {
+  clearSelectedOrganization,
+  getSelectedOrganization,
+  subscribeSelectedOrganization,
+} from '@/lib/organization'
 import { Header } from './Header'
 import { Sidebar } from './Sidebar'
 
@@ -23,6 +27,7 @@ export function Layout({ children }: LayoutProps): React.ReactElement {
   const {
     data: organizations,
     isLoading: discoveryLoading,
+    isFetching: discoveryFetching,
     isError: discoveryFailed,
     error: discoveryError,
     refetch,
@@ -30,6 +35,14 @@ export function Layout({ children }: LayoutProps): React.ReactElement {
   const selectedOrganization = organizations?.find((organization) => organization.id === selectedId)
   const isRecoveryRoute =
     selectedId !== null && location.pathname === `/organizations/${selectedId}`
+
+  // Deleted, or disabled for this member: nothing can be requested for it any more.
+  const selectionMissing =
+    selectedId !== null && organizations !== undefined && !selectedOrganization
+
+  useEffect(() => {
+    if (selectionMissing && !discoveryFetching && !discoveryFailed) clearSelectedOrganization()
+  }, [selectionMissing, discoveryFetching, discoveryFailed])
 
   useEffect(() => {
     const handleOrganizationCleared = () => {
@@ -52,7 +65,7 @@ export function Layout({ children }: LayoutProps): React.ReactElement {
   }, [queryClient])
 
   const content =
-    selectedId && discoveryLoading ? (
+    (selectedId && discoveryLoading) || (selectionMissing && !discoveryFailed) ? (
       <Card>
         <CardHeader>
           <CardTitle>Checking organization access</CardTitle>
@@ -72,13 +85,6 @@ export function Layout({ children }: LayoutProps): React.ReactElement {
         <CardContent>
           <Button onClick={() => void refetch()}>Retry</Button>
         </CardContent>
-      </Card>
-    ) : selectedId && !selectedOrganization ? (
-      <Card>
-        <CardHeader>
-          <CardTitle>Selected organization unavailable</CardTitle>
-          <CardDescription>Choose an organization again from the header.</CardDescription>
-        </CardHeader>
       </Card>
     ) : selectedOrganization?.enabled === false && !isRecoveryRoute ? (
       <Card>

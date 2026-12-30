@@ -86,16 +86,14 @@ const OrganizationActions = memo(function OrganizationActions({
   const deleteMutation = useDeleteOrganization()
   const toast = useToast()
 
-  const handleDelete = (): void => {
-    deleteMutation.mutate(organization.id, {
-      onSuccess: () => {
-        toast.success('Organization deleted successfully')
-        setIsDeleteOpen(false)
-      },
-      onError: (error) => {
-        toast.error(error.message)
-      },
-    })
+  const handleDelete = async (): Promise<void> => {
+    try {
+      await deleteMutation.mutateAsync(organization.id)
+      toast.success('Organization deleted successfully')
+      setIsDeleteOpen(false)
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Could not delete organization')
+    }
   }
 
   return (

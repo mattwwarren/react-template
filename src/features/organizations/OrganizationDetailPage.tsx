@@ -88,15 +88,15 @@ export function OrganizationDetailPage(): React.ReactElement {
     )
   }, [detail.data, disableMutation.error, isDisableOpen])
 
-  const handleDelete = (): void => {
+  const handleDelete = async (): Promise<void> => {
     if (!id) return
-    deleteMutation.mutate(id, {
-      onSuccess: () => {
-        toast.success('Organization deleted successfully')
-        navigate('/organizations')
-      },
-      onError: (error) => toast.error(error.message),
-    })
+    try {
+      await deleteMutation.mutateAsync(id)
+      toast.success('Organization deleted successfully')
+      navigate('/organizations')
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Could not delete organization')
+    }
   }
 
   const handleDisable = async (): Promise<void> => {
