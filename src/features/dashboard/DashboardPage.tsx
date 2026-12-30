@@ -1,4 +1,6 @@
 import { Activity, Building2, FileText, Users } from 'lucide-react'
+import { useRef } from 'react'
+import { PageHeading } from '@/components/shared/PageHeading'
 import { ReadUnavailable } from '@/components/shared/ReadUnavailable'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { useOrganizations, useUsers } from '@/hooks'
@@ -9,11 +11,12 @@ export function DashboardPage(): React.ReactElement {
   // This avoids fetching unnecessary user/org objects for dashboard stats
   const usersQuery = useUsers({ page: 1, size: 1 })
   const organizationsQuery = useOrganizations({ page: 1, size: 1 })
+  const headingRef = useRef<HTMLHeadingElement>(null)
 
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-3xl font-bold tracking-tight">Dashboard</h1>
+        <PageHeading ref={headingRef}>Dashboard</PageHeading>
         <p className="text-muted-foreground">Overview of your application</p>
       </div>
 
@@ -38,20 +41,12 @@ export function DashboardPage(): React.ReactElement {
         <StatsCard title="Activity" value={0} icon={Activity} description="Recent actions" />
       </div>
 
-      {usersQuery.isError && (
-        <ReadUnavailable
-          subject="User data"
-          error={usersQuery.error}
-          onRetry={() => void usersQuery.refetch()}
-        />
-      )}
-      {organizationsQuery.isError && (
-        <ReadUnavailable
-          subject="Organization data"
-          error={organizationsQuery.error}
-          onRetry={() => void organizationsQuery.refetch()}
-        />
-      )}
+      <ReadUnavailable subject="User data" read={usersQuery} focusRef={headingRef} />
+      <ReadUnavailable
+        subject="Organization data"
+        read={organizationsQuery}
+        focusRef={headingRef}
+      />
 
       <div className="grid gap-4 md:grid-cols-2">
         <Card>

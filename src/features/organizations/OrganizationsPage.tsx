@@ -1,7 +1,8 @@
 import { Plus } from 'lucide-react'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { Pagination } from '@/components/shared'
+import { PageHeading } from '@/components/shared/PageHeading'
 import { ReadUnavailable } from '@/components/shared/ReadUnavailable'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -18,12 +19,13 @@ export function OrganizationsPage(): React.ReactElement {
   const { data, isLoading } = organizations
   const [isCreateOpen, setIsCreateOpen] = useState(false)
   const isSelectionDisabled = useIsSelectionDisabled()
+  const headingRef = useRef<HTMLHeadingElement>(null)
 
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-3xl font-bold tracking-tight">Organizations</h1>
+          <PageHeading ref={headingRef}>Organizations</PageHeading>
           <p className="text-muted-foreground">Manage organizations and their members</p>
         </div>
         <Button
@@ -48,13 +50,7 @@ export function OrganizationsPage(): React.ReactElement {
           <CardDescription>A list of all organizations in the system</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
-          {organizations.isError && (
-            <ReadUnavailable
-              subject="Organization data"
-              error={organizations.error}
-              onRetry={() => void organizations.refetch()}
-            />
-          )}
+          <ReadUnavailable subject="Organization data" read={organizations} focusRef={headingRef} />
           {(data || !organizations.isError) && (
             <OrganizationsTable
               data={data?.items}

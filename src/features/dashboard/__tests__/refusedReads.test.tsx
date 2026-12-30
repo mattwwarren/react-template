@@ -68,6 +68,55 @@ describe('a refused read', () => {
     await waitFor(() => expect(screen.queryByText('Unavailable')).not.toBeInTheDocument())
   })
 
+  it.each([
+    ['users', UsersPage, '/users', 'Users'],
+    ['organizations', OrganizationsPage, '/organizations', 'Organizations'],
+    ['dashboard', DashboardPage, '/users', 'Dashboard'],
+  ])(
+    'keeps focus on the %s retry while it runs, then moves it to the page',
+    async (_name, Page, path, title) => {
+      let release: (response: Response) => void = () => {}
+      let reads = 0
+      server.use(
+        http.get(apiUrl(path), ({ request }) => {
+          // Discovery shares the organizations path: leave it to the default handler.
+          if (new URL(request.url).searchParams.get('size') === '100') return undefined
+          reads += 1
+          if (reads === 1) return refused()
+          return new Promise<Response>((resolve) => {
+            release = resolve
+          })
+        })
+      )
+      const user = userEvent.setup()
+      renderWithProviders(<Page />)
+      await user.click(await screen.findByRole('button', { name: /^Retry / }))
+
+      const pending = screen.getByRole('button', { name: /^Retrying/ })
+      expect(pending).toHaveTextContent('Retrying...')
+      expect(pending).toHaveAttribute('aria-disabled', 'true')
+      expect(pending).toHaveFocus()
+      await user.keyboard('{Enter}')
+      await waitFor(() => expect(reads).toBe(2))
+      await act(async () => release(refused()))
+
+      const retry = await screen.findByRole('button', { name: /^Retry / })
+      expect(retry).toBe(pending)
+      expect(retry).toHaveFocus()
+
+      await user.click(retry)
+      await waitFor(() => expect(reads).toBe(3))
+      await act(async () =>
+        release(HttpResponse.json({ items: [], total: 0, page: 1, size: 1, pages: 0 }))
+      )
+
+      await waitFor(() =>
+        expect(screen.queryByRole('button', { name: /^Retry/ })).not.toBeInTheDocument()
+      )
+      expect(screen.getByRole('heading', { name: title, level: 1 })).toHaveFocus()
+    }
+  )
+
   it('gates changes while the selected organization is disabled', async () => {
     const disabled = { ...organization, enabled: false, caller_role: 'owner' as const }
     const other = mockOrganizations[1]

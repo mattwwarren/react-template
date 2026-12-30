@@ -1,7 +1,8 @@
 import { Plus } from 'lucide-react'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { Pagination } from '@/components/shared'
+import { PageHeading } from '@/components/shared/PageHeading'
 import { ReadUnavailable } from '@/components/shared/ReadUnavailable'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -17,12 +18,13 @@ export function UsersPage(): React.ReactElement {
   const users = useUsers({ page, size })
   const { data, isLoading } = users
   const [isCreateOpen, setIsCreateOpen] = useState(false)
+  const headingRef = useRef<HTMLHeadingElement>(null)
 
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-3xl font-bold tracking-tight">Users</h1>
+          <PageHeading ref={headingRef}>Users</PageHeading>
           <p className="text-muted-foreground">Manage user accounts</p>
         </div>
         <Button onClick={() => setIsCreateOpen(true)}>
@@ -37,13 +39,7 @@ export function UsersPage(): React.ReactElement {
           <CardDescription>A list of all users in the system</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
-          {users.isError && (
-            <ReadUnavailable
-              subject="User data"
-              error={users.error}
-              onRetry={() => void users.refetch()}
-            />
-          )}
+          <ReadUnavailable subject="User data" read={users} focusRef={headingRef} />
           {(data || !users.isError) && <UsersTable data={data?.items} isLoading={isLoading} />}
           {data && data.pages > 1 && (
             <Pagination total={data.total} page={data.page} size={data.size} pages={data.pages} />
