@@ -120,17 +120,31 @@ async function login(): Promise<void> {
   }
 }
 
-async function logout(): Promise<void> {
+async function logout(expectedActorId?: string): Promise<void> {
   try {
-    const { signOut } = await import('aws-amplify/auth')
+    const { fetchAuthSession, signOut } = await import('aws-amplify/auth')
+    if (expectedActorId) {
+      const current = (await fetchAuthSession()) as AuthSession
+      const actorId = current.tokens?.idToken?.payload.sub
+      const storedActorId = store.getSnapshot().user?.id
+      if (actorId !== expectedActorId || (storedActorId && storedActorId !== expectedActorId))
+        return
+    }
     await signOut()
     store.setUser(null)
-  } catch {
+  } catch (error) {
     // Fallback: redirect to Cognito logout manually
     const config = getCognitoConfig()
     if (config.domain) {
       const returnTo = encodeURIComponent(window.location.origin)
+      store.setUser(null)
       window.location.href = `https://${config.domain}/logout?client_id=${config.userPoolClientId}&logout_uri=${returnTo}`
+      return
+    }
+    const actorId = store.getSnapshot().user?.id
+    if (expectedActorId && actorId === expectedActorId) {
+      store.setState({ error: 'Sign out could not be completed.', isLoading: false })
+      throw error instanceof Error ? error : new Error('Sign out could not be completed.')
     }
     store.setUser(null)
   }
@@ -195,10 +209,29 @@ export function createCognitoProvider(): AuthProviderImplementation {
     }
   }
 
+  const readActorId = async (): Promise<string | null> => {
+    const before = store.getSnapshot()
+    if (before.isLoading || !before.user) return null
+    const { fetchAuthSession } = await import('aws-amplify/auth')
+    let session: AuthSession
+    try {
+      session = (await fetchAuthSession()) as AuthSession
+    } catch (error) {
+      if (error instanceof Error && error.message.includes('No current user')) return null
+      throw error
+    }
+    const subject = session.tokens?.idToken?.payload.sub
+    const after = store.getSnapshot()
+    return subject && subject === before.user.id && !after.isLoading && after.user?.id === subject
+      ? subject
+      : null
+  }
+
   return {
     useAuthState,
     login,
     logout,
+    readActorId,
   }
 }
 

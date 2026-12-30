@@ -1,5 +1,6 @@
 import type { FrontendApi, Session } from '@ory/client-fetch'
 import { clearSelectedOrganization } from '@/lib/organization'
+import { createUncachedOryClient } from '../oryActivation'
 import { getOryConfig, isLocalOryMode, OryConfigError } from '../oryConfig'
 import type { AuthProviderImplementation, AuthState } from '../types'
 import { createExternalAuthStore } from './createExternalStore'
@@ -127,17 +128,30 @@ async function login(): Promise<void> {
   window.location.href = `${config.sdkUrl}/self-service/login/browser?return_to=${returnTo}`
 }
 
-async function logout(): Promise<void> {
+async function logout(expectedActorId?: string): Promise<void> {
+  const actorBeforeLogout = store.getSnapshot().user?.id
+  if (expectedActorId && actorBeforeLogout && actorBeforeLogout !== expectedActorId) return
   const generation = ++sessionGeneration
-  store.setState({ user: null, isLoading: true, error: null })
+  store.setState({ isLoading: true, error: null })
   clearSelectedOrganization()
 
   try {
     const client = await createOryClient()
     if (generation !== sessionGeneration) return
     if (!client) {
-      store.setState({ user: null, isLoading: false, error: 'Sign out could not be completed.' })
+      store.setState({
+        user: actorBeforeLogout ? store.getSnapshot().user : null,
+        isLoading: false,
+        error: 'Sign out could not be completed.',
+      })
       return
+    }
+    if (expectedActorId) {
+      const session = userFromSession(await client.toSession())
+      if (generation !== sessionGeneration || session?.id !== expectedActorId) {
+        store.setState({ isLoading: false })
+        return
+      }
     }
 
     const { logout_url } = await client.createBrowserLogoutFlow()
@@ -147,7 +161,12 @@ async function logout(): Promise<void> {
   } catch {
     if (generation !== sessionGeneration) return
     console.error('Ory logout failed')
-    store.setState({ user: null, isLoading: false, error: 'Sign out could not be completed.' })
+    store.setState({
+      ...(expectedActorId ? {} : { user: null }),
+      isLoading: false,
+      error: 'Sign out could not be completed.',
+    })
+    if (expectedActorId) throw new Error('Sign out could not be completed.')
   }
 }
 
@@ -178,10 +197,25 @@ export function createOryProvider(): AuthProviderImplementation {
     }
   }
 
+  const readActorId = async (): Promise<string | null> => {
+    const before = store.getSnapshot()
+    if (before.isLoading || !before.user) return null
+
+    const session = await (await createUncachedOryClient()).toSession()
+    const verifiedUser = userFromSession(session)
+    const after = store.getSnapshot()
+    return verifiedUser?.id === before.user.id &&
+      !after.isLoading &&
+      after.user?.id === before.user.id
+      ? before.user.id
+      : null
+  }
+
   return {
     useAuthState,
     login,
     logout,
+    readActorId,
   }
 }
 

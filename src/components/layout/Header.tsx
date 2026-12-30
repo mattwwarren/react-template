@@ -27,7 +27,7 @@ export function Header(): React.ReactElement {
       <div className="flex-1" />
 
       {/* Organization switcher and user menu */}
-      <div className="flex items-center gap-4">
+      <div className="flex min-w-0 items-center gap-2 md:gap-4">
         <OrganizationSwitcher />
         <UserMenu />
       </div>

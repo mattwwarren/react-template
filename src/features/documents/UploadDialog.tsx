@@ -28,7 +28,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { useOrganizations, useToast, useUploadDocument } from '@/hooks'
+import { useOrganizationDiscovery, useToast, useUploadDocument } from '@/hooks'
 
 const uploadSchema = z.object({
   organizationId: z.string().min(1, 'Organization is required'),
@@ -45,10 +45,7 @@ export function UploadDialog({ open, onOpenChange }: UploadDialogProps): React.R
   const toast = useToast()
   const fileInputRef = useRef<HTMLInputElement>(null)
   const fileInputId = useId()
-  const { data: orgsData, isLoading: orgsLoading } = useOrganizations({
-    page: 1,
-    size: 100,
-  })
+  const { data: organizations, isLoading: orgsLoading } = useOrganizationDiscovery()
   const uploadMutation = useUploadDocument()
 
   const form = useForm<UploadFormData>({
@@ -62,6 +59,17 @@ export function UploadDialog({ open, onOpenChange }: UploadDialogProps): React.R
     (event: React.FormEvent<HTMLFormElement>): void => {
       event.preventDefault()
       void form.handleSubmit((data: UploadFormData) => {
+        const target = organizations?.find(
+          (organization) => organization.id === data.organizationId
+        )
+        if (!target?.enabled) {
+          toast.error(
+            target
+              ? 'Disabled organizations cannot receive uploads.'
+              : 'Select an available organization.'
+          )
+          return
+        }
         const files = fileInputRef.current?.files
         if (!files || files.length === 0) {
           toast.error('Please select a file')
@@ -92,7 +100,7 @@ export function UploadDialog({ open, onOpenChange }: UploadDialogProps): React.R
         )
       })()
     },
-    [toast, uploadMutation, onOpenChange, form]
+    [toast, uploadMutation, onOpenChange, form, organizations]
   )
 
   return (
@@ -121,9 +129,10 @@ export function UploadDialog({ open, onOpenChange }: UploadDialogProps): React.R
                       </SelectTrigger>
                     </FormControl>
                     <SelectContent className="max-h-[var(--radix-select-content-available-height)]">
-                      {orgsData?.items.map((org) => (
-                        <SelectItem key={org.id} value={org.id}>
+                      {organizations?.map((org) => (
+                        <SelectItem key={org.id} value={org.id} disabled={!org.enabled}>
                           {org.name}
+                          {org.enabled ? '' : ' (Disabled)'}
                         </SelectItem>
                       ))}
                     </SelectContent>

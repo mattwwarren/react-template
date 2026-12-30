@@ -6,8 +6,8 @@ import { StatsCard } from './StatsCard'
 export function DashboardPage(): React.ReactElement {
   // Fetch minimal data (page: 1, size: 1) - we only need the total count from the response
   // This avoids fetching unnecessary user/org objects for dashboard stats
-  const { data: usersData, isLoading: usersLoading } = useUsers({ page: 1, size: 1 })
-  const { data: orgsData, isLoading: orgsLoading } = useOrganizations({ page: 1, size: 1 })
+  const usersQuery = useUsers({ page: 1, size: 1 })
+  const organizationsQuery = useOrganizations({ page: 1, size: 1 })
 
   return (
     <div className="space-y-6">
@@ -19,21 +19,29 @@ export function DashboardPage(): React.ReactElement {
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
         <StatsCard
           title="Total Users"
-          value={usersData?.total}
+          value={usersQuery.data?.total}
           icon={Users}
           description="Active users in the system"
-          isLoading={usersLoading}
+          isLoading={usersQuery.isLoading}
         />
         <StatsCard
-          title="Organizations"
-          value={orgsData?.total}
+          title="Discoverable organizations"
+          value={organizationsQuery.data?.total}
           icon={Building2}
-          description="Active organizations"
-          isLoading={orgsLoading}
+          description="Includes disabled organizations available to owners"
+          isLoading={organizationsQuery.isLoading}
         />
         <StatsCard title="Documents" value={0} icon={FileText} description="Uploaded documents" />
         <StatsCard title="Activity" value={0} icon={Activity} description="Recent actions" />
       </div>
+
+      {(usersQuery.isError || organizationsQuery.isError) && (
+        <p role="alert" className="text-sm text-destructive-text">
+          {usersQuery.isError
+            ? `User data unavailable: ${usersQuery.error instanceof Error ? usersQuery.error.message : 'Request failed.'}`
+            : `Organization data unavailable: ${organizationsQuery.error instanceof Error ? organizationsQuery.error.message : 'Request failed.'}`}
+        </p>
+      )}
 
       <div className="grid gap-4 md:grid-cols-2">
         <Card>

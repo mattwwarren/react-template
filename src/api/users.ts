@@ -20,4 +20,6 @@ export const usersApi = {
     }),
 
   delete: (id: string) => fetchApi<void>(`/users/${id}`, { method: 'DELETE' }),
+
+  disableMe: () => fetchApi<void>('/users/me/disable', { method: 'POST' }),
 }

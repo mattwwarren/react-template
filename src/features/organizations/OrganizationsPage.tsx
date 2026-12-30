@@ -13,7 +13,8 @@ export function OrganizationsPage(): React.ReactElement {
   const [searchParams] = useSearchParams()
   const { page, size } = getPaginationParams(searchParams)
 
-  const { data, isLoading } = useOrganizations({ page, size })
+  const organizations = useOrganizations({ page, size })
+  const { data, isLoading } = organizations
   const [isCreateOpen, setIsCreateOpen] = useState(false)
 
   return (
@@ -35,6 +36,14 @@ export function OrganizationsPage(): React.ReactElement {
           <CardDescription>A list of all organizations in the system</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
+          {organizations.isError && (
+            <p role="alert" className="text-sm text-destructive-text">
+              Organization data unavailable:{' '}
+              {organizations.error instanceof Error
+                ? organizations.error.message
+                : 'Request failed.'}
+            </p>
+          )}
           <OrganizationsTable data={data?.items} isLoading={isLoading} />
           {data && data.pages > 1 && (
             <Pagination total={data.total} page={data.page} size={data.size} pages={data.pages} />

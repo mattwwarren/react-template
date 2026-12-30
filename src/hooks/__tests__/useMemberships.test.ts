@@ -1,8 +1,8 @@
-import { QueryClient } from '@tanstack/react-query'
 import { waitFor } from '@testing-library/react'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { clearSelectedOrganization } from '@/lib/organization'
 import { mockMemberships } from '@/mocks/factories'
-import { renderHookWithProviders } from '@/test/utils'
+import { createRetainedQueryClient, renderHookWithProviders } from '@/test/utils'
 import {
   membershipKeys,
   useCreateMembership,
@@ -11,16 +11,8 @@ import {
   useUpdateMembership,
 } from '../useMemberships'
 
-function createRetainedQueryClient(): QueryClient {
-  return new QueryClient({
-    defaultOptions: {
-      queries: { gcTime: Infinity, retry: false },
-      mutations: { retry: false },
-    },
-  })
-}
-
 describe('useMemberships', () => {
+  beforeEach(() => clearSelectedOrganization())
   // Use a real membership ID from mock data
   const testMembershipId = mockMemberships[0]?.id ?? 'test-membership-id'
 

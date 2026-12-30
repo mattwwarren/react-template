@@ -28,4 +28,8 @@ export const organizationsApi = {
     }),
 
   delete: (id: string) => fetchApi<void>(`/organizations/${id}`, { method: 'DELETE' }),
+
+  disable: (id: string) => fetchApi<void>(`/organizations/${id}/disable`, { method: 'POST' }),
+
+  enable: (id: string) => fetchApi<void>(`/organizations/${id}/enable`, { method: 'POST' }),
 }

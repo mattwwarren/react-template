@@ -1,0 +1,115 @@
+import { act, cleanup, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { HttpResponse, http } from 'msw'
+import { Route, Routes, useLocation } from 'react-router-dom'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createMockProvider, resetMockAuth } from '@/auth/providers/mock'
+import { clearSelectedOrganization } from '@/lib/organization'
+import { mockOrganizations } from '@/mocks/factories'
+import { apiUrl } from '@/mocks/handlers/utils'
+import { server } from '@/test/setup'
+import { renderWithProviders } from '@/test/utils'
+import { OrganizationPicker } from '../OrganizationPicker'
+
+function CurrentPath(): React.ReactElement {
+  return <p data-testid="current-path">{useLocation().pathname}</p>
+}
+
+describe('OrganizationPicker', () => {
+  beforeEach(() => {
+    cleanup()
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+      configurable: true,
+      value: () => undefined,
+    })
+    Object.defineProperty(HTMLElement.prototype, 'hasPointerCapture', {
+      configurable: true,
+      value: () => false,
+    })
+    Object.defineProperty(HTMLElement.prototype, 'setPointerCapture', {
+      configurable: true,
+      value: () => undefined,
+    })
+    Object.defineProperty(HTMLElement.prototype, 'releasePointerCapture', {
+      configurable: true,
+      value: () => undefined,
+    })
+    act(() => {
+      resetMockAuth()
+      createMockProvider().login()
+      clearSelectedOrganization()
+    })
+  })
+
+  afterEach(() => {
+    cleanup()
+    Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView')
+    Reflect.deleteProperty(HTMLElement.prototype, 'hasPointerCapture')
+    Reflect.deleteProperty(HTMLElement.prototype, 'setPointerCapture')
+    Reflect.deleteProperty(HTMLElement.prototype, 'releasePointerCapture')
+    resetMockAuth()
+    clearSelectedOrganization()
+  })
+
+  it('keeps a lone disabled organization selectable for recovery instead of auto-selecting it', async () => {
+    const user = userEvent.setup()
+    const organization = mockOrganizations[0]
+    if (!organization) throw new Error('Seeded organization required')
+    const onSelect = vi.fn()
+    server.use(
+      http.get(apiUrl('/organizations'), () =>
+        HttpResponse.json({
+          items: [{ ...organization, enabled: false, caller_role: 'owner', users: [] }],
+          page: 1,
+          size: 100,
+          total: 1,
+          pages: 1,
+        })
+      )
+    )
+    renderWithProviders(<OrganizationPicker onSelect={onSelect} />)
+
+    expect(await screen.findByRole('heading', { name: 'Select Organization' })).toBeVisible()
+    expect(onSelect).not.toHaveBeenCalled()
+    expect(screen.getByRole('button', { name: /Account menu/ })).toBeVisible()
+    await user.click(screen.getByRole('combobox', { name: 'Select organization' }))
+    const disabledChoice = await screen.findByText(`${organization.name} (Disabled)`)
+    expect(disabledChoice).toBeVisible()
+    expect(disabledChoice.closest('[role="option"]')).toHaveAttribute(
+      'aria-label',
+      `Select ${organization.name} (Disabled)`
+    )
+  })
+
+  it('offers account access and navigates to login after disable from the no-organization welcome state', async () => {
+    const user = userEvent.setup()
+    server.use(
+      http.get(apiUrl('/organizations'), () =>
+        HttpResponse.json({ items: [], page: 1, size: 100, total: 0, pages: 0 })
+      ),
+      http.post(apiUrl('/users/me/disable'), () => new HttpResponse(null, { status: 204 }))
+    )
+    renderWithProviders(
+      <Routes>
+        <Route
+          path="/callback"
+          element={
+            <>
+              <CurrentPath />
+              <OrganizationPicker onSelect={() => {}} />
+            </>
+          }
+        />
+        <Route path="/login" element={<CurrentPath />} />
+      </Routes>,
+      { routerProps: { initialEntries: ['/callback'] } }
+    )
+
+    expect(await screen.findByText('Welcome!')).toBeVisible()
+    await user.click(screen.getByRole('button', { name: /Account menu/ }))
+    await user.click(await screen.findByRole('menuitem', { name: 'Disable my account' }))
+    await user.click(screen.getByRole('button', { name: 'Disable my account' }))
+
+    await waitFor(() => expect(screen.getByTestId('current-path')).toHaveTextContent('/login'))
+  })
+})

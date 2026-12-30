@@ -18,7 +18,8 @@ export interface AuthState {
 
 export interface AuthContextValue extends AuthState {
   login: () => void | Promise<void>
-  logout: () => void | Promise<void>
+  logout: (expectedActorId?: string) => void | Promise<void>
+  readActorId: () => Promise<string | null>
 }
 
 export type AuthProviderType = 'mock' | 'ory' | 'auth0' | 'keycloak' | 'cognito'
@@ -30,6 +31,7 @@ export type AuthProviderType = 'mock' | 'ory' | 'auth0' | 'keycloak' | 'cognito'
 export interface AuthProviderImplementation {
   useAuthState: () => AuthState
   login: () => void | Promise<void>
-  logout: () => void | Promise<void>
+  logout: (expectedActorId?: string) => void | Promise<void>
+  readActorId: () => Promise<string | null>
   wrapper?: React.ComponentType<{ children: React.ReactNode }>
 }

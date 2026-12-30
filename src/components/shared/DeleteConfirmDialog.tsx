@@ -14,8 +14,14 @@ interface DeleteConfirmDialogProps {
   onOpenChange: (open: boolean) => void
   title: string
   description: string
-  onConfirm: () => void
+  onConfirm: () => void | Promise<void>
   isPending: boolean
+  confirmLabel?: string
+  pendingLabel?: string
+  cancelLabel?: string
+  error?: string | null
+  cancelDisabled?: boolean
+  returnFocusRef?: { current: HTMLElement | null }
 }
 
 export function DeleteConfirmDialog({
@@ -25,22 +31,45 @@ export function DeleteConfirmDialog({
   description,
   onConfirm,
   isPending,
+  confirmLabel = 'Delete',
+  pendingLabel = 'Deleting...',
+  cancelLabel = 'Cancel',
+  error = null,
+  cancelDisabled = isPending,
+  returnFocusRef,
 }: DeleteConfirmDialogProps): React.ReactElement {
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange}>
-      <AlertDialogContent>
+      <AlertDialogContent
+        onCloseAutoFocus={(event) => {
+          const target = returnFocusRef?.current
+          if (!target) return
+          event.preventDefault()
+          target.focus()
+        }}
+      >
         <AlertDialogHeader>
           <AlertDialogTitle>{title}</AlertDialogTitle>
           <AlertDialogDescription>{description}</AlertDialogDescription>
+          {error && (
+            <p role="alert" aria-live="assertive" className="text-sm text-destructive-text">
+              {error}
+            </p>
+          )}
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogCancel disabled={isPending}>Cancel</AlertDialogCancel>
+          <AlertDialogCancel disabled={cancelDisabled} className="min-h-10 min-w-10">
+            {cancelLabel}
+          </AlertDialogCancel>
           <AlertDialogAction
-            onClick={onConfirm}
+            onClick={(event) => {
+              event.preventDefault()
+              void onConfirm()
+            }}
             disabled={isPending}
-            className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            className="min-h-10 min-w-10 bg-destructive text-destructive-foreground hover:bg-destructive/90"
           >
-            {isPending ? 'Deleting...' : 'Delete'}
+            {isPending ? pendingLabel : confirmLabel}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

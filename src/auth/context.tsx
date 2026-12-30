@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { AuthContext } from './AuthContext'
 import { createAuthProvider, createMockProviderSync } from './providers'
 import type { AuthContextValue, AuthProviderImplementation, AuthProviderType } from './types'
@@ -35,14 +36,34 @@ function AuthProviderContent({
   children: React.ReactNode
 }): React.ReactElement {
   const authState = provider.useAuthState()
+  const queryClient = useQueryClient()
+  const actorId = authState.user?.id ?? null
+  const previousActorId = useRef(actorId)
+
+  useEffect(() => {
+    if (previousActorId.current === actorId) return
+    const previousActor = previousActorId.current
+    previousActorId.current = actorId
+    if (previousActor === null) return
+    void (async () => {
+      const isPriorActorQuery = (query: { queryKey: readonly unknown[] }): boolean => {
+        const root = query.queryKey[0]
+        if (root === 'users' || root === 'organizations') return query.queryKey[2] !== actorId
+        return root === 'memberships' || root === 'documents'
+      }
+      await queryClient.cancelQueries({ predicate: isPriorActorQuery })
+      queryClient.removeQueries({ predicate: isPriorActorQuery })
+    })()
+  }, [actorId, queryClient])
 
   const value: AuthContextValue = useMemo(
     () => ({
       ...authState,
       login: provider.login,
       logout: provider.logout,
+      readActorId: provider.readActorId,
     }),
-    [authState, provider.login, provider.logout]
+    [authState, provider.login, provider.logout, provider.readActorId]
   )
 
   const content = <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

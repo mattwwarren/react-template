@@ -100,8 +100,9 @@ async function login(): Promise<void> {
   }
 }
 
-async function logout(): Promise<void> {
+async function logout(expectedActorId?: string): Promise<void> {
   if (keycloakInstance) {
+    if (expectedActorId && keycloakInstance.tokenParsed?.sub !== expectedActorId) return
     await keycloakInstance.logout({
       redirectUri: window.location.origin,
     })
@@ -156,10 +157,18 @@ export function createKeycloakProvider(): AuthProviderImplementation {
     }
   }
 
+  const readActorId = async (): Promise<string | null> => {
+    const state = store.getSnapshot()
+    const instance = keycloakInstance
+    const subject = instance?.authenticated ? instance.tokenParsed?.sub : undefined
+    return subject && !state.isLoading && state.user?.id === subject ? subject : null
+  }
+
   return {
     useAuthState,
     login,
     logout,
+    readActorId,
   }
 }
 

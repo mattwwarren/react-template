@@ -13,7 +13,8 @@ export function UsersPage(): React.ReactElement {
   const [searchParams] = useSearchParams()
   const { page, size } = getPaginationParams(searchParams)
 
-  const { data, isLoading } = useUsers({ page, size })
+  const users = useUsers({ page, size })
+  const { data, isLoading } = users
   const [isCreateOpen, setIsCreateOpen] = useState(false)
 
   return (
@@ -35,6 +36,12 @@ export function UsersPage(): React.ReactElement {
           <CardDescription>A list of all users in the system</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
+          {users.isError && (
+            <p role="alert" className="text-sm text-destructive-text">
+              User data unavailable:{' '}
+              {users.error instanceof Error ? users.error.message : 'Request failed.'}
+            </p>
+          )}
           <UsersTable data={data?.items} isLoading={isLoading} />
           {data && data.pages > 1 && (
             <Pagination total={data.total} page={data.page} size={data.size} pages={data.pages} />

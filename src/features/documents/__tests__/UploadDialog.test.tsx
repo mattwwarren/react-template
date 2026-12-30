@@ -1,24 +1,59 @@
-import { screen } from '@testing-library/react'
-import { describe, expect, it, vi } from 'vitest'
+import { act, cleanup, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { organizationsApi } from '@/api/organizations'
+import { createMockProvider, resetMockAuth } from '@/auth/providers/mock'
+import { clearSelectedOrganization, setSelectedOrganization } from '@/lib/organization'
+import { mockOrganizations } from '@/mocks/factories'
 import { renderWithProviders } from '@/test/utils'
 import { UploadDialog } from '../UploadDialog'
 
-vi.mock('sonner', () => ({
-  toast: {
-    success: vi.fn(),
-    error: vi.fn(),
-    info: vi.fn(),
-    warning: vi.fn(),
-    promise: vi.fn(),
-  },
-}))
+describe('UploadDialog organization choices', () => {
+  beforeEach(() => {
+    cleanup()
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+      configurable: true,
+      value: () => undefined,
+    })
+    Object.defineProperty(HTMLElement.prototype, 'hasPointerCapture', {
+      configurable: true,
+      value: () => false,
+    })
+    Object.defineProperty(HTMLElement.prototype, 'setPointerCapture', {
+      configurable: true,
+      value: () => undefined,
+    })
+    Object.defineProperty(HTMLElement.prototype, 'releasePointerCapture', {
+      configurable: true,
+      value: () => undefined,
+    })
+    act(() => {
+      resetMockAuth()
+      createMockProvider().login()
+      clearSelectedOrganization()
+    })
+  })
 
-describe('UploadDialog', () => {
-  it('renders a labelled file input', () => {
-    renderWithProviders(<UploadDialog open onOpenChange={vi.fn()} />)
+  afterEach(() => {
+    cleanup()
+    Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView')
+    Reflect.deleteProperty(HTMLElement.prototype, 'hasPointerCapture')
+    Reflect.deleteProperty(HTMLElement.prototype, 'setPointerCapture')
+    Reflect.deleteProperty(HTMLElement.prototype, 'releasePointerCapture')
+    resetMockAuth()
+    clearSelectedOrganization()
+  })
 
-    const fileInput = screen.getByLabelText('File')
-    expect(fileInput).toBeInstanceOf(HTMLInputElement)
-    expect(fileInput).toHaveAttribute('type', 'file')
+  it('marks disabled organizations and prevents selecting one for upload', async () => {
+    const user = userEvent.setup()
+    const organization = mockOrganizations[0]
+    if (!organization) throw new Error('Seeded organization required')
+    setSelectedOrganization(organization.id)
+    await organizationsApi.disable(organization.id)
+    renderWithProviders(<UploadDialog open onOpenChange={() => {}} />)
+
+    await user.click(await screen.findByRole('combobox'))
+    const choice = await screen.findByRole('option', { name: `${organization.name} (Disabled)` })
+    expect(choice).toHaveAttribute('aria-disabled', 'true')
   })
 })

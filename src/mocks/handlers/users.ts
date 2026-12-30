@@ -1,105 +1,174 @@
 import { HttpResponse, http } from 'msw'
 import { z } from 'zod'
+import type { Organization, User } from '@/api/types'
 import { createUser, mockUsers } from '../factories'
+import {
+  disableActor,
+  getDemoActorId,
+  getLiveMemberships,
+  getLiveOrganizations,
+  isActorDisabled,
+  selectedOrganizationIsDisabled,
+} from './accessState'
 import { apiUrl, extractPaginationFromUrl, paginateArray } from './utils'
 
-// Validation schemas for request bodies
-const UserCreateSchema = z.object({
-  email: z.string().email('Invalid email address'),
-  name: z.string().min(1, 'Name is required').max(100, 'Name too long'),
-})
+const UserCreateSchema = z
+  .object({
+    email: z.string().email('Invalid email address'),
+    name: z.string().min(1, 'Name is required').max(100, 'Name too long'),
+  })
+  .strict()
 
-const UserUpdateSchema = z.object({
-  email: z.string().email('Invalid email address').optional(),
-  name: z.string().min(1, 'Name is required').max(100, 'Name too long').optional(),
-})
+const UserUpdateSchema = z
+  .object({
+    email: z.string().email('Invalid email address').optional(),
+    name: z.string().min(1, 'Name is required').max(100, 'Name too long').optional(),
+  })
+  .strict()
 
-// Mutable copy for CRUD operations
 let users = [...mockUsers]
 
+function refusal(request: Request): Response | null {
+  const actorId = getDemoActorId()
+  if (actorId && isActorDisabled(actorId)) {
+    return HttpResponse.json({ detail: 'User is disabled.' }, { status: 401 })
+  }
+  if (selectedOrganizationIsDisabled(request)) {
+    return HttpResponse.json({ detail: 'Organization is disabled.' }, { status: 403 })
+  }
+  return null
+}
+
+function projectUser(user: User): User {
+  const activeOrganizations = getLiveMemberships()
+    .filter((membership) => membership.user_id === user.id)
+    .map((membership) =>
+      getLiveOrganizations().find((organization) => organization.id === membership.organization_id)
+    )
+    .filter((organization): organization is Organization => organization?.enabled === true)
+    .map((organization) => ({
+      id: organization.id,
+      name: organization.name,
+      created_at: organization.created_at,
+      updated_at: organization.updated_at,
+    }))
+  return { ...user, organizations: activeOrganizations }
+}
+
 export const userHandlers = [
-  // List (paginated)
   http.get(apiUrl('/users'), ({ request }) => {
+    const rejected = refusal(request)
+    if (rejected) return rejected
     const url = new URL(request.url)
     const { page, size } = extractPaginationFromUrl(url)
-
-    return HttpResponse.json(paginateArray(users, page, size))
+    return HttpResponse.json(paginateArray(users.map(projectUser), page, size))
   }),
 
-  // Get single
-  http.get(apiUrl('/users/:id'), ({ params }) => {
-    const user = users.find((u) => u.id === params.id)
-    if (!user) {
-      return new HttpResponse(null, { status: 404 })
-    }
-    return HttpResponse.json(user)
+  http.get(apiUrl('/users/:id'), ({ params, request }) => {
+    const rejected = refusal(request)
+    if (rejected) return rejected
+    const user = users.find((candidate) => candidate.id === params.id)
+    return user ? HttpResponse.json(projectUser(user)) : new HttpResponse(null, { status: 404 })
   }),
 
-  // Create
   http.post(apiUrl('/users'), async ({ request }) => {
-    const body = await request.json()
-    const result = UserCreateSchema.safeParse(body)
-
+    const rejected = refusal(request)
+    if (rejected) return rejected
+    const result = UserCreateSchema.safeParse(await request.json())
     if (!result.success) {
       return HttpResponse.json(
-        { detail: result.error.issues.map((i) => ({ loc: [i.path[0]], msg: i.message })) },
+        {
+          detail: result.error.issues.map((issue) => ({
+            loc: [issue.path[0]],
+            msg: issue.message,
+          })),
+        },
         { status: 422 }
       )
     }
-
     const user = createUser({ ...result.data })
     users.push(user)
-    return HttpResponse.json(user, { status: 201 })
+    return HttpResponse.json(projectUser(user), { status: 201 })
   }),
 
-  // Update
   http.patch(apiUrl('/users/:id'), async ({ params, request }) => {
-    const idx = users.findIndex((u) => u.id === params.id)
-    if (idx === -1) {
-      return new HttpResponse(null, { status: 404 })
-    }
-
-    const body = await request.json()
-    const result = UserUpdateSchema.safeParse(body)
-
+    const rejected = refusal(request)
+    if (rejected) return rejected
+    const index = users.findIndex((candidate) => candidate.id === params.id)
+    if (index < 0) return new HttpResponse(null, { status: 404 })
+    const result = UserUpdateSchema.safeParse(await request.json())
     if (!result.success) {
       return HttpResponse.json(
-        { detail: result.error.issues.map((i) => ({ loc: [i.path[0]], msg: i.message })) },
+        {
+          detail: result.error.issues.map((issue) => ({
+            loc: [issue.path[0]],
+            msg: issue.message,
+          })),
+        },
         { status: 422 }
       )
     }
-
-    const current = users[idx]
-    if (!current) {
-      return new HttpResponse(null, { status: 404 })
-    }
-    users[idx] = {
-      id: current.id,
+    const current = users[index]
+    if (!current) return new HttpResponse(null, { status: 404 })
+    users[index] = {
+      ...current,
       email: result.data.email ?? current.email,
       name: result.data.name ?? current.name,
-      created_at: current.created_at,
       updated_at: new Date().toISOString(),
-      ...(current.organizations && { organizations: current.organizations }),
     }
-    const updated = users[idx]
-    if (!updated) {
-      return new HttpResponse(null, { status: 500 })
-    }
-    return HttpResponse.json(updated)
+    const updated = users[index]
+    return updated
+      ? HttpResponse.json(projectUser(updated))
+      : new HttpResponse(null, { status: 500 })
   }),
 
-  // Delete
-  http.delete(apiUrl('/users/:id'), ({ params }) => {
-    const idx = users.findIndex((u) => u.id === params.id)
-    if (idx === -1) {
-      return new HttpResponse(null, { status: 404 })
+  http.delete(apiUrl('/users/:id'), ({ params, request }) => {
+    const rejected = refusal(request)
+    if (rejected) return rejected
+    const index = users.findIndex((candidate) => candidate.id === params.id)
+    if (index < 0) return new HttpResponse(null, { status: 404 })
+    users.splice(index, 1)
+    return new HttpResponse(null, { status: 204 })
+  }),
+
+  http.post(apiUrl('/users/me/disable'), () => {
+    const actorId = getDemoActorId()
+    if (!actorId || isActorDisabled(actorId)) {
+      return HttpResponse.json({ detail: 'Authentication is required.' }, { status: 401 })
     }
-    users.splice(idx, 1)
+    const enabledOwnedOrganizations = getLiveOrganizations().filter(
+      (organization) =>
+        organization.enabled &&
+        getLiveMemberships().some(
+          (membership) =>
+            membership.organization_id === organization.id &&
+            membership.user_id === actorId &&
+            membership.role === 'owner'
+        )
+    )
+    const hasSoleOwnerOrganization = enabledOwnedOrganizations.some((organization) => {
+      const enabledOwnerCount = getLiveMemberships().filter(
+        (membership) =>
+          membership.organization_id === organization.id &&
+          membership.role === 'owner' &&
+          !isActorDisabled(membership.user_id)
+      ).length
+      return enabledOwnerCount <= 1
+    })
+    if (hasSoleOwnerOrganization) {
+      return HttpResponse.json(
+        {
+          detail:
+            'Cannot disable account while you are the only enabled owner of an enabled organization. Assign another enabled owner or disable that organization first.',
+        },
+        { status: 409 }
+      )
+    }
+    disableActor(actorId)
     return new HttpResponse(null, { status: 204 })
   }),
 ]
 
-// Reset function for testing
-export function resetUsers() {
+export function resetUsers(): void {
   users = [...mockUsers]
 }

@@ -1,7 +1,7 @@
-import { useQuery } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
-import { organizationsApi } from '@/api/organizations'
-import { LoadingSpinner } from '@/components/shared'
+import { useNavigate } from 'react-router-dom'
+import { useAuth } from '@/auth'
+import { LoadingSpinner, UserMenu } from '@/components/shared'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -18,6 +18,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { useOrganizationDiscovery } from '@/hooks/useOrganizations'
 import { WelcomePage } from './WelcomePage'
 
 interface OrganizationPickerProps {
@@ -60,50 +61,58 @@ export function OrganizationPicker({
   onSelect,
   onLogout,
 }: OrganizationPickerProps): React.ReactElement {
-  // Race condition guard (review fix #3)
+  const auth = useAuth()
+  const navigate = useNavigate()
   const autoSelectedRef = useRef(false)
+  const wasAuthenticatedRef = useRef(false)
   const [selectedOrgId, setSelectedOrgId] = useState<string>('')
+  const { data: organizations, isLoading, isError, error, refetch } = useOrganizationDiscovery()
 
-  const {
-    data: orgs,
-    isLoading,
-    isError,
-    error,
-    refetch,
-  } = useQuery({
-    queryKey: ['organizations', 'user-orgs'],
-    queryFn: () => organizationsApi.list({ page: 1, size: 999999 }), // Fetch all (review fix #4)
-    staleTime: 5 * 60 * 1000, // 5 minutes (review fix #9)
-    retry: 2,
-    refetchOnWindowFocus: false,
-  })
-
-  // Auto-select if only one organization (review fix #1 - deps simplified)
   useEffect(() => {
-    const firstOrg = orgs?.items?.[0]
-    if (firstOrg && orgs.items.length === 1 && !autoSelectedRef.current) {
+    if (auth.isAuthenticated) {
+      wasAuthenticatedRef.current = true
+      return
+    }
+    if (wasAuthenticatedRef.current && !auth.isLoading) navigate('/login', { replace: true })
+  }, [auth.isAuthenticated, auth.isLoading, navigate])
+
+  useEffect(() => {
+    const firstOrg = organizations?.[0]
+    if (firstOrg?.enabled && organizations?.length === 1 && !autoSelectedRef.current) {
       autoSelectedRef.current = true
       onSelect(firstOrg.id)
     }
-  }, [orgs, onSelect]) // autoSelectedRef intentionally omitted (stable ref)
+  }, [organizations, onSelect])
 
   if (isLoading) {
-    return <CenteredLoading message="Loading organizations..." />
+    return (
+      <>
+        <AccountControl />
+        <CenteredLoading message="Loading organizations..." />
+      </>
+    )
   }
 
-  // Review fix #2: Error handling
   if (isError) {
-    return <ErrorDisplay error={error as Error} onRetry={() => refetch()} />
+    return (
+      <>
+        <AccountControl />
+        <ErrorDisplay error={error as Error} onRetry={() => void refetch()} />
+      </>
+    )
   }
 
-  // No organizations - show welcome page
-  if (!orgs?.items || orgs.items.length === 0) {
+  if (!organizations || organizations.length === 0) {
     return <WelcomePage />
   }
 
-  // One organization - auto-selected (review fix #6: better UX)
-  if (orgs.items.length === 1) {
-    return <CenteredLoading message={`Selecting ${orgs.items[0]?.name}...`} />
+  if (organizations.length === 1 && organizations[0]?.enabled) {
+    return (
+      <>
+        <AccountControl />
+        <CenteredLoading message={`Selecting ${organizations[0].name}...`} />
+      </>
+    )
   }
 
   // Multiple organizations - show picker dialog
@@ -111,9 +120,9 @@ export function OrganizationPicker({
     <Dialog
       open={true}
       onOpenChange={(open) => {
-        // Review fix #5: Allow dismissing via ESC key
         if (!open && onLogout) {
           onLogout()
+          navigate('/login', { replace: true })
         }
       }}
     >
@@ -130,25 +139,38 @@ export function OrganizationPicker({
           }}
         >
           <SelectTrigger aria-label="Select organization">
-            {/* Review fix #8: Accessibility */}
             <SelectValue placeholder="Select an organization" />
           </SelectTrigger>
           <SelectContent className="max-h-[var(--radix-select-content-available-height)]">
-            {orgs.items.map((org) => (
-              <SelectItem key={org.id} value={org.id} aria-label={`Select ${org.name}`}>
+            {organizations.map((org) => (
+              <SelectItem
+                key={org.id}
+                value={org.id}
+                aria-label={`Select ${org.name}${org.enabled ? '' : ' (Disabled)'}`}
+              >
                 {org.name}
+                {org.enabled ? '' : ' (Disabled)'}
               </SelectItem>
             ))}
           </SelectContent>
         </Select>
-        {onLogout && (
-          <DialogFooter>
+        <DialogFooter className="flex-col items-stretch gap-2 sm:flex-row sm:items-center sm:justify-between">
+          <UserMenu />
+          {onLogout && (
             <Button variant="ghost" onClick={onLogout}>
               Logout Instead
             </Button>
-          </DialogFooter>
-        )}
+          )}
+        </DialogFooter>
       </DialogContent>
     </Dialog>
+  )
+}
+
+function AccountControl(): React.ReactElement {
+  return (
+    <div className="fixed right-4 top-4 z-20">
+      <UserMenu />
+    </div>
   )
 }

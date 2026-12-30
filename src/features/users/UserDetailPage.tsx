@@ -12,7 +12,8 @@ import { UserDialog } from './UserDialog'
 export function UserDetailPage(): React.ReactElement {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
-  const { data: user, isLoading } = useUser(id ?? '')
+  const userQuery = useUser(id ?? '')
+  const { data: user, isLoading } = userQuery
   const deleteMutation = useDeleteUser()
   const toast = useToast()
 
@@ -59,12 +60,18 @@ export function UserDetailPage(): React.ReactElement {
               <ArrowLeft className="h-4 w-4" />
             </Link>
           </Button>
-          <h1 className="text-3xl font-bold">User not found</h1>
+          <h1 className="text-3xl font-bold">
+            {userQuery.isError ? 'User details unavailable' : 'User not found'}
+          </h1>
         </div>
         <Card>
           <CardContent className="py-8">
             <p className="text-center text-muted-foreground">
-              The user you&apos;re looking for doesn&apos;t exist or has been deleted.
+              {userQuery.isError
+                ? userQuery.error instanceof Error
+                  ? userQuery.error.message
+                  : 'Could not load user details.'
+                : 'The user you’re looking for does not exist or has been deleted.'}
             </p>
           </CardContent>
         </Card>

@@ -1,76 +1,81 @@
 import { HttpResponse, http } from 'msw'
 import type { MembershipCreate, MembershipUpdate } from '@/api/types'
-import { createMembership, mockMemberships } from '../factories'
-import { apiUrl } from './utils'
+import { createMembership } from '../factories'
+import {
+  getDemoActorId,
+  getLiveMemberships,
+  isActorDisabled,
+  resetAccessState,
+  selectedOrganizationIsDisabled,
+} from './accessState'
+import { apiUrl, paginateArray } from './utils'
 
-// Mutable copy for CRUD operations
-let memberships = [...mockMemberships]
+function denied(request: Request): Response | null {
+  const actorId = getDemoActorId()
+  if (actorId && isActorDisabled(actorId)) {
+    return HttpResponse.json({ detail: 'User is disabled.' }, { status: 401 })
+  }
+  if (selectedOrganizationIsDisabled(request)) {
+    return HttpResponse.json({ detail: 'Organization is disabled.' }, { status: 403 })
+  }
+  return null
+}
 
 export const membershipHandlers = [
-  // List (paginated)
   http.get(apiUrl('/memberships'), ({ request }) => {
+    const refusal = denied(request)
+    if (refusal) return refusal
     const url = new URL(request.url)
-    const page = parseInt(url.searchParams.get('page') || '1', 10)
-    const size = parseInt(url.searchParams.get('size') || '10', 10)
-    const start = (page - 1) * size
-
-    return HttpResponse.json({
-      items: memberships.slice(start, start + size),
-      total: memberships.length,
-      page,
-      size,
-      pages: Math.ceil(memberships.length / size),
-    })
+    const page = Number.parseInt(url.searchParams.get('page') || '1', 10)
+    const size = Number.parseInt(url.searchParams.get('size') || '10', 10)
+    const memberships = getLiveMemberships()
+    const selectedId = request.headers.get('X-Selected-Org')
+    const visible = selectedId
+      ? memberships.filter((membership) => membership.organization_id === selectedId)
+      : memberships
+    return HttpResponse.json(paginateArray(visible, page, size))
   }),
 
-  // Create
   http.post(apiUrl('/memberships'), async ({ request }) => {
+    const refusal = denied(request)
+    if (refusal) return refusal
     const body = (await request.json()) as MembershipCreate
     const membership = createMembership({ ...body })
-    memberships.push(membership)
+    getLiveMemberships().push(membership)
     return HttpResponse.json(membership, { status: 201 })
   }),
 
-  // Update (role only)
   http.patch(apiUrl('/memberships/:id'), async ({ params, request }) => {
-    const idx = memberships.findIndex((m) => m.id === params.id)
-    if (idx === -1) {
-      return new HttpResponse(null, { status: 404 })
-    }
-    const current = memberships[idx]
-    if (!current) {
-      return new HttpResponse(null, { status: 404 })
-    }
+    const refusal = denied(request)
+    if (refusal) return refusal
+    const memberships = getLiveMemberships()
+    const index = memberships.findIndex((membership) => membership.id === params.id)
+    if (index < 0) return new HttpResponse(null, { status: 404 })
+    const current = memberships[index]
+    if (!current) return new HttpResponse(null, { status: 404 })
     const body = (await request.json()) as MembershipUpdate
     if (body.role) {
-      memberships[idx] = {
-        id: current.id,
-        user_id: current.user_id,
-        organization_id: current.organization_id,
+      memberships[index] = {
+        ...current,
         role: body.role,
-        created_at: current.created_at,
         updated_at: new Date().toISOString(),
       }
     }
-    const updated = memberships[idx]
-    if (!updated) {
-      return new HttpResponse(null, { status: 500 })
-    }
-    return HttpResponse.json(updated)
+    const updated = memberships[index]
+    return updated ? HttpResponse.json(updated) : new HttpResponse(null, { status: 500 })
   }),
 
-  // Delete
-  http.delete(apiUrl('/memberships/:id'), ({ params }) => {
-    const idx = memberships.findIndex((m) => m.id === params.id)
-    if (idx === -1) {
-      return new HttpResponse(null, { status: 404 })
-    }
-    memberships.splice(idx, 1)
+  http.delete(apiUrl('/memberships/:id'), ({ params, request }) => {
+    const refusal = denied(request)
+    if (refusal) return refusal
+    const memberships = getLiveMemberships()
+    const index = memberships.findIndex((membership) => membership.id === params.id)
+    if (index < 0) return new HttpResponse(null, { status: 404 })
+    memberships.splice(index, 1)
     return new HttpResponse(null, { status: 204 })
   }),
 ]
 
-// Reset function for testing
-export function resetMemberships() {
-  memberships = [...mockMemberships]
+export function resetMemberships(): void {
+  resetAccessState()
 }

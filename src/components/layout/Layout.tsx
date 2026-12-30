@@ -1,5 +1,10 @@
-import type { ReactNode } from 'react'
-import { Outlet } from 'react-router-dom'
+import { useQueryClient } from '@tanstack/react-query'
+import { type ReactNode, useEffect, useSyncExternalStore } from 'react'
+import { Link, Outlet, useLocation } from 'react-router-dom'
+import { Button } from '@/components/ui/button'
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { organizationKeys, useOrganizationDiscovery } from '@/hooks/useOrganizations'
+import { getSelectedOrganization, subscribeSelectedOrganization } from '@/lib/organization'
 import { Header } from './Header'
 import { Sidebar } from './Sidebar'
 
@@ -8,14 +13,98 @@ interface LayoutProps {
 }
 
 export function Layout({ children }: LayoutProps): React.ReactElement {
+  const location = useLocation()
+  const queryClient = useQueryClient()
+  const selectedId = useSyncExternalStore(
+    subscribeSelectedOrganization,
+    getSelectedOrganization,
+    () => null
+  )
+  const {
+    data: organizations,
+    isLoading: discoveryLoading,
+    isError: discoveryFailed,
+    error: discoveryError,
+    refetch,
+  } = useOrganizationDiscovery()
+  const selectedOrganization = organizations?.find((organization) => organization.id === selectedId)
+  const isRecoveryRoute =
+    selectedId !== null && location.pathname === `/organizations/${selectedId}`
+
+  useEffect(() => {
+    const handleOrganizationCleared = () => {
+      void (async () => {
+        await queryClient.cancelQueries()
+        for (const key of [
+          ['users'],
+          ['memberships'],
+          ['documents'],
+          organizationKeys.lists(),
+          organizationKeys.details(),
+        ]) {
+          queryClient.removeQueries({ queryKey: key })
+        }
+        await queryClient.invalidateQueries({ queryKey: organizationKeys.discoveries() })
+      })()
+    }
+    window.addEventListener('org:cleared', handleOrganizationCleared)
+    return () => window.removeEventListener('org:cleared', handleOrganizationCleared)
+  }, [queryClient])
+
+  const content =
+    selectedId && discoveryLoading ? (
+      <Card>
+        <CardHeader>
+          <CardTitle>Checking organization access</CardTitle>
+          <CardDescription>Loading current organization status.</CardDescription>
+        </CardHeader>
+      </Card>
+    ) : selectedId && discoveryFailed ? (
+      <Card>
+        <CardHeader>
+          <CardTitle>Organization access unavailable</CardTitle>
+          <CardDescription>
+            {discoveryError instanceof Error
+              ? discoveryError.message
+              : 'Could not verify organization access.'}
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <Button onClick={() => void refetch()}>Retry</Button>
+        </CardContent>
+      </Card>
+    ) : selectedId && !selectedOrganization ? (
+      <Card>
+        <CardHeader>
+          <CardTitle>Selected organization unavailable</CardTitle>
+          <CardDescription>Choose an organization again from the header.</CardDescription>
+        </CardHeader>
+      </Card>
+    ) : selectedOrganization?.enabled === false && !isRecoveryRoute ? (
+      <Card>
+        <CardHeader>
+          <CardTitle>Organization disabled</CardTitle>
+          <CardDescription>
+            This organization’s resources are unavailable. Open its details to restore access, or
+            choose another organization from the header.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <Button asChild>
+            <Link to={`/organizations/${selectedOrganization.id}`}>View organization details</Link>
+          </Button>
+        </CardContent>
+      </Card>
+    ) : (
+      (children ?? <Outlet />)
+    )
+
   return (
     <div className="flex h-screen overflow-hidden">
       <Sidebar />
       <div className="flex flex-1 flex-col overflow-hidden">
         <Header />
-        <main className="flex-1 overflow-y-auto bg-muted/30 p-4 md:p-6">
-          {children ?? <Outlet />}
-        </main>
+        <main className="flex-1 overflow-y-auto bg-muted/30 p-4 md:p-6">{content}</main>
       </div>
     </div>
   )
