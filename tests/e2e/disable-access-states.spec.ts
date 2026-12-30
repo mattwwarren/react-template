@@ -1,5 +1,6 @@
 import type { Locator, Page } from '@playwright/test'
 import { capture, setTheme, toastsGone } from './support/capture'
+import { selectOrganization } from './support/organization'
 import { enableDarkTheme } from './support/theme'
 import { expect, test } from './utils/fixtures'
 
@@ -22,18 +23,6 @@ function switcher(page: Page): Locator {
   return page.locator('header button[aria-haspopup="menu"]').first()
 }
 
-async function selectFirstOrganization(page: Page): Promise<{ name: string; href: string }> {
-  await page.goto('/organizations')
-  const link = page.locator('table tbody tr').first().locator('a').first()
-  await expect(link).toBeVisible()
-  const name = (await link.textContent())?.trim() ?? ''
-  const href = (await link.getAttribute('href')) ?? ''
-  await switcher(page).click()
-  await page.getByRole('menuitem', { name, exact: true }).click()
-  await expect(page.getByRole('table')).toBeVisible()
-  return { name, href }
-}
-
 async function expectFits(page: Page, element: Locator): Promise<void> {
   const box = await element.boundingBox()
   const width = page.viewportSize()?.width ?? 0
@@ -43,7 +32,7 @@ async function expectFits(page: Page, element: Locator): Promise<void> {
 
 test('a disabled organization is marked everywhere and can be recovered', async ({ page }) => {
   test.slow()
-  const { href } = await selectFirstOrganization(page)
+  const { href } = await selectOrganization(page)
   await page.locator(`a[href="${href}"]`).click()
   await page.getByRole('button', { name: 'Edit' }).click()
   await page.getByRole('textbox').fill(LONG_NAME)
@@ -110,7 +99,7 @@ test('a disabled organization is marked everywhere and can be recovered', async 
 })
 
 test('a disabled organization stays blocked after switching away and back', async ({ page }) => {
-  const { name, href } = await selectFirstOrganization(page)
+  const { name, href } = await selectOrganization(page)
   await page.locator(`a[href="${href}"]`).click()
   await page.getByRole('button', { name: 'Disable organization', exact: true }).click()
   await page.getByRole('alertdialog').getByRole('button', { name: 'Disable organization' }).click()
@@ -269,7 +258,7 @@ test('the organization picker offers account access with visible messages', asyn
 })
 
 test('the welcome screen offers account access', async ({ page }) => {
-  await selectFirstOrganization(page)
+  await selectOrganization(page)
   await page.setViewportSize(NARROW)
   // Empty the mock in this document, then move in-app: a reload would restore the seed.
   await page.evaluate(async () => {

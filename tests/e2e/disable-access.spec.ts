@@ -1,5 +1,5 @@
-import type { Page } from '@playwright/test'
 import { assertAccessible } from './support/axe.mjs'
+import { selectOrganization, switchOrganization } from './support/organization'
 import { enableDarkTheme, expectScheme, waitForFiniteAnimations } from './support/theme'
 import { expect, test } from './utils/fixtures'
 
@@ -19,8 +19,7 @@ test('owner can disable an organization after selecting it', async ({ page }) =>
 
   const organizationLink = page.locator('table tbody tr').first().locator('a').first()
   const organizationName = (await organizationLink.textContent())?.trim() ?? ''
-  await page.locator('header button[aria-haspopup="menu"]').first().click()
-  await page.getByRole('menuitem', { name: organizationName, exact: true }).click()
+  await switchOrganization(page, organizationName)
   await expect(page.getByRole('table')).toBeVisible()
 
   const selectedLink = page.locator('table tbody tr').first().locator('a').first()
@@ -62,8 +61,7 @@ test('organization disable dialog remains readable in dark mode', async ({ page 
   await page.waitForSelector('table tbody tr')
   const organizationName =
     (await page.locator('table tbody tr').first().locator('a').first().textContent())?.trim() ?? ''
-  await page.locator('header button[aria-haspopup="menu"]').first().click()
-  await page.getByRole('menuitem', { name: organizationName, exact: true }).click()
+  await switchOrganization(page, organizationName)
   await expect(page.getByRole('table')).toBeVisible()
   await enableDarkTheme(page)
   await expectScheme(page, true)
@@ -86,8 +84,7 @@ test('owner can disable and re-enable the organization from detail', async ({ pa
   const organizationLink = page.locator('table tbody tr').first().locator('a').first()
   const organizationName = (await organizationLink.textContent())?.trim() ?? ''
   const organizationId = (await organizationLink.getAttribute('href'))?.split('/').at(-1) ?? ''
-  await page.locator('header button[aria-haspopup="menu"]').first().click()
-  await page.getByRole('menuitem', { name: organizationName, exact: true }).click()
+  await switchOrganization(page, organizationName)
   await expect(page.getByRole('table')).toBeVisible()
   await page.locator(`a[href="/organizations/${organizationId}"]`).click()
   await expect(page.getByRole('heading', { name: organizationName, level: 1 })).toBeVisible()
@@ -153,8 +150,7 @@ test('dashboard total includes disabled organizations still discoverable to the 
   const ownerId = (await ownerLink.getAttribute('href'))?.split('/').at(-1) ?? ''
   const otherName = (await rows.nth(1).locator('a').first().textContent())?.trim() ?? ''
 
-  await page.locator('header button[aria-haspopup="menu"]').first().click()
-  await page.getByRole('menuitem', { name: ownerName, exact: true }).click()
+  await switchOrganization(page, ownerName)
   await expect(page.getByRole('table')).toBeVisible()
   await page.locator(`a[href="/organizations/${ownerId}"]`).click()
   await expect(page.getByRole('heading', { name: ownerName, level: 1 })).toBeVisible()
@@ -162,8 +158,7 @@ test('dashboard total includes disabled organizations still discoverable to the 
   await page.getByRole('alertdialog').getByRole('button', { name: 'Disable organization' }).click()
   await expect(page.getByText('Member access is disabled')).toBeVisible()
 
-  await page.locator('header button[aria-haspopup="menu"]').first().click()
-  await page.getByRole('menuitem', { name: otherName, exact: true }).click()
+  await switchOrganization(page, otherName)
   await page.goto('/')
   await expect(page.getByRole('heading', { name: /dashboard/i })).toBeVisible()
   await expect(page.locator('.animate-pulse')).toHaveCount(0)
@@ -267,21 +262,6 @@ test('another tab invalidates account consent before submission', async ({ page 
   expect(disableRequests).toBe(0)
   await otherPage.close()
 })
-
-async function selectOrganization(
-  page: Page,
-  row: number
-): Promise<{ name: string; href: string }> {
-  await page.goto('/organizations')
-  const link = page.locator('table tbody tr').nth(row).locator('a').first()
-  await expect(link).toBeVisible()
-  const name = (await link.textContent())?.trim() ?? ''
-  const href = (await link.getAttribute('href')) ?? ''
-  await page.locator('header button[aria-haspopup="menu"]').first().click()
-  await page.getByRole('menuitem', { name, exact: true }).click()
-  await expect(page.getByRole('table')).toBeVisible()
-  return { name, href }
-}
 
 test('a non-owner sees no organization access action', async ({ page }) => {
   const { name, href } = await selectOrganization(page, 1)

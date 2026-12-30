@@ -6,6 +6,7 @@ import {
   holdRequest,
   settleRequest,
 } from './support/failing-requests'
+import { selectOrganization } from './support/organization'
 import { expect, test } from './utils/fixtures'
 
 // Acceptance criteria:
@@ -16,23 +17,6 @@ import { expect, test } from './utils/fixtures'
 // - A refused disable that costs the selection says why on the page that replaces the detail.
 
 const REFUSED = { status: 403, detail: 'Insufficient permissions' }
-
-async function selectFirstOrganization(
-  page: Page
-): Promise<{ name: string; href: string; id: string }> {
-  await page.goto('/organizations')
-  const link = page.locator('table tbody tr').first().locator('a').first()
-  await expect(link).toBeVisible()
-  const name = (await link.textContent())?.trim() ?? ''
-  const href = (await link.getAttribute('href')) ?? ''
-  await page.locator('header button[aria-haspopup="menu"]').first().click()
-  // Switching reloads the document, and the table is on screen both before and after.
-  const reloaded = page.waitForEvent('load')
-  await page.getByRole('menuitem', { name, exact: true }).click()
-  await reloaded
-  await expect(page.getByRole('table')).toBeVisible()
-  return { name, href, id: href.split('/').at(-1) ?? '' }
-}
 
 /** Move within the app: a reload would drop the failing request, and a hover would prefetch. */
 async function navigate(page: Page, path: string): Promise<void> {
@@ -51,7 +35,8 @@ async function captureBothThemes(page: Page, name: string): Promise<void> {
 
 /** Retry from the keyboard: fail once more, then succeed. */
 async function retryTwice(page: Page, name: string, landing: Locator): Promise<void> {
-  const retry = page.getByRole('button', { name: /^Retry/ })
+  // Excludes "Retrying...", or a retry still in flight would pass for one that had failed.
+  const retry = page.getByRole('button', { name: /^Retry(?!ing)/ })
   const pending = page.getByRole('button', { name: /^Retrying/ })
 
   await holdRequest(page)
@@ -63,6 +48,7 @@ async function retryTwice(page: Page, name: string, landing: Locator): Promise<v
   await pending.focus()
   await settleRequest(page, 'fail')
   await expect(retry).toBeFocused()
+  await expect(retry).not.toHaveAttribute('aria-disabled', 'true')
 
   await holdRequest(page)
   await page.keyboard.press('Enter')
@@ -86,7 +72,7 @@ test('a failed list read offers a retry that keeps focus', async ({ page }) => {
 
 test('a loaded detail page is kept when a later read fails', async ({ page }) => {
   test.slow()
-  const { href, id } = await selectFirstOrganization(page)
+  const { href, id } = await selectOrganization(page)
   await page.locator(`a[href="${href}"]`).click()
   await page.getByRole('button', { name: 'Edit' }).click()
   await failRequests(page, { method: 'GET', path: `/api/organizations/${id}`, ...REFUSED })
@@ -110,7 +96,7 @@ test('a loaded detail page is kept when a later read fails', async ({ page }) =>
 
 test('a failed first detail read offers a retry that keeps focus', async ({ page }) => {
   test.slow()
-  const { name, href, id } = await selectFirstOrganization(page)
+  const { name, href, id } = await selectOrganization(page)
   await failRequests(page, { method: 'GET', path: `/api/organizations/${id}`, ...REFUSED })
   await navigate(page, href)
   await expect(
@@ -123,7 +109,7 @@ test('a failed first detail read offers a retry that keeps focus', async ({ page
 
 test('a failed first access check offers a retry that keeps focus', async ({ page }) => {
   test.slow()
-  await selectFirstOrganization(page)
+  await selectOrganization(page)
   await failRequestsAfterReload(page, {
     method: 'GET',
     path: '/api/organizations',
@@ -139,7 +125,7 @@ test('a failed first access check offers a retry that keeps focus', async ({ pag
 })
 
 test('a refused disable that costs the selection says why', async ({ page }) => {
-  const { href, id } = await selectFirstOrganization(page)
+  const { href, id } = await selectOrganization(page)
   await page.locator(`a[href="${href}"]`).click()
   const explanation = 'Insufficient organization permissions.'
   await failRequests(page, {
