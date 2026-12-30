@@ -39,6 +39,16 @@ test('a disabled organization is marked everywhere and can be recovered', async 
   await page.getByRole('button', { name: 'Update Organization' }).click()
   await expect(page.getByRole('heading', { name: LONG_NAME, level: 1 })).toBeVisible()
 
+  // A long name beside it must not squeeze the back link below the 24px target minimum.
+  await toastsGone(page)
+  for (const width of [768, NARROW.width]) {
+    await page.setViewportSize({ width, height: WIDE.height })
+    const back = page.getByRole('link', { name: 'Back to organizations' })
+    expect((await back.boundingBox())?.width ?? 0).toBeGreaterThanOrEqual(24)
+    await page.screenshot({ path: `test-results/disable-access/detail-long-name-${width}.png` })
+  }
+  await page.setViewportSize(WIDE)
+
   let disableRequests = 0
   page.on('request', (request) => {
     if (request.url().endsWith('/disable')) disableRequests += 1

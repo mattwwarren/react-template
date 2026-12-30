@@ -10,7 +10,7 @@ import { setSelectedOrganization } from '@/lib/organization'
 
 export function BackToOrganizations(): React.ReactElement {
   return (
-    <Button variant="ghost" size="icon" asChild>
+    <Button variant="ghost" size="icon" className="shrink-0" asChild>
       <Link to="/organizations" aria-label="Back to organizations">
         <ArrowLeft className="h-4 w-4" />
       </Link>
