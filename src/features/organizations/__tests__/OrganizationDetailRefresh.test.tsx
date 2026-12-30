@@ -5,6 +5,7 @@ import { delay, HttpResponse, http } from 'msw'
 import { Route, Routes } from 'react-router-dom'
 import { toast } from 'sonner'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { organizationsApi } from '@/api/organizations'
 import { createMockProvider, resetMockAuth } from '@/auth/providers/mock'
 import {
   clearSelectedOrganization,
@@ -201,6 +202,24 @@ describe('OrganizationDetailPage during refetches', () => {
     expect(toast.error).toHaveBeenCalledWith(explanation, undefined)
   })
 
+  it('explains a refused re-enable that also clears the selection', async () => {
+    await organizationsApi.disable(organization.id)
+    const explanation = 'Insufficient organization permissions.'
+    server.use(
+      http.post(apiUrl('/organizations/:id/enable'), () =>
+        HttpResponse.json({ detail: explanation }, { status: 403 })
+      )
+    )
+    const user = userEvent.setup()
+    renderDetails()
+
+    await user.click(await screen.findByRole('button', { name: 'Re-enable organization' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(explanation)
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveFocus())
+    expect(getSelectedOrganization()).toBeNull()
+  })
+
   it('opens a fresh confirmation without the previous attempt error', async () => {
     server.use(
       http.post(apiUrl('/organizations/:id/disable'), () =>
@@ -329,9 +348,12 @@ describe('OrganizationDetailPage when a refetch fails', () => {
     await act(() => queryClient.invalidateQueries())
 
     await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
+    // Only the read failed: nothing says the role or the organization changed.
+    expect(screen.getByRole('status')).toBeEmptyDOMElement()
     setBroken(false)
     await user.click(screen.getByRole('button', { name: /^Retry/ }))
     await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument())
+    expect(screen.getByRole('status')).toBeEmptyDOMElement()
     expect(heading()).toHaveFocus()
     expect(screen.getByRole('button', { name: 'Disable organization' })).not.toHaveAttribute(
       'aria-disabled',

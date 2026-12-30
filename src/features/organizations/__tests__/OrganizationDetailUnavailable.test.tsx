@@ -1,4 +1,4 @@
-import type { QueryClient } from '@tanstack/react-query'
+import { QueryClient } from '@tanstack/react-query'
 import { act, cleanup, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { HttpResponse, http } from 'msw'
@@ -89,6 +89,32 @@ describe('OrganizationDetailPage without a readable organization', () => {
     await detail.answer(HttpResponse.json(OWNER))
 
     const heading = await screen.findByRole('heading', { name: organization.name, level: 1 })
+    await waitFor(() => expect(heading).toHaveFocus())
+  })
+
+  it('reports a failed list read, not a missing organization, when the cache omits it', async () => {
+    act(() => clearSelectedOrganization())
+    let answer: () => Response = () =>
+      HttpResponse.json({ items: [], total: 0, page: 1, size: 100, pages: 0 })
+    server.use(http.get(apiUrl('/organizations'), () => answer()))
+    const user = userEvent.setup()
+    const { queryClient } = renderDetails(
+      new QueryClient({ defaultOptions: { queries: { retry: false, retryDelay: 0 } } })
+    )
+    await screen.findByRole('heading', { name: 'Organization not found' })
+
+    answer = () => refused('List read failed.')
+    await act(() => queryClient.invalidateQueries())
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('List read failed.')
+    expect(
+      screen.queryByRole('heading', { name: 'Organization not found' })
+    ).not.toBeInTheDocument()
+
+    answer = () => HttpResponse.json({ items: [OWNER], total: 1, page: 1, size: 100, pages: 1 })
+    await user.click(screen.getByRole('button', { name: 'Retry' }))
+
+    const heading = await screen.findByRole('heading', { name: 'Organization details', level: 1 })
     await waitFor(() => expect(heading).toHaveFocus())
   })
 })

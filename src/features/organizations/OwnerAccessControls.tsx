@@ -13,7 +13,7 @@ interface OwnerAccessControlsProps {
   /** Focus lands here when no access action replaces the one that ran. */
   headingRef: { current: HTMLElement | null }
   announce: (message: string) => void
-  /** A refused disable can clear the selection and unmount this control. Empty clears it. */
+  /** A refused action can clear the selection and unmount this control. Empty clears it. */
   onRefusal: (message: string) => void
 }
 
@@ -52,10 +52,13 @@ export function OwnerAccessControls({
     if (!isDisableOpen || disableMutation.isPending || disableMutation.isSuccess) return
     if (isOwner && enabled && !isUnverified) return
     setIsDisableOpen(false)
-    announce(
-      disableMutation.error?.message ??
-        'Organization owner access changed. Check current permissions.'
-    )
+    // A failed read alone is not a change of access, and the page reports it itself.
+    const changed =
+      isOwner && enabled
+        ? undefined
+        : 'Organization owner access changed. Check current permissions.'
+    const reason = disableMutation.error?.message ?? changed
+    if (reason) announce(reason)
   }, [announce, disableMutation, enabled, isDisableOpen, isOwner, isUnverified])
 
   useEffect(() => {
@@ -96,7 +99,10 @@ export function OwnerAccessControls({
       announce(`${name} re-enabled.`)
       toast.success('Organization re-enabled')
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Could not re-enable organization')
+      // A refusal that costs the selection unmounts this control, so the page keeps the reason.
+      const message = error instanceof Error ? error.message : 'Could not re-enable organization'
+      toast.error(message)
+      onRefusal(message)
     }
   }
 

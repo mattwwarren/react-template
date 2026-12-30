@@ -1,5 +1,4 @@
 import { ArrowLeft } from 'lucide-react'
-import { useRef } from 'react'
 import { Link } from 'react-router-dom'
 import type { Organization } from '@/api/types'
 import { PageHeading } from '@/components/shared/PageHeading'
@@ -23,12 +22,14 @@ export function BackToOrganizations(): React.ReactElement {
 export function OrganizationUnselected({
   organization,
   read,
+  headingRef,
 }: {
   organization: Organization
   /** The discovery query, which may since have failed to refetch. */
   read: React.ComponentProps<typeof ReadUnavailable>['read']
+  /** Owned by the page, which moves focus here after retrying a failed list read. */
+  headingRef: React.RefObject<HTMLHeadingElement | null>
 }): React.ReactElement {
-  const headingRef = useRef<HTMLHeadingElement>(null)
   const disabled = !organization.enabled
   return (
     <div className="space-y-6">

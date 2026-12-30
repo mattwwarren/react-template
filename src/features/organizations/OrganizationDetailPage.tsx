@@ -44,6 +44,7 @@ export function OrganizationDetailPage(): React.ReactElement {
   const [refusal, setRefusal] = useState({ id: '', message: '' })
   const headingRef = useRef<HTMLHeadingElement>(null)
   const detailRetry = useHeldRetry(detail, headingRef)
+  const listRetry = useHeldRetry(discovery, headingRef)
 
   if (!id) {
     return <h1 className="text-3xl font-bold">Organization not found</h1>
@@ -60,6 +61,17 @@ export function OrganizationDetailPage(): React.ReactElement {
   )
 
   if (selectedId !== id) {
+    const organization = discovery.data?.find((candidate) => candidate.id === id)
+    // A failed read says nothing about whether the organization exists.
+    if (listRetry.isRetrying || (discovery.isError && !organization)) {
+      return withRefusal(
+        <DetailUnavailable
+          retry={listRetry}
+          failureCount={discovery.errorUpdateCount}
+          fallback="Could not load organizations."
+        />
+      )
+    }
     if (discovery.isLoading) {
       return withRefusal(
         <div className="space-y-6">
@@ -68,29 +80,21 @@ export function OrganizationDetailPage(): React.ReactElement {
         </div>
       )
     }
-    if (discovery.isError && !discovery.data) {
-      return withRefusal(
-        <GateCard
-          title="Organization details unavailable"
-          description={
-            discovery.error instanceof Error
-              ? discovery.error.message
-              : 'Could not load organizations.'
-          }
-          isFailure
-        />
-      )
-    }
-    const organization = discovery.data?.find((candidate) => candidate.id === id)
     if (!organization) {
       return withRefusal(
         <div className="space-y-6">
           <BackToOrganizations />
-          <h1 className="text-3xl font-bold">Organization not found</h1>
+          <PageHeading ref={headingRef}>Organization not found</PageHeading>
         </div>
       )
     }
-    return withRefusal(<OrganizationUnselected organization={organization} read={discovery} />)
+    return withRefusal(
+      <OrganizationUnselected
+        organization={organization}
+        read={discovery}
+        headingRef={headingRef}
+      />
+    )
   }
 
   // Held while retrying, when a query with no data is pending again.
