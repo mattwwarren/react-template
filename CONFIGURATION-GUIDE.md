@@ -153,12 +153,13 @@ For local screens also:
   request logs. It also raises its nginx error log level to `crit`, because
   upstream error messages quote the session ID. The trade-off is that upstream
   errors on this route (refused, reset or timed out) are not logged by nginx;
-  look for them in backend or load balancer logs. For nginx, set runtime
-  `API_URL` and `ORY_SDK_ORIGIN` to the corresponding API and Kratos origins.
+  look for them in backend or load balancer logs. The HTTP and socket paths
+  must reach the same trusted gateway. For nginx, set runtime `API_URL` and
+  `ORY_SDK_ORIGIN` to the corresponding API and Kratos origins.
 - If sockets use an external endpoint, set build-time `VITE_WS_URL` and allow
-  that endpoint in the deployment CSP `connect-src`. Configure credentialed
-  access for the exact app origin and redact session IDs from gateway and
-  backend logs.
+  that endpoint in the deployment CSP `connect-src`. The endpoint must reach
+  the same trusted gateway as the HTTP path. Configure credentialed access for
+  the exact app origin and redact session IDs from gateway and backend logs.
 - Use HTTPS trusted origins, explicit credentialed CORS with an exact origin
   allowlist, and explicit Kratos allowed return URLs. Keep the session cookie
   host-only and narrow in `Path` where possible; a shared cookie domain trusts
