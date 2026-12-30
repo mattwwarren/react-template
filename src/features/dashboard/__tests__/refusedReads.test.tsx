@@ -1,4 +1,4 @@
-import { act, cleanup, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { HttpResponse, http } from 'msw'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -146,5 +146,35 @@ describe('a refused read', () => {
       expect(screen.queryByRole('menuitem', { name: 'Delete' })).not.toBeInTheDocument()
       await user.keyboard('{Escape}')
     }
+  })
+
+  it('offers no Edit or Delete on a disabled row while an enabled organization is selected', async () => {
+    const other = mockOrganizations[1]
+    if (!other) throw new Error('Second seeded organization required')
+    const enabled = { ...organization, enabled: true, caller_role: 'owner' as const }
+    const disabled = { ...other, enabled: false, caller_role: 'owner' as const }
+    server.use(
+      http.get(apiUrl('/organizations'), () =>
+        HttpResponse.json({ items: [enabled, disabled], total: 2, page: 1, size: 100, pages: 1 })
+      )
+    )
+    const user = userEvent.setup()
+    renderWithProviders(<OrganizationsPage />)
+    await screen.findByRole('table')
+
+    const openMenu = async (name: string) => {
+      const row = screen.getByRole('row', { name: new RegExp(name) })
+      await user.click(within(row).getByRole('button', { name: 'Open menu' }))
+    }
+
+    await openMenu(disabled.name)
+    expect(screen.getByRole('menuitem', { name: 'View Details' })).toBeVisible()
+    expect(screen.queryByRole('menuitem', { name: 'Edit' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('menuitem', { name: 'Delete' })).not.toBeInTheDocument()
+    await user.keyboard('{Escape}')
+
+    await openMenu(enabled.name)
+    expect(screen.getByRole('menuitem', { name: 'Edit' })).toBeVisible()
+    expect(screen.getByRole('menuitem', { name: 'Delete' })).toBeVisible()
   })
 })
