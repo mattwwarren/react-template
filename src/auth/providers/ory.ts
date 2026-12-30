@@ -1,7 +1,7 @@
 import type { FrontendApi, Session } from '@ory/client-fetch'
 import { clearSelectedOrganization } from '@/lib/organization'
-import { createUncachedOryClient } from '../oryActivation'
 import { getOryConfig, isLocalOryMode, OryConfigError } from '../oryConfig'
+import { createUncachedOryClient } from '../oryUncachedClient'
 import type { AuthProviderImplementation, AuthState } from '../types'
 import { createExternalAuthStore } from './createExternalStore'
 

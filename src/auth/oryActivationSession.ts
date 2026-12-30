@@ -3,7 +3,6 @@ import { clearSelectedOrganization, getSelectedOrganization } from '@/lib/organi
 import {
   bindOryActivationSession,
   compareOryActivationSession,
-  createUncachedOryClient,
   isOryRecoverySession,
   type OryActivationBinding,
   parseOryActivationFlow,
@@ -12,6 +11,7 @@ import {
 } from './oryActivation'
 import { OryFormError } from './oryForm'
 import { oryResponseStatus } from './oryResponse'
+import { createUncachedOryClient } from './oryUncachedClient'
 import { recheckOrySession } from './providers/ory'
 
 export type OryActivationCleanupResult =

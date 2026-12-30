@@ -3,7 +3,6 @@ import type { FrontendApi, SettingsFlow } from '@ory/client-fetch'
 import {
   buildOryPasswordBody,
   compareOryActivationSession,
-  createUncachedOryClient,
   isOryRecoverySession,
   type OryActivationBinding,
   parseOryActivationFlow,
@@ -14,6 +13,7 @@ import { readOrySession } from './oryActivationSession'
 import { getOryConfig } from './oryConfig'
 import type { OryFormFieldValue } from './oryForm'
 import { isOryTransportFailure, oryResponseBody, oryResponseStatus } from './oryResponse'
+import { createUncachedOryClient } from './oryUncachedClient'
 
 export type OryPasswordOutcome =
   | { kind: 'saved' }

@@ -112,4 +112,59 @@ describe('OrganizationPicker', () => {
 
     await waitFor(() => expect(screen.getByTestId('current-path')).toHaveTextContent('/login'))
   })
+
+  it('reads every discovery page and reports the chosen organization', async () => {
+    const user = userEvent.setup()
+    const [first, second] = mockOrganizations
+    if (!first || !second) throw new Error('Seeded organizations required')
+    server.use(
+      http.get(apiUrl('/organizations'), ({ request }) => {
+        const page = Number(new URL(request.url).searchParams.get('page'))
+        const organization = page === 1 ? first : second
+        return HttpResponse.json({
+          items: [{ ...organization, enabled: true, caller_role: 'member' }],
+          page,
+          size: 100,
+          total: 2,
+          pages: 2,
+        })
+      })
+    )
+    const onSelect = vi.fn()
+    renderWithProviders(<OrganizationPicker onSelect={onSelect} />)
+
+    await user.click(await screen.findByRole('combobox', { name: 'Select organization' }))
+    await user.click(await screen.findByRole('option', { name: second.name }))
+
+    expect(onSelect).toHaveBeenCalledExactlyOnceWith(second.id)
+  })
+
+  it('keeps account access while discovery fails, then retries', async () => {
+    const user = userEvent.setup()
+    const organization = mockOrganizations[0]
+    if (!organization) throw new Error('Seeded organization required')
+    let fail = true
+    server.use(
+      http.get(apiUrl('/organizations'), () =>
+        fail
+          ? HttpResponse.json({ detail: 'Discovery was refused.' }, { status: 403 })
+          : HttpResponse.json({
+              items: [{ ...organization, enabled: true, caller_role: 'owner' }],
+              page: 1,
+              size: 100,
+              total: 1,
+              pages: 1,
+            })
+      )
+    )
+    const onSelect = vi.fn()
+    renderWithProviders(<OrganizationPicker onSelect={onSelect} />)
+
+    expect(await screen.findByText('Discovery was refused.')).toBeVisible()
+    expect(screen.getByRole('button', { name: /Account menu/ })).toBeVisible()
+    fail = false
+    await user.click(screen.getByRole('button', { name: 'Retry' }))
+
+    await waitFor(() => expect(onSelect).toHaveBeenCalledExactlyOnceWith(organization.id))
+  })
 })

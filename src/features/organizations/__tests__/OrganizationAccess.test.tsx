@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { HttpResponse, http } from 'msw'
 import { Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -137,5 +137,100 @@ describe('OrganizationAccess', () => {
     await waitFor(() =>
       expect(screen.queryByRole('button', { name: 'Disable organization' })).not.toBeInTheDocument()
     )
+  })
+
+  it('reports a failed detail read and recovers on retry', async () => {
+    if (!organization) throw new Error('Seeded organization required')
+    let fail = true
+    server.use(
+      http.get(apiUrl('/organizations/:id'), () =>
+        fail
+          ? HttpResponse.json({ detail: 'Detail access was refused.' }, { status: 403 })
+          : HttpResponse.json({ ...organization, enabled: true, caller_role: 'owner' })
+      )
+    )
+    renderDetails()
+
+    expect(await screen.findByText('Detail access was refused.')).toBeVisible()
+    expect(screen.queryByRole('button', { name: 'Disable organization' })).not.toBeInTheDocument()
+    fail = false
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    expect(await screen.findByRole('button', { name: 'Disable organization' })).toBeVisible()
+  })
+
+  it('keeps the organization disabled when re-enabling is refused', async () => {
+    if (!organization) throw new Error('Seeded organization required')
+    await organizationsApi.disable(organization.id)
+    let posts = 0
+    server.use(
+      http.post(apiUrl('/organizations/:id/enable'), () => {
+        posts += 1
+        return HttpResponse.json({ detail: 'Owner role changed.' }, { status: 403 })
+      })
+    )
+    renderDetails()
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Re-enable organization' }))
+
+    await waitFor(() => expect(posts).toBe(1))
+    expect(await screen.findByText('Member access is disabled')).toBeVisible()
+    expect(screen.queryByText(`${organization.name} re-enabled.`)).not.toBeInTheDocument()
+  })
+
+  it('shows metadata only, and no owner action, when another organization is selected', async () => {
+    const other = mockOrganizations[1]
+    if (!organization || !other) throw new Error('Seeded organizations required')
+    await organizationsApi.disable(organization.id)
+    setSelectedOrganization(other.id)
+    renderDetails(organization.id)
+
+    expect(
+      await screen.findByText(
+        'This organization is disabled. Its owner can re-enable access from this page.'
+      )
+    ).toBeVisible()
+    expect(screen.queryByRole('button', { name: 'Re-enable organization' })).not.toBeInTheDocument()
+  })
+
+  it('reports an unknown organization and a failed discovery without owner actions', async () => {
+    renderDetails('unknown-organization')
+    expect(await screen.findByRole('heading', { name: 'Organization not found' })).toBeVisible()
+    cleanup()
+
+    server.use(
+      http.get(apiUrl('/organizations'), () =>
+        HttpResponse.json({ detail: 'Discovery was refused.' }, { status: 403 })
+      )
+    )
+    renderDetails('unknown-organization')
+    expect(await screen.findByText('Discovery was refused.')).toBeVisible()
+    expect(screen.queryByRole('button', { name: 'Disable organization' })).not.toBeInTheDocument()
+  })
+
+  it('renames an enabled organization from detail', async () => {
+    if (!organization) throw new Error('Seeded organization required')
+    renderDetails()
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }))
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Renamed Organization' } })
+    fireEvent.click(screen.getByRole('button', { name: /save|update/i }))
+
+    expect(await screen.findByRole('heading', { name: 'Renamed Organization' })).toBeVisible()
+  })
+
+  it('deletes an enabled organization only after confirmation', async () => {
+    if (!organization) throw new Error('Seeded organization required')
+    let deletes = 0
+    server.use(
+      http.delete(apiUrl('/organizations/:id'), () => {
+        deletes += 1
+        return new HttpResponse(null, { status: 204 })
+      })
+    )
+    renderDetails()
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete' }))
+    expect(deletes).toBe(0)
+    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Delete' }))
+
+    await waitFor(() => expect(deletes).toBe(1))
   })
 })

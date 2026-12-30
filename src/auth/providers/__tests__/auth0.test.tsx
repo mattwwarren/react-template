@@ -215,4 +215,43 @@ describe('Auth0 provider', () => {
     unmount()
     providerModule.resetAuth0()
   })
+
+  it('reads the settled SDK subject and refuses to sign out a replacement actor', async () => {
+    registerSdkMock()
+    sdk.snapshot.current = snapshot({
+      isAuthenticated: true,
+      isLoading: false,
+      user: { sub: 'auth0-user' },
+    })
+    const providerModule = await import('../auth0')
+    const provider = providerModule.createAuth0Provider()
+    await expect(provider.readActorId()).resolves.toBeNull()
+    const { result, rerender, unmount } = renderHook(provider.useAuthState, {
+      wrapper: provider.wrapper,
+    })
+    await waitFor(() => expect(result.current.user?.id).toBe('auth0-user'))
+    await expect(provider.readActorId()).resolves.toBe('auth0-user')
+
+    provider.logout('replacement-user')
+    expect(sdk.logout).not.toHaveBeenCalled()
+
+    sdk.snapshot.current = snapshot({
+      isAuthenticated: true,
+      isLoading: false,
+      user: { sub: 'replacement-user' },
+    })
+    rerender()
+    await waitFor(() => expect(result.current.user?.id).toBe('replacement-user'))
+    await expect(provider.readActorId()).resolves.toBe('replacement-user')
+    act(() => provider.logout('replacement-user'))
+    expect(sdk.logout).toHaveBeenCalledOnce()
+
+    sdk.snapshot.current = snapshot({ isAuthenticated: false, isLoading: false })
+    rerender()
+    await waitFor(() => expect(result.current.user).toBeNull())
+    await expect(provider.readActorId()).resolves.toBeNull()
+
+    unmount()
+    providerModule.resetAuth0()
+  })
 })

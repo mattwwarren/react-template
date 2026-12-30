@@ -79,6 +79,46 @@ function ProviderReportedLogoutFailureAuth({
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }
 
+const CONSENT_DISCARDED =
+  'Your session changed or could not be verified. Check which account is signed in and confirm again.'
+
+const DEV_USER: AuthUser = {
+  id: '00000000-0000-0000-0000-000000000000',
+  email: 'dev@example.com',
+  name: 'Dev User',
+}
+
+/** Auth context whose identity check the test controls, as a provider's SDK would. */
+function ControlledReaderAuth({
+  reader,
+  children,
+}: {
+  reader: () => Promise<string | null>
+  children: ReactNode
+}): React.ReactElement {
+  const value: AuthContextValue = {
+    user: DEV_USER,
+    isAuthenticated: true,
+    isLoading: false,
+    error: null,
+    login: () => {},
+    readActorId: reader,
+    logout: () => {},
+  }
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
+}
+
+function countDisablePosts(): () => number {
+  let posts = 0
+  server.use(
+    http.post(apiUrl('/users/me/disable'), () => {
+      posts += 1
+      return new HttpResponse(null, { status: 204 })
+    })
+  )
+  return () => posts
+}
+
 describe('UserMenu account disable', () => {
   beforeEach(() => {
     cleanup()
@@ -247,5 +287,100 @@ describe('UserMenu account disable', () => {
     await user.click(screen.getByRole('button', { name: 'Retry sign out' }))
     await waitFor(() => expect(localStorage.getItem('mock_auth_user')).toBeNull())
     expect(disablePosts).toBe(1)
+  })
+
+  it.each([
+    ['another actor', () => Promise.resolve<string | null>('replacement-actor')],
+    ['a signed-out state', () => Promise.resolve(null)],
+    ['a failed check', () => Promise.reject<string | null>(new Error('unavailable'))],
+  ])('sends nothing when submission finds %s', async (_label, reader) => {
+    const user = userEvent.setup()
+    const posts = countDisablePosts()
+    renderWithProviders(
+      <ControlledReaderAuth reader={reader}>
+        <UserMenu />
+      </ControlledReaderAuth>,
+      { withAuth: false }
+    )
+
+    await openAccountConfirmation(user)
+    await user.click(screen.getByRole('button', { name: 'Disable my account' }))
+
+    expect(await screen.findByRole('status')).toHaveTextContent(CONSENT_DISCARDED)
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    expect(posts()).toBe(0)
+  })
+
+  it('discards consent when a return to the page finds a different actor', async () => {
+    const user = userEvent.setup()
+    const posts = countDisablePosts()
+    renderWithProviders(
+      <ControlledReaderAuth reader={() => Promise.resolve('replacement-actor')}>
+        <UserMenu />
+      </ControlledReaderAuth>,
+      { withAuth: false }
+    )
+
+    await openAccountConfirmation(user)
+    act(() => {
+      window.dispatchEvent(new Event('focus'))
+    })
+
+    expect(await screen.findByRole('status')).toHaveTextContent(CONSENT_DISCARDED)
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    expect(posts()).toBe(0)
+  })
+
+  it('does not submit when the identity check finishes after cancellation', async () => {
+    const user = userEvent.setup()
+    const posts = countDisablePosts()
+    let release: (actorId: string) => void = () => {}
+    const pending = new Promise<string | null>((resolve) => {
+      release = resolve
+    })
+    renderWithProviders(
+      <ControlledReaderAuth reader={() => pending}>
+        <UserMenu />
+      </ControlledReaderAuth>,
+      { withAuth: false }
+    )
+
+    await openAccountConfirmation(user)
+    await user.click(screen.getByRole('button', { name: 'Disable my account' }))
+    await user.click(screen.getByRole('button', { name: 'Cancel' }))
+    await act(async () => release(DEV_USER.id))
+
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    expect(posts()).toBe(0)
+  })
+
+  it('submits exactly once for an unchanged actor', async () => {
+    const user = userEvent.setup()
+    const posts = countDisablePosts()
+    renderWithProviders(
+      <ControlledReaderAuth reader={() => Promise.resolve(DEV_USER.id)}>
+        <UserMenu />
+      </ControlledReaderAuth>,
+      { withAuth: false }
+    )
+
+    await openAccountConfirmation(user)
+    await user.dblClick(screen.getByRole('button', { name: 'Disable my account' }))
+
+    await waitFor(() => expect(posts()).toBe(1))
+  })
+
+  it('signs out from the menu without sending an account request', async () => {
+    const user = userEvent.setup()
+    const posts = countDisablePosts()
+    renderWithProviders(<UserMenu />)
+
+    await user.click(screen.getByRole('button', { name: /Account menu/ }))
+    await user.click(await screen.findByRole('menuitem', { name: 'Logout' }))
+
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Account unavailable' })).toBeDisabled()
+    )
+    expect(posts()).toBe(0)
   })
 })
