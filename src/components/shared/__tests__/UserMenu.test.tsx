@@ -150,7 +150,7 @@ describe('UserMenu account disable', () => {
 
     const dialog = screen.getByRole('alertdialog')
     expect(dialog).toHaveAccessibleName('Disable my account')
-    expect(dialog).toHaveTextContent(ACCOUNT_WARNING)
+    expect(dialog).toHaveAccessibleDescription(ACCOUNT_WARNING)
     await waitFor(() => expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus())
     await user.click(screen.getByRole('button', { name: 'Cancel' }))
 

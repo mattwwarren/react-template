@@ -144,7 +144,7 @@ export function UserDetailPage(): React.ReactElement {
         </div>
       </div>
 
-      <div className="grid gap-6 md:grid-cols-2">
+      <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
         <Card>
           <CardHeader>
             <CardTitle>User Information</CardTitle>
@@ -152,11 +152,11 @@ export function UserDetailPage(): React.ReactElement {
           <CardContent className="space-y-4">
             <div>
               <p className="text-sm font-medium text-muted-foreground">Name</p>
-              <p>{user.name}</p>
+              <p className="break-words">{user.name}</p>
             </div>
             <div>
               <p className="text-sm font-medium text-muted-foreground">Email</p>
-              <p>{user.email}</p>
+              <p className="break-words">{user.email}</p>
             </div>
             <div>
               <p className="text-sm font-medium text-muted-foreground">ID</p>

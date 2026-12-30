@@ -49,12 +49,14 @@ describe('access mutations and retained query cache', () => {
     const detailKey = organizationKeys.detail(organization.id, actorId, organization.id)
     client.setQueryData(detailKey, { ...organization, enabled: true, caller_role: 'owner' })
     client.setQueryData(organizationKeys.discovery(actorId, organization.id), [organization])
+    client.setQueryData(organizationKeys.list(params, actorId, organization.id), { items: [] })
     client.setQueryData(userKeys.list(params, actorId, organization.id), { items: [] })
     client.setQueryData(membershipKeys.list(params), { items: [] })
     client.setQueryData(documentKeys.detail('document-a'), { id: 'document-a' })
     for (const key of [
       detailKey,
       organizationKeys.discovery(actorId, organization.id),
+      organizationKeys.list(params, actorId, organization.id),
       userKeys.list(params, actorId, organization.id),
       membershipKeys.list(params),
       documentKeys.detail('document-a'),
@@ -71,6 +73,9 @@ describe('access mutations and retained query cache', () => {
     expect(client.getQueryData(detailKey)).toMatchObject({ enabled: false, users: [] })
     expect(
       client.getQueryState(organizationKeys.discovery(actorId, organization.id))?.isInvalidated
+    ).toBe(true)
+    expect(
+      client.getQueryState(organizationKeys.list(params, actorId, organization.id))?.isInvalidated
     ).toBe(true)
     expect(client.getQueryData(userKeys.list(params, actorId, organization.id))).toBeUndefined()
     expect(client.getQueryData(membershipKeys.list(params))).toBeUndefined()

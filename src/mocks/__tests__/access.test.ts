@@ -149,8 +149,13 @@ describe('organization and account access MSW routes', () => {
     )
     expect(enabledResponse.status).toBe(204)
     const restoredResponse = await api(`/organizations/${firstOrganization.id}`)
-    const restored = await readJson<{ enabled: boolean; users?: unknown[] }>(restoredResponse)
+    const restored = await readJson<{
+      enabled: boolean
+      caller_role?: string | null
+      users?: unknown[]
+    }>(restoredResponse)
     expect(restored.enabled).toBe(true)
+    expect(restored.caller_role).toBe('owner')
     expect(restored.users).toHaveLength(5)
   })
 

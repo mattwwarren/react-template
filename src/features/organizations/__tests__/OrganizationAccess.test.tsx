@@ -102,7 +102,7 @@ describe('OrganizationAccess', () => {
     expect(action).toBeVisible()
     expect(screen.getAllByText('Member list unavailable')).toHaveLength(2)
     fireEvent.click(action)
-    expect(screen.getByRole('alertdialog')).toHaveTextContent(
+    expect(screen.getByRole('alertdialog')).toHaveAccessibleDescription(
       `Disabling ${organization.name} will prevent members from accessing its resources. Data and memberships will be kept. Enabled owners can still find and re-enable the organization.`
     )
   })
