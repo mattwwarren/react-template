@@ -132,6 +132,10 @@ export interface DisableAccountConsent {
   actorId: string
   readActorId: () => Promise<string | null>
   isCurrent: () => boolean
+  /** Whether a different account is signed in now. */
+  isActorReplaced: () => boolean
+  /** Called as the request is sent: consent can no longer be withdrawn. */
+  onDispatch: () => void
 }
 
 export class InvalidatedAccountConsentError extends Error {
@@ -168,8 +172,9 @@ export function useDisableMyAccount() {
           throw new InvalidatedAccountConsentError()
         }
 
+        consent.onDispatch()
         await usersApi.disableMe()
-        if (!consent.isCurrent()) return { actorChanged: true }
+        if (consent.isActorReplaced()) return { actorChanged: true }
 
         clearSelectedOrganization()
         await queryClient.cancelQueries()

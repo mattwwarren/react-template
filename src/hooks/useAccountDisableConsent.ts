@@ -1,0 +1,173 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { useAuth } from '@/auth'
+import { readSessionRevision, subscribeSessionRevision } from '@/auth/sessionRevision'
+import {
+  type DisableAccountConsent,
+  InvalidatedAccountConsentError,
+  useDisableMyAccount,
+} from './useUsers'
+
+export const INVALIDATED_CONSENT = new InvalidatedAccountConsentError().message
+export const REPLACED_ACCOUNT =
+  'The confirmed account was disabled. A different account is signed in now, so it was not signed out.'
+
+interface Binding extends DisableAccountConsent {
+  revision: string
+  /** Set once confirm starts, so a second confirm cannot reset the first. */
+  submitting: boolean
+  /** Set once the POST is on the wire. It can no longer be cancelled or invalidated. */
+  dispatched: boolean
+}
+
+/**
+ * Consent for disabling the signed-in account. Before the request is sent, a cancel, an
+ * unmount or any session change discards it. After that only the outcome counts.
+ */
+export function useAccountDisableConsent({
+  onDisabled,
+}: {
+  onDisabled: (actorId: string) => void
+}) {
+  const auth = useAuth()
+  const authRef = useRef(auth)
+  authRef.current = auth
+  const mutation = useDisableMyAccount()
+  const bindingRef = useRef<Binding | null>(null)
+  const [binding, setBinding] = useState<Binding | null>(null)
+  const [isDispatched, setDispatched] = useState(false)
+  const [notice, setNotice] = useState('')
+
+  const end = useCallback((): void => {
+    bindingRef.current = null
+    setBinding(null)
+    setDispatched(false)
+  }, [])
+
+  const discard = useCallback(
+    (message = '', expected?: Binding): void => {
+      const active = bindingRef.current
+      if (!active || active.dispatched || (expected && active !== expected)) return
+      end()
+      if (message) setNotice(message)
+    },
+    [end]
+  )
+
+  function open(): void {
+    const actorId = auth.user?.id
+    const reader = auth.readActorId
+    const revision = readSessionRevision()
+    if (!actorId || !auth.isAuthenticated || auth.isLoading || !revision) {
+      setNotice(INVALIDATED_CONSENT)
+      return
+    }
+
+    mutation.reset()
+    setNotice('')
+    const next: Binding = {
+      actorId,
+      revision,
+      submitting: false,
+      dispatched: false,
+      readActorId: reader,
+      isCurrent: () => {
+        const latest = authRef.current
+        return (
+          bindingRef.current === next &&
+          latest.isAuthenticated &&
+          !latest.isLoading &&
+          latest.user?.id === actorId &&
+          latest.readActorId === reader &&
+          readSessionRevision() === revision
+        )
+      },
+      isActorReplaced: () => {
+        const latest = authRef.current.user?.id
+        return latest !== undefined && latest !== actorId
+      },
+      onDispatch: () => {
+        next.dispatched = true
+        setDispatched(true)
+      },
+    }
+    bindingRef.current = next
+    setBinding(next)
+  }
+
+  async function confirm(): Promise<void> {
+    const active = bindingRef.current
+    if (active?.submitting) return
+    if (!active?.isCurrent()) {
+      discard(INVALIDATED_CONSENT)
+      return
+    }
+
+    active.submitting = true
+    try {
+      const result = await mutation.mutateAsync(active)
+      end()
+      if (result.actorChanged) setNotice(REPLACED_ACCOUNT)
+      else onDisabled(active.actorId)
+    } catch (error) {
+      active.submitting = false
+      active.dispatched = false
+      setDispatched(false)
+      if (error instanceof InvalidatedAccountConsentError) {
+        discard(INVALIDATED_CONSENT, active)
+      } else if (!active.isCurrent()) {
+        const reason = error instanceof Error ? `${error.message} ` : ''
+        discard(`${reason}${INVALIDATED_CONSENT}`, active)
+      }
+      // Otherwise the dialog stays open and shows the server's explanation.
+    }
+  }
+
+  useEffect(() => {
+    const active = bindingRef.current
+    if (!active) return
+    const signedOut = !auth.isAuthenticated || auth.isLoading || auth.user?.id !== active.actorId
+    if (signedOut || !active.isCurrent()) discard(INVALIDATED_CONSENT, active)
+  }, [auth, discard])
+
+  useEffect(() => {
+    if (!binding) return
+    const invalidate = () => discard(INVALIDATED_CONSENT, binding)
+    const checkProvider = async () => {
+      try {
+        const actorId = await binding.readActorId()
+        if (actorId !== binding.actorId || !binding.isCurrent()) invalidate()
+      } catch {
+        invalidate()
+      }
+    }
+    const checkRevision = () => {
+      if (readSessionRevision() !== binding.revision) invalidate()
+    }
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') void checkProvider()
+    }
+
+    const unsubscribe = subscribeSessionRevision(checkRevision)
+    window.addEventListener('focus', checkProvider)
+    window.addEventListener('pageshow', checkProvider)
+    document.addEventListener('visibilitychange', onVisibilityChange)
+    return () => {
+      unsubscribe()
+      window.removeEventListener('focus', checkProvider)
+      window.removeEventListener('pageshow', checkProvider)
+      document.removeEventListener('visibilitychange', onVisibilityChange)
+    }
+  }, [binding, discard])
+
+  return {
+    isOpen: binding !== null,
+    open,
+    cancel: () => discard(),
+    confirm,
+    isPending: mutation.isPending,
+    isDispatched,
+    error: mutation.error?.message ?? null,
+    notice,
+    setNotice,
+  }
+}

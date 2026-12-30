@@ -128,6 +128,8 @@ describe('access mutations and retained query cache', () => {
         actorId: 'actor-a',
         readActorId: async () => 'actor-a',
         isCurrent: () => false,
+        isActorReplaced: () => false,
+        onDispatch: () => {},
       })
     ).rejects.toThrow('Your session changed or could not be verified.')
     expect(posts).toBe(0)
