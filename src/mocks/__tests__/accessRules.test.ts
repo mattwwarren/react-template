@@ -118,4 +118,16 @@ describe('mock access rules', () => {
     expect(refused.status).toBe(403)
     expect(await refused.json()).toEqual({ detail: 'Organization is disabled.' })
   })
+
+  it('refuses creating an organization while the selection is disabled', async () => {
+    disableOrganization(first.id, false)
+
+    const refused = await request('/organizations', first.id, {
+      method: 'POST',
+      body: JSON.stringify({ name: 'New organization' }),
+    })
+
+    expect(refused.status).toBe(403)
+    expect(getLiveOrganizations()).toHaveLength(mockOrganizations.length)
+  })
 })

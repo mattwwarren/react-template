@@ -87,6 +87,9 @@ export const organizationHandlers = [
   http.post(apiUrl('/organizations'), async ({ request }) => {
     const rejected = rejectedDisabledActor()
     if (rejected) return rejected
+    if (selectedOrganizationIsDisabled(request)) {
+      return HttpResponse.json({ detail: 'Organization is disabled.' }, { status: 403 })
+    }
     const body: unknown = await request.json()
     const result = OrganizationCreateSchema.safeParse(body)
     if (!result.success) {
