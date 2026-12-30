@@ -87,6 +87,9 @@ export function useOrganization(id: string) {
     queryKey: organizationKeys.detail(id, actorId, selectedId),
     queryFn: () => organizationsApi.get(id),
     enabled: Boolean(id) && !isLoading && selectedId === id,
+    // Carries caller_role, which gates owner actions: never serve it from cache alone.
+    staleTime: 0,
+    refetchOnMount: 'always',
     retry: retryAccessRead,
   })
 }

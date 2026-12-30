@@ -1,0 +1,178 @@
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { delay, HttpResponse, http } from 'msw'
+import { Route, Routes } from 'react-router-dom'
+import { toast } from 'sonner'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createMockProvider, resetMockAuth } from '@/auth/providers/mock'
+import { clearSelectedOrganization, setSelectedOrganization } from '@/lib/organization'
+import { mockOrganizations } from '@/mocks/factories'
+import { apiUrl } from '@/mocks/handlers/utils'
+import { server } from '@/test/setup'
+import { renderWithProviders } from '@/test/utils'
+import { OrganizationDetailPage } from '../OrganizationDetailPage'
+
+vi.mock('sonner', () => ({
+  toast: { success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn(), promise: vi.fn() },
+}))
+
+const organization = mockOrganizations[0]
+if (!organization) throw new Error('Seeded organization required')
+
+const OWNER = { ...organization, enabled: true, caller_role: 'owner' as const }
+
+function renderDetails() {
+  return renderWithProviders(
+    <Routes>
+      <Route path="/organizations/:id" element={<OrganizationDetailPage />} />
+    </Routes>,
+    { routerProps: { initialEntries: [`/organizations/${organization?.id}`] } }
+  )
+}
+
+/** Serve detail slowly after the first read, as a real network would on a refetch. */
+function slowDetail(body: () => object = () => OWNER) {
+  let reads = 0
+  return http.get(apiUrl('/organizations/:id'), async () => {
+    reads += 1
+    if (reads > 1) await delay(50)
+    return HttpResponse.json(body())
+  })
+}
+
+async function rename(to: string) {
+  fireEvent.click(await screen.findByRole('button', { name: 'Edit' }))
+  fireEvent.change(screen.getByRole('textbox'), { target: { value: to } })
+  fireEvent.click(screen.getByRole('button', { name: 'Update Organization' }))
+}
+
+describe('OrganizationDetailPage during refetches', () => {
+  beforeEach(() => {
+    cleanup()
+    vi.clearAllMocks()
+    act(() => {
+      resetMockAuth()
+      createMockProvider().login()
+      setSelectedOrganization(organization.id)
+    })
+  })
+
+  afterEach(() => {
+    cleanup()
+    resetMockAuth()
+    clearSelectedOrganization()
+  })
+
+  it('closes the rename dialog and reports success while authority is re-read', async () => {
+    let name = OWNER.name
+    server.use(
+      slowDetail(() => ({ ...OWNER, name })),
+      http.patch(apiUrl('/organizations/:id'), async () => {
+        await delay(50)
+        name = 'Renamed Organization'
+        return HttpResponse.json({ ...OWNER, name })
+      })
+    )
+    renderDetails()
+
+    await rename('Renamed Organization')
+
+    await waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith('Organization updated successfully', undefined)
+    )
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('keeps the rename dialog and reports the error when the save is refused', async () => {
+    server.use(
+      slowDetail(),
+      http.patch(apiUrl('/organizations/:id'), async () => {
+        await delay(50)
+        return HttpResponse.json({ detail: 'Name is taken.' }, { status: 409 })
+      })
+    )
+    renderDetails()
+
+    await rename('Renamed Organization')
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Name is taken.', undefined))
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+  })
+
+  it('moves focus to the replacement action after disable and after re-enable', async () => {
+    const user = userEvent.setup()
+    renderDetails()
+
+    await user.click(await screen.findByRole('button', { name: 'Disable organization' }))
+    await user.click(
+      within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Disable organization' })
+    )
+    const reenable = await screen.findByRole('button', { name: 'Re-enable organization' })
+    await waitFor(() => expect(reenable).toHaveFocus())
+    expect(screen.queryByText(/owner access changed/)).not.toBeInTheDocument()
+
+    await user.keyboard('{Enter}')
+    const disable = await screen.findByRole('button', { name: 'Disable organization' })
+    await waitFor(() => expect(disable).toHaveFocus())
+  })
+
+  it('keeps the page mounted and only the owner controls inert during a re-read', async () => {
+    let posts = 0
+    let release: () => void = () => {}
+    const held = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    let reads = 0
+    server.use(
+      http.get(apiUrl('/organizations/:id'), async () => {
+        reads += 1
+        if (reads > 1) await held
+        return HttpResponse.json(OWNER)
+      }),
+      http.post(apiUrl('/organizations/:id/disable'), () => {
+        posts += 1
+        return new HttpResponse(null, { status: 204 })
+      })
+    )
+    const { queryClient } = renderDetails()
+    const action = await screen.findByRole('button', { name: 'Disable organization' })
+
+    act(() => {
+      void queryClient.invalidateQueries()
+    })
+    await waitFor(() => expect(action).toHaveAttribute('aria-disabled', 'true'))
+    fireEvent.click(action)
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Edit' })).toBeEnabled()
+    expect(posts).toBe(0)
+    await act(async () => release())
+    await waitFor(() => expect(action).not.toHaveAttribute('aria-disabled', 'true'))
+  })
+
+  it('waits for a fresh read before offering owner actions from a cached role', async () => {
+    server.use(http.get(apiUrl('/organizations/:id'), () => HttpResponse.json(OWNER)))
+    const first = renderDetails()
+    await screen.findByRole('button', { name: 'Disable organization' })
+    first.unmount()
+
+    server.use(
+      http.get(apiUrl('/organizations/:id'), async () => {
+        await delay(50)
+        return HttpResponse.json({ ...OWNER, caller_role: 'member' })
+      })
+    )
+    renderWithProviders(
+      <Routes>
+        <Route path="/organizations/:id" element={<OrganizationDetailPage />} />
+      </Routes>,
+      {
+        queryClient: first.queryClient,
+        routerProps: { initialEntries: [`/organizations/${organization.id}`] },
+      }
+    )
+
+    expect(screen.queryByRole('button', { name: 'Disable organization' })).not.toBeInTheDocument()
+    await screen.findByRole('heading', { name: organization.name })
+    expect(screen.queryByRole('button', { name: 'Disable organization' })).not.toBeInTheDocument()
+  })
+})

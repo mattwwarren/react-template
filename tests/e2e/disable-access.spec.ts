@@ -115,7 +115,7 @@ test('owner can disable and re-enable the organization from detail', async ({ pa
   await page.keyboard.press('Enter')
 
   await expect(page.getByText('Member access is disabled')).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Re-enable organization' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Re-enable organization' })).toBeFocused()
   await page.setViewportSize({ width: 390, height: 844 })
   const disabledTrigger = page.getByRole('button', { name: /Disabled/ })
   await expect(disabledTrigger).toContainText('Disabled')
@@ -133,7 +133,7 @@ test('owner can disable and re-enable the organization from detail', async ({ pa
   await page.getByRole('button', { name: 'Re-enable organization' }).click()
   await expect(
     page.getByRole('button', { name: 'Disable organization', exact: true })
-  ).toBeVisible()
+  ).toBeFocused()
   await waitForFiniteAnimations(page)
   await expectScheme(page, false)
   await page.screenshot({ path: 'test-results/disable-access/organization-restored.png' })

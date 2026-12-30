@@ -133,7 +133,7 @@ describe('OrganizationAccess', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Disable organization' }))
     fireEvent.click(screen.getByRole('button', { name: 'Disable organization' }))
 
-    expect(await screen.findByRole('status')).toHaveTextContent('Owner role changed.')
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Owner role changed.'))
     await waitFor(() =>
       expect(screen.queryByRole('button', { name: 'Disable organization' })).not.toBeInTheDocument()
     )

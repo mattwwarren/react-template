@@ -94,9 +94,12 @@ describe('organization and account access MSW routes', () => {
     ).toBe(404)
 
     setSelectedOrganization(secondOrganization.id)
-    expect(
-      (await post(`/organizations/${secondOrganization.id}/disable`, secondOrganization.id)).status
-    ).toBe(403)
+    const refused = await post(
+      `/organizations/${secondOrganization.id}/disable`,
+      secondOrganization.id
+    )
+    expect(refused.status).toBe(403)
+    expect(await readJson(refused)).toEqual({ detail: 'Insufficient permissions' })
   })
 
   it('disables and restores an organization while retaining its memberships', async () => {
