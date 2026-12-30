@@ -3,6 +3,7 @@ import { clearSelectedOrganization } from '@/lib/organization'
 import { getOryConfig, isLocalOryMode, OryConfigError } from '../oryConfig'
 import { createUncachedOryClient } from '../oryUncachedClient'
 import { assertSameActor, SessionActorChangedError } from '../sessionRevision'
+import { SIGN_OUT_FAILED } from '../signOutAttempt'
 import type { AuthProviderImplementation, AuthState } from '../types'
 import { createExternalAuthStore } from './createExternalStore'
 
@@ -141,7 +142,7 @@ async function liveSession(client: FrontendApi): Promise<Session | null> {
 
 class SignOutIncompleteError extends Error {
   constructor() {
-    super('Sign out could not be completed.')
+    super(SIGN_OUT_FAILED)
     this.name = 'SignOutIncompleteError'
   }
 }
@@ -161,7 +162,7 @@ async function logout(expectedActorId?: string): Promise<void> {
       store.setState({
         ...(expectedActorId ? {} : { user: null }),
         isLoading: false,
-        error: 'Sign out could not be completed.',
+        error: SIGN_OUT_FAILED,
       })
       if (expectedActorId) throw new SignOutIncompleteError()
       return
@@ -197,7 +198,7 @@ async function logout(expectedActorId?: string): Promise<void> {
       // A guarded sign-out keeps the confirmed user so the retry stays guarded.
       ...(expectedActorId && actorBeforeLogout ? {} : { user: null }),
       isLoading: false,
-      error: 'Sign out could not be completed.',
+      error: SIGN_OUT_FAILED,
     })
     if (expectedActorId) throw new SignOutIncompleteError()
   }

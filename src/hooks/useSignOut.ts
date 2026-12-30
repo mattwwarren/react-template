@@ -3,13 +3,12 @@ import { useAuth } from '@/auth'
 import { SessionActorChangedError } from '@/auth/sessionRevision'
 import {
   readSignOutAttempt,
+  SIGN_OUT_FAILED,
   type SignOutAttempt,
   subscribeSignOutAttempt,
   writeSignOutAttempt,
 } from '@/auth/signOutAttempt'
 import { REPLACED_ACCOUNT } from './useAccountDisableConsent'
-
-const FAILED = 'Sign out could not be completed.'
 
 /** Records a dismissal when the failure came from the provider's state, not from an attempt. */
 const NO_ATTEMPT: SignOutAttempt = {
@@ -32,7 +31,7 @@ export function useSignOut() {
     readSignOutAttempt
   )
   // Some providers report a failed sign-out in their state instead of rejecting.
-  const providerError = auth.error?.toLowerCase().includes('sign out') ? auth.error : null
+  const providerError = auth.error === SIGN_OUT_FAILED ? auth.error : null
 
   // A retry guarded on the old actor can only be refused once another account is signed in.
   const superseded =
@@ -66,7 +65,7 @@ export function useSignOut() {
       if (failure instanceof SessionActorChangedError) {
         writeSignOutAttempt({ ...base, replaced: true, error: REPLACED_ACCOUNT })
       } else {
-        const message = failure instanceof Error ? failure.message : FAILED
+        const message = failure instanceof Error ? failure.message : SIGN_OUT_FAILED
         writeSignOutAttempt({ ...base, error: message })
       }
     }

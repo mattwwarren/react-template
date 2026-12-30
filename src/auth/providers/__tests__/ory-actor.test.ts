@@ -1,6 +1,7 @@
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { readSessionRevision } from '../../sessionRevision'
+import { SIGN_OUT_FAILED } from '../../signOutAttempt'
 
 const sdk = vi.hoisted(() => ({
   toSession: vi.fn<() => Promise<unknown>>(),
@@ -104,11 +105,11 @@ describe('Ory provider current actor', () => {
     sdk.toSession.mockRejectedValueOnce(new Error('unavailable'))
 
     await act(async () => {
-      await expect(provider.logout('ory-user')).rejects.toThrow('Sign out could not be completed.')
+      await expect(provider.logout('ory-user')).rejects.toThrow(SIGN_OUT_FAILED)
     })
 
     expect(result.current.user?.id).toBe('ory-user')
-    expect(result.current.error).toBe('Sign out could not be completed.')
+    expect(result.current.error).toBe(SIGN_OUT_FAILED)
     done()
   })
 

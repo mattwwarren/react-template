@@ -1,5 +1,6 @@
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { SIGN_OUT_FAILED } from '../../signOutAttempt'
 
 interface AuthSession {
   tokens?: { idToken?: { payload: { sub: string } } }
@@ -110,7 +111,7 @@ describe('Cognito provider current actor', () => {
       await expect(provider.logout('cognito-user')).rejects.toThrow('sign out unavailable')
     })
     expect(result.current.isAuthenticated).toBe(true)
-    expect(result.current.error).toBe('Sign out could not be completed.')
+    expect(result.current.error).toBe(SIGN_OUT_FAILED)
 
     await act(async () => provider.logout('cognito-user'))
     expect(result.current.isAuthenticated).toBe(false)

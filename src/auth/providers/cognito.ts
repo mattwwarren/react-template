@@ -1,6 +1,7 @@
 import type { AmplifyConfig } from 'aws-amplify'
 import { useEffect } from 'react'
 import { assertSameActor, SessionActorChangedError } from '../sessionRevision'
+import { SIGN_OUT_FAILED } from '../signOutAttempt'
 import type { AuthProviderImplementation, AuthState } from '../types'
 import { createExternalAuthStore } from './createExternalStore'
 
@@ -160,8 +161,8 @@ async function logout(expectedActorId?: string): Promise<void> {
     }
     const actorId = store.getSnapshot().user?.id
     if (expectedActorId && actorId === expectedActorId) {
-      store.setState({ error: 'Sign out could not be completed.', isLoading: false })
-      throw error instanceof Error ? error : new Error('Sign out could not be completed.')
+      store.setState({ error: SIGN_OUT_FAILED, isLoading: false })
+      throw error instanceof Error ? error : new Error(SIGN_OUT_FAILED)
     }
     store.setUser(null)
   }
