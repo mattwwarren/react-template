@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { HttpResponse, http } from 'msw'
 import { Route, Routes, useLocation } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { AuthContext } from '@/auth/AuthContext'
 import { createMockProvider, resetMockAuth } from '@/auth/providers/mock'
 import { clearSelectedOrganization } from '@/lib/organization'
 import { mockOrganizations } from '@/mocks/factories'
@@ -10,9 +11,11 @@ import { apiUrl } from '@/mocks/handlers/utils'
 import { server } from '@/test/setup'
 import {
   CONSENT_DISCARDED,
+  DEV_USER,
   holdDisablePost,
   openAccountConfirmation,
   replaceSessionFromAnotherTab,
+  signedInAuth,
 } from '@/test/userMenu'
 import { renderWithProviders } from '@/test/utils'
 import { OrganizationPicker } from '../OrganizationPicker'
@@ -254,16 +257,66 @@ describe('OrganizationPicker', () => {
     )
   })
 
+  /** Keep the picker loading until the returned release is called. */
+  function holdDiscovery(): () => void {
+    let release: () => void = () => {}
+    const discovery = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    // Returning nothing hands the read on to the default handler once released.
+    server.use(http.get(apiUrl('/organizations'), () => discovery))
+    return () => release()
+  }
+
+  it.each([
+    ['is still open', false],
+    ['is waiting for the identity check', true],
+  ])('announces a confirmation that %s when discovery settles', async (_name, confirms) => {
+    const user = userEvent.setup()
+    const held = holdDisablePost()
+    const releaseDiscovery = holdDiscovery()
+    let answerCheck: (actorId: string) => void = () => {}
+    const check = new Promise<string>((resolve) => {
+      answerCheck = resolve
+    })
+    const readActorId = vi.fn(() => check)
+    renderWithProviders(
+      <AuthContext.Provider value={signedInAuth({ readActorId })}>
+        <OrganizationPicker onSelect={vi.fn()} />
+      </AuthContext.Provider>,
+      { withAuth: false }
+    )
+    await openAccountConfirmation(user)
+    if (confirms) {
+      await user.click(screen.getByRole('button', { name: 'Disable my account' }))
+      expect(readActorId).toHaveBeenCalledOnce()
+    }
+
+    await act(async () => releaseDiscovery())
+    await screen.findByRole('heading', { name: 'Select Organization' })
+
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(CONSENT_DISCARDED))
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    await act(async () => answerCheck(DEV_USER.id))
+    expect(held.posts()).toBe(0)
+  })
+
+  it('says nothing when discovery settles with no confirmation open', async () => {
+    const releaseDiscovery = holdDiscovery()
+    renderWithProviders(<OrganizationPicker onSelect={vi.fn()} />)
+    expect(screen.getByText('Loading organizations...')).toBeVisible()
+
+    await act(async () => releaseDiscovery())
+    await screen.findByRole('heading', { name: 'Select Organization' })
+
+    expect(screen.getByRole('status')).toBeEmptyDOMElement()
+  })
+
   it('shows the refusal when discovery settles while the request is out', async () => {
     const user = userEvent.setup()
     const explanation = 'Server refuses this account action.'
     const held = holdDisablePost(() => HttpResponse.json({ detail: explanation }, { status: 409 }))
-    let releaseDiscovery: () => void = () => {}
-    const discovery = new Promise<void>((resolve) => {
-      releaseDiscovery = resolve
-    })
-    // Returning nothing hands the read on to the default handler once released.
-    server.use(http.get(apiUrl('/organizations'), () => discovery))
+    const releaseDiscovery = holdDiscovery()
     renderWithProviders(<OrganizationPicker onSelect={vi.fn()} />)
     expect(screen.getByText('Loading organizations...')).toBeVisible()
 
@@ -276,6 +329,7 @@ describe('OrganizationPicker', () => {
     await act(async () => held.release())
 
     await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(explanation))
+    expect(screen.getByRole('status')).not.toHaveTextContent(CONSENT_DISCARDED)
   })
 
   it('closes its own notice with Escape without closing the dialog, which would log out', async () => {

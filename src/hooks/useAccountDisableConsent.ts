@@ -129,14 +129,15 @@ export function useAccountDisableConsent({
     }
   }
 
-  // Unmounting withdraws consent that has not been sent yet.
+  // Unmounting withdraws consent that has not been sent yet, and says so to whatever signed-in
+  // UI replaces this menu. A sign-out clears the message after this cleanup has run.
   useEffect(() => {
     isMountedRef.current = true
     return () => {
       isMountedRef.current = false
-      if (!bindingRef.current?.dispatched) bindingRef.current = null
+      discard(INVALIDATED_CONSENT)
     }
-  }, [])
+  }, [discard])
 
   useEffect(() => {
     const active = bindingRef.current

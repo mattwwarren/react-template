@@ -55,8 +55,9 @@ export const DEV_USER = {
   name: 'Dev User',
 }
 
-export function renderMenu(auth: Partial<AuthContextValue>) {
-  const value: AuthContextValue = {
+/** A settled, signed-in auth context for tests that drive the provider's answers. */
+export function signedInAuth(auth: Partial<AuthContextValue>): AuthContextValue {
+  return {
     user: DEV_USER,
     isAuthenticated: true,
     isLoading: false,
@@ -66,8 +67,11 @@ export function renderMenu(auth: Partial<AuthContextValue>) {
     readActorId: () => Promise.resolve(DEV_USER.id),
     ...auth,
   }
+}
+
+export function renderMenu(auth: Partial<AuthContextValue>) {
   return renderWithProviders(
-    <AuthContext.Provider value={value}>
+    <AuthContext.Provider value={signedInAuth(auth)}>
       <UserMenu />
     </AuthContext.Provider>,
     { withAuth: false }

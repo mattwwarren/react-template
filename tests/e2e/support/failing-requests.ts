@@ -8,6 +8,8 @@ export interface FailingRequest {
   query?: string
   status: number
   detail: string
+  /** Hold from the first matching request, not only after holdRequest. */
+  held?: boolean
 }
 
 interface RequestControl {
@@ -23,7 +25,7 @@ type ControlledWindow = Window & { failingRequest: RequestControl }
 // Why not worker.use: the first access check follows a reload, which drops runtime handlers.
 function install(rule: FailingRequest): void {
   const original = window.fetch.bind(window)
-  let isHolding = false
+  let isHolding = rule.held === true
   let isPassing = false
   let release: () => void = () => {}
   const control: RequestControl = {

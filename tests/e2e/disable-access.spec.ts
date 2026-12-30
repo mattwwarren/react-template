@@ -1,4 +1,6 @@
 import { assertAccessible } from './support/axe.mjs'
+import { capture, setTheme } from './support/capture'
+import { failRequestsAfterReload, settleRequest } from './support/failing-requests'
 import { selectOrganization, switchOrganization } from './support/organization'
 import { enableDarkTheme, expectScheme, waitForFiniteAnimations } from './support/theme'
 import { expect, test } from './utils/fixtures'
@@ -11,6 +13,7 @@ import { expect, test } from './utils/fixtures'
 // - Account disable is available without organization selection, reports server refusal,
 //   and signs out only after a successful 204.
 // - Session changes invalidate open account consent before a POST.
+// - A confirmation lost because the page replaced the account menu says so, and sends nothing.
 
 test('owner can disable an organization after selecting it', async ({ page }) => {
   await page.goto('/organizations')
@@ -261,6 +264,43 @@ test('another tab invalidates account consent before submission', async ({ page 
   )
   expect(disableRequests).toBe(0)
   await otherPage.close()
+})
+
+test('account consent opened while organizations load is discarded out loud', async ({ page }) => {
+  let disableRequests = 0
+  page.on('request', (request) => {
+    if (request.url().includes('/users/me/disable')) disableRequests += 1
+  })
+  await page.evaluate(() => {
+    localStorage.removeItem('selectedOrganizationId')
+    history.replaceState({}, '', '/auth/callback?aal=aal1')
+  })
+  // The status is never used: the held read is released to the mock backend.
+  await failRequestsAfterReload(page, {
+    method: 'GET',
+    path: '/api/organizations',
+    query: 'size=100',
+    status: 503,
+    detail: 'Unused',
+    held: true,
+  })
+  await expect(page.getByText('Loading organizations...')).toBeVisible()
+  await page.getByRole('button', { name: /Account menu/ }).press('Enter')
+  await page.getByRole('menuitem', { name: 'Disable my account' }).press('Enter')
+  await expect(page.getByRole('alertdialog')).toBeVisible()
+
+  await settleRequest(page, 'pass')
+
+  await expect(page.getByRole('heading', { name: 'Select Organization' })).toBeVisible()
+  await expect(page.getByRole('alertdialog')).toHaveCount(0)
+  await expect(page.getByRole('status')).toContainText(
+    'Your session changed or could not be verified. Check which account is signed in and confirm again.'
+  )
+  await expect(page.getByRole('combobox', { name: 'Select organization' })).toBeFocused()
+  await capture(page, 'picker-consent-discarded-light')
+  await setTheme(page, true)
+  await capture(page, 'picker-consent-discarded-dark', { dark: true })
+  expect(disableRequests).toBe(0)
 })
 
 test('a non-owner sees no organization access action', async ({ page }) => {
