@@ -142,10 +142,27 @@ For local screens also:
 - With the production container, set `ORY_SDK_ORIGIN` at runtime to the Kratos origin (for example `https://auth.example.com`) when it differs from the app origin. It is added to the CSP `connect-src`; without it the browser blocks every Kratos request. Hosted mode needs it too for the session check.
 - Build with the intended `VITE_API_URL`, `VITE_WS_URL`,
   `VITE_ORY_SDK_URL`, `VITE_ORY_HOSTED_UI` and
-  `VITE_ORY_REGISTRATION_ENABLED` values. `VITE_API_URL` selects the gateway's
-  HTTP origin and `VITE_WS_URL` selects its Socket.IO origin; the HTTP and
-  socket paths must reach the same trusted gateway. For nginx, set runtime
-  `API_URL` and `ORY_SDK_ORIGIN` to the corresponding API and Kratos origins.
+  `VITE_ORY_REGISTRATION_ENABLED` values. `VITE_API_URL` selects the HTTP base.
+  In production, an absent `VITE_WS_URL` uses the page origin derived from
+  `VITE_API_URL`, so the Socket.IO namespace is `/` and its transport path is
+  `/ws/socket.io/`. An explicit `VITE_WS_URL` keeps precedence. The production
+  nginx image forwards `/ws/socket.io/` to runtime `API_URL` as an upstream
+  origin, without replacing the socket path or query. The backend must serve
+  `/ws/socket.io/`; polling and WebSocket upgrades share this route. nginx
+  forwards the browser `Origin`, so the backend must allow the public app origin
+  for Socket.IO even through the same-origin proxy (`CORS_ALLOWED_ORIGINS` or
+  `SOCKETIO_CORS_ORIGINS` for fastapi-template). The socket
+  location disables nginx access logging to keep Engine.IO session IDs out of
+  request logs. It also raises its nginx error log level to `crit`, because
+  upstream error messages quote the session ID. The trade-off is that upstream
+  errors on this route (refused, reset or timed out) are not logged by nginx;
+  look for them in backend or load balancer logs. The HTTP and socket paths
+  must reach the same trusted gateway. For nginx, set runtime `API_URL` and
+  `ORY_SDK_ORIGIN` to the corresponding API and Kratos origins.
+- If sockets use an external endpoint, set build-time `VITE_WS_URL` and allow
+  that endpoint in the deployment CSP `connect-src`. The endpoint must reach
+  the same trusted gateway as the HTTP path. Configure credentialed access for
+  the exact app origin and redact session IDs from gateway and backend logs.
 - Use HTTPS trusted origins, explicit credentialed CORS with an exact origin
   allowlist, and explicit Kratos allowed return URLs. Keep the session cookie
   host-only and narrow in `Path` where possible; a shared cookie domain trusts

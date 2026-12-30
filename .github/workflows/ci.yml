@@ -85,49 +85,135 @@ jobs:
           set -euo pipefail
           image="ci-image:${GITHUB_RUN_ID:-local}-${GITHUB_RUN_ATTEMPT:-1}-${RANDOM}"
           docker build -f docker/Dockerfile --target prod -t "$image" .
-          cid="$(docker run -d -p 127.0.0.1::8080 "$image")"
+          active_cid=""
+          poll_sid=""
+          upgrade_sid=""
           cleanup() {
             local status=$?
+            local logs
             trap - EXIT
-            if [[ "$status" -ne 0 ]]; then docker logs "$cid" || true; fi
-            if ! docker rm -f "$cid" >/dev/null 2>&1; then
-              echo "Failed to remove production container $cid" >&2
-              if [[ "$status" -eq 0 ]]; then status=1; fi
+            if [[ "$status" -ne 0 && -n "$active_cid" ]]; then
+              if logs="$(docker logs "$active_cid" 2>&1)"; then
+                printf '%s\n' "$logs" | awk 'index($0, "sid=") == 0'
+              else
+                echo "Failed to capture production container logs for $active_cid" >&2
+              fi
+            fi
+            if [[ -n "$active_cid" ]] && ! docker rm -f "$active_cid" >/dev/null 2>&1; then
+              echo "Failed to remove production container $active_cid" >&2
+              [[ "$status" -ne 0 ]] || status=1
             fi
             exit "$status"
           }
           trap cleanup EXIT
 
-          address="$(docker port "$cid" 8080/tcp)"
-          url="http://${address}/health"
-          ready=false
-          for attempt in {1..10}; do
-            if [[ "$(docker inspect --format '{{.State.Running}}' "$cid")" != true ]]; then
-              echo "Production container exited before becoming healthy" >&2
+          run_smoke() {
+            local label="$1"
+            local api_url="$2"
+            local upstream_port="$3"
+            local token="${GITHUB_RUN_ID:-local}-${RANDOM}-${RANDOM}"
+            local control_marker="socket-control-${token}"
+            local api_marker="api-control-${token}"
+            local probe_status=0
+            local logs
+            local address
+            local url
+            local ready=false
+            local response
+            local status
+            local body
+            local headers
+            local server_header
+            local attempt
+
+            poll_sid="poll-sid-${token}"
+            upgrade_sid="upgrade-sid-${token}"
+            if [[ -n "$api_url" ]]; then
+              active_cid="$(docker run -d -p 127.0.0.1::8080 -e "API_URL=$api_url" "$image")"
+            else
+              active_cid="$(docker run -d -p 127.0.0.1::8080 "$image")"
+            fi
+
+            address="$(docker port "$active_cid" 8080/tcp)"
+            url="http://${address}/health"
+            for attempt in {1..10}; do
+              if [[ "$(docker inspect --format '{{.State.Running}}' "$active_cid")" != true ]]; then
+                echo "Production container exited before becoming healthy ($label)" >&2
+                exit 1
+              fi
+              if response="$(curl --silent --show-error --max-time 2 --write-out $'\n%{http_code}' "$url")"; then
+                status="${response##*$'\n'}"
+                body="${response%$'\n'*}"
+                body="${body%$'\n'}"
+                if [[ "$status" == 200 && "$body" == OK ]]; then
+                  ready=true
+                  break
+                fi
+              fi
+              sleep 1
+            done
+            if [[ "$ready" != true ]]; then
+              echo "Production container did not return HTTP 200 and OK from /health ($label)" >&2
               exit 1
             fi
-            if response="$(curl --silent --show-error --max-time 2 --write-out $'\n%{http_code}' "$url")"; then
-              status="${response##*$'\n'}"
-              body="${response%$'\n'*}"
-              body="${body%$'\n'}"
-              if [[ "$status" == 200 && "$body" == OK ]]; then
-                ready=true
-                break
-              fi
-            fi
-            sleep 1
-          done
-          if [[ "$ready" != true ]]; then
-            echo "Production container did not return HTTP 200 and OK from /health" >&2
-            exit 1
-          fi
 
-          docker exec "$cid" nginx -t
-          # Capture before parsing: a reader that exits early makes curl fail with 23 under pipefail.
-          headers="$(curl --silent --show-error --max-time 2 --dump-header - --output /dev/null "$url")"
-          server_header="$(awk -F': *' 'tolower($1) == "server" { sub(/\r$/, "", $2); print $2 }' <<<"$headers" | head -n1)"
-          if [[ "$server_header" != nginx ]]; then
-            echo "Expected Server: nginx without version, got: ${server_header:-<missing>}" >&2
-            exit 1
-          fi
-          echo "Production image smoke test passed: HTTP 200, /health=OK, Server: nginx"
+            docker exec "$active_cid" nginx -t
+            headers="$(curl --silent --show-error --max-time 2 --dump-header - --output /dev/null "$url")"
+            server_header="$(awk -F': *' 'tolower($1) == "server" { sub(/\r$/, "", $2); print $2 }' <<<"$headers" | head -n1)"
+            if [[ "$server_header" != nginx ]]; then
+              echo "Expected Server: nginx without version, got: ${server_header:-<missing>} ($label)" >&2
+              exit 1
+            fi
+
+            if docker run --rm -i --network "container:$active_cid" \
+              -e "UPSTREAM_PORT=$upstream_port" \
+              -e "POLL_SID=$poll_sid" \
+              -e "UPGRADE_SID=$upgrade_sid" \
+              -e "CONTROL_PATH=/$control_marker" \
+              -e "API_MARKER=$api_marker" \
+              node:24-alpine node --input-type=module < docker/test-socket-proxy.mjs; then
+              probe_status=0
+            else
+              probe_status=$?
+            fi
+
+            # The probe has exited, so nothing listens on the upstream port any more.
+            local refused_sid="refused-sid-${token}"
+            local refused_status
+            refused_status="$(curl --silent --show-error --max-time 10 --output /dev/null --write-out '%{http_code}' \
+              "http://${address}/ws/socket.io/?EIO=4&transport=polling&sid=${refused_sid}")"
+            if [[ "$refused_status" != 502 ]]; then
+              echo "Expected HTTP 502 with no socket upstream, got: $refused_status ($label)" >&2
+              exit 1
+            fi
+
+            if ! logs="$(docker logs "$active_cid" 2>&1)"; then
+              echo "Could not read production access logs ($label)" >&2
+              exit 1
+            fi
+            if [[ "$logs" == *"$refused_sid"* ]]; then
+              echo "A refused socket upstream wrote its session ID to production logs ($label)" >&2
+              exit 1
+            fi
+            if [[ "$logs" != *"$control_marker"* ]]; then
+              echo "Production SPA control request was absent from access logs ($label)" >&2
+              exit 1
+            fi
+            if [[ "$logs" == *"sid=$poll_sid"* || "$logs" == *"sid=$upgrade_sid"* ]]; then
+              echo "Socket session IDs appeared in production access logs ($label)" >&2
+              exit 1
+            fi
+            if [[ "$probe_status" -ne 0 ]]; then
+              echo "Production socket transport probe failed ($label)" >&2
+              exit "$probe_status"
+            fi
+            echo "Production image smoke test passed ($label): health, nginx header, API proxy, polling, upgrade tunnel, SPA log control and session-ID redaction"
+
+            docker rm -f "$active_cid" >/dev/null
+            active_cid=""
+            poll_sid=""
+            upgrade_sid=""
+          }
+
+          run_smoke "default upstream" "" 8000
+          run_smoke "configured upstream port with trailing slash" "http://127.0.0.1:18000/" 18000

@@ -159,21 +159,40 @@ describe('SocketProvider URL precedence', () => {
   })
 
   it.each([
-    { apiUrl: undefined, wsUrl: undefined, expected: 'http://localhost:8000' },
-    { apiUrl: '', wsUrl: '', expected: 'http://localhost:8000' },
+    { dev: true, apiUrl: undefined, wsUrl: undefined, expected: 'http://localhost:8000' },
+    { dev: true, apiUrl: '', wsUrl: '', expected: 'http://localhost:8000' },
     {
+      dev: true,
       apiUrl: 'https://api.example.test/v1',
       wsUrl: '',
       expected: 'https://api.example.test/v1',
     },
     {
+      dev: true,
       apiUrl: 'https://api.example.test/v1',
       wsUrl: 'wss://socket.example.test/realtime',
       expected: 'wss://socket.example.test/realtime',
     },
+    { dev: false, apiUrl: '/api', wsUrl: '', expected: window.location.origin },
+    { dev: false, apiUrl: 'api/v1', wsUrl: '', expected: window.location.origin },
+    { dev: false, apiUrl: '', wsUrl: '', expected: window.location.origin },
+    { dev: false, apiUrl: undefined, wsUrl: undefined, expected: window.location.origin },
+    {
+      dev: false,
+      apiUrl: 'https://api.example.test:8443/v1',
+      wsUrl: '',
+      expected: 'https://api.example.test:8443',
+    },
+    {
+      dev: false,
+      apiUrl: '/api',
+      wsUrl: 'wss://socket.example.test/realtime',
+      expected: 'wss://socket.example.test/realtime',
+    },
   ])(
-    'uses $expected when API URL is $apiUrl and WS URL is $wsUrl',
-    async ({ apiUrl, wsUrl, expected }) => {
+    'uses $expected when DEV is $dev, API URL is $apiUrl and WS URL is $wsUrl',
+    async ({ dev, apiUrl, wsUrl, expected }) => {
+      vi.stubEnv('DEV', dev)
       vi.stubEnv('VITE_API_URL', apiUrl)
       vi.stubEnv('VITE_WS_URL', wsUrl)
       vi.resetModules()
@@ -188,7 +207,11 @@ describe('SocketProvider URL precedence', () => {
       expect(io).toHaveBeenCalledTimes(1)
       expect(io).toHaveBeenCalledWith(
         expected,
-        expect.objectContaining({ path: '/ws/socket.io/', withCredentials: true })
+        expect.objectContaining({
+          path: '/ws/socket.io/',
+          withCredentials: true,
+          transports: ['websocket', 'polling'],
+        })
       )
       const call = vi.mocked(io).mock.calls[0]
       if (!call) throw new Error('Expected a Socket.IO call')
