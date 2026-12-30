@@ -250,3 +250,26 @@ test('the organization picker offers account access with visible messages', asyn
   await expectFits(page, picker.getByText('Storage is unavailable.'))
   await capture(page, 'picker-logout-failed')
 })
+
+test('the welcome screen offers account access', async ({ page }) => {
+  await selectFirstOrganization(page)
+  await page.setViewportSize(NARROW)
+  // Empty the mock in this document, then move in-app: a reload would restore the seed.
+  await page.evaluate(async () => {
+    const response = await fetch('/api/organizations?page=1&size=100')
+    const { items } = (await response.json()) as { items: Array<{ id: string }> }
+    for (const item of items) await fetch(`/api/organizations/${item.id}`, { method: 'DELETE' })
+    localStorage.removeItem('selectedOrganizationId')
+    history.pushState({}, '', '/auth/callback?aal=aal1')
+    dispatchEvent(new PopStateEvent('popstate'))
+  })
+  await expect(page.getByRole('button', { name: 'Create Your First Organization' })).toBeVisible()
+
+  const account = page.getByRole('button', { name: /Account menu/ })
+  await account.click()
+  await page.getByRole('menuitem', { name: 'Disable my account' }).click()
+  await expect(page.getByRole('alertdialog')).toBeVisible()
+  await page.getByRole('button', { name: 'Cancel' }).click()
+  await expect(account).toBeFocused()
+  await capture(page, 'welcome-account-narrow')
+})
