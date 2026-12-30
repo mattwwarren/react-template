@@ -64,12 +64,15 @@ describe('OrganizationAccess', () => {
     )
   })
 
-  it('does not present a member count for enabled metadata-only discovery rows', () => {
+  it.each([
+    ['an omitted', undefined],
+    ['an empty', []],
+  ])('does not count members from %s list on an enabled row', (_label, users) => {
     if (!organization) throw new Error('Seeded organization required')
     const { users: _users, ...metadata } = organization
     renderWithProviders(
       <OrganizationsTable
-        data={[{ ...metadata, enabled: true, caller_role: 'owner' }]}
+        data={[{ ...metadata, enabled: true, caller_role: 'owner', ...(users && { users }) }]}
         isLoading={false}
       />
     )

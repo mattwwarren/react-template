@@ -118,31 +118,27 @@ export function selectedOrganizationIsDisabled(request: Request): boolean {
 export function projectOrganization(
   organization: Organization,
   actorId = getDemoActorId(),
-  expansion: 'members' | 'empty' | 'omit' = 'members'
+  expansion: 'members' | 'empty' = 'members'
 ): Organization {
-  const role = getCallerRole(organization.id, actorId)
   const { users, ...metadata } = organization
-  const includeUsers = expansion !== 'omit'
   return {
     ...metadata,
-    caller_role: role,
-    ...(includeUsers
-      ? { users: organization.enabled && expansion === 'members' ? (users ?? []) : [] }
-      : {}),
+    caller_role: getCallerRole(organization.id, actorId),
+    users: organization.enabled && expansion === 'members' ? (users ?? []) : [],
   }
 }
 
 export function discoverOrganizations(request: Request): Organization[] {
   const actorId = getDemoActorId()
-  const selectedIsDisabled = selectedOrganizationIsDisabled(request)
+  // The backend expands members only under an enabled selection.
+  const withheld = !getSelectedOrganizationId(request) || selectedOrganizationIsDisabled(request)
   return getLiveOrganizations()
     .filter((organization) => {
       if (organization.enabled) return true
       return getCallerRole(organization.id, actorId) === 'owner'
     })
     .map((organization) => {
-      const metadataOnly = selectedIsDisabled || !organization.enabled
-      return projectOrganization(organization, actorId, metadataOnly ? 'omit' : 'members')
+      return projectOrganization(organization, actorId, withheld ? 'empty' : 'members')
     })
 }
 

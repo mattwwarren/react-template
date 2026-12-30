@@ -51,7 +51,10 @@ export function OrganizationsTable({
         header: 'Members',
         accessor: (org: Organization) => (
           <Badge variant="secondary">
-            {!org.enabled || !org.users ? 'Members unavailable' : `${org.users.length} members`}
+            {/* A disclosed list holds the caller at least, so an empty one was withheld. */}
+            {!org.enabled || !org.users?.length
+              ? 'Members unavailable'
+              : `${org.users.length} members`}
           </Badge>
         ),
       },

@@ -56,8 +56,14 @@ describe('organization and account access MSW routes', () => {
       [firstOrganization.id, 'owner'],
       [secondOrganization.id, 'member'],
     ])
+    // As the backend does without a selection: the key is there, and no member is.
+    expect(discovery.items.map(({ users }) => users)).toEqual([[], []])
 
     setSelectedOrganization(firstOrganization.id)
+    const selected = await readJson<{ items: Array<{ users?: unknown[] }> }>(
+      await api('/organizations?page=1&size=1')
+    )
+    expect(selected.items[0]?.users).toHaveLength(5)
     const detailResponse = await api(`/organizations/${firstOrganization.id}`)
     expect(detailResponse.status).toBe(200)
     const detail = await readJson<{ caller_role?: string | null; users?: unknown[] }>(
@@ -134,7 +140,7 @@ describe('organization and account access MSW routes', () => {
       enabled: false,
       caller_role: 'owner',
     })
-    expect(disabled?.users).toBeUndefined()
+    expect(disabled?.users).toEqual([])
     expect((await api('/users?page=1&size=10')).status).toBe(403)
 
     const enabledResponse = await post(
