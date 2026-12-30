@@ -170,6 +170,27 @@ describe('useAuth', () => {
     await expect(provider.readActorId()).resolves.toBeNull()
   })
 
+  it('treats an already ended mock session as signed out on a guarded sign-out', () => {
+    const provider = createMockProvider()
+    provider.login()
+    localStorage.removeItem('mock_auth_user')
+    localStorage.setItem('selectedOrganizationId', 'selected-organization')
+
+    provider.logout('00000000-0000-0000-0000-000000000000')
+
+    expect(localStorage.getItem('selectedOrganizationId')).toBeNull()
+  })
+
+  it('refuses a guarded sign-out of a different mock actor', () => {
+    const provider = createMockProvider()
+    provider.login()
+
+    expect(() => provider.logout('replaced-actor')).toThrow(
+      expect.objectContaining({ name: 'SessionActorChangedError' })
+    )
+    expect(localStorage.getItem('mock_auth_user')).not.toBeNull()
+  })
+
   it('invalidates mock actor verification when another tab replaces the session', async () => {
     const provider = createMockProvider()
     provider.login()

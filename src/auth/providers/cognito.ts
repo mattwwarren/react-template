@@ -1,5 +1,6 @@
 import type { AmplifyConfig } from 'aws-amplify'
 import { useEffect } from 'react'
+import { assertSameActor, SessionActorChangedError } from '../sessionRevision'
 import type { AuthProviderImplementation, AuthState } from '../types'
 import { createExternalAuthStore } from './createExternalStore'
 
@@ -120,19 +121,35 @@ async function login(): Promise<void> {
   }
 }
 
-async function logout(expectedActorId?: string): Promise<void> {
+/** The live ID token subject, or undefined when there is no session left. */
+async function liveSubject(): Promise<string | undefined> {
+  const { fetchAuthSession } = await import('aws-amplify/auth')
   try {
-    const { fetchAuthSession, signOut } = await import('aws-amplify/auth')
+    return ((await fetchAuthSession()) as AuthSession).tokens?.idToken?.payload.sub
+  } catch (error) {
+    if (error instanceof Error && error.message.includes('No current user')) return undefined
+    throw error
+  }
+}
+
+async function logout(expectedActorId?: string): Promise<void> {
+  let ended = false
+  try {
+    const { signOut } = await import('aws-amplify/auth')
     if (expectedActorId) {
-      const current = (await fetchAuthSession()) as AuthSession
-      const actorId = current.tokens?.idToken?.payload.sub
-      const storedActorId = store.getSnapshot().user?.id
-      if (actorId !== expectedActorId || (storedActorId && storedActorId !== expectedActorId))
-        return
+      const subject = await liveSubject()
+      assertSameActor(expectedActorId, subject, store.getSnapshot().user?.id)
+      ended = subject === undefined
     }
     await signOut()
     store.setUser(null)
   } catch (error) {
+    if (error instanceof SessionActorChangedError) throw error
+    // Nothing is signed in, so there is nothing to report: only local state remains to clear.
+    if (ended) {
+      store.setUser(null)
+      return
+    }
     // Fallback: redirect to Cognito logout manually
     const config = getCognitoConfig()
     if (config.domain) {

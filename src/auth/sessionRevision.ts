@@ -1,4 +1,22 @@
 const STORAGE_KEY = 'auth_session_revision'
+/** A guarded sign-out found another account signed in, so it signed nobody out. */
+export class SessionActorChangedError extends Error {
+  constructor() {
+    super('A different account is signed in.')
+    this.name = 'SessionActorChangedError'
+  }
+}
+
+/** Refuse only when a different actor is positively observed: no session is not a different actor. */
+export function assertSameActor(expectedActorId: string | undefined, ...observed: unknown[]): void {
+  if (!expectedActorId) return
+  for (const actorId of observed) {
+    if (typeof actorId === 'string' && actorId !== expectedActorId) {
+      throw new SessionActorChangedError()
+    }
+  }
+}
+
 const listeners = new Set<() => void>()
 let storageListenerAttached = false
 

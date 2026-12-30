@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import { assertSameActor } from '../sessionRevision'
 import type { AuthProviderImplementation, AuthState } from '../types'
 import { createExternalAuthStore } from './createExternalStore'
 
@@ -102,7 +103,7 @@ async function login(): Promise<void> {
 
 async function logout(expectedActorId?: string): Promise<void> {
   if (keycloakInstance) {
-    if (expectedActorId && keycloakInstance.tokenParsed?.sub !== expectedActorId) return
+    assertSameActor(expectedActorId, keycloakInstance.tokenParsed?.sub)
     await keycloakInstance.logout({
       redirectUri: window.location.origin,
     })

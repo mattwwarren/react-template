@@ -243,12 +243,27 @@ describe('Keycloak provider', () => {
     // The SDK identity changes without a remount.
     token.sub = 'replacement-user'
     await expect(provider.readActorId()).resolves.toBeNull()
-    await act(async () => provider.logout('keycloak-user'))
+    await expect(provider.logout('keycloak-user')).rejects.toMatchObject({
+      name: 'SessionActorChangedError',
+    })
     expect(sdk.logout).not.toHaveBeenCalled()
 
     await act(async () => provider.logout('replacement-user'))
     expect(sdk.logout).toHaveBeenCalledOnce()
     await expect(provider.readActorId()).resolves.toBeNull()
+
+    unmount()
+    providerModule.resetKeycloakAuth()
+  })
+
+  it('signs out when no token remains to compare against', async () => {
+    const providerModule = await import('../keycloak')
+    const provider = providerModule.createKeycloakProvider()
+    const { result, unmount } = renderHook(provider.useAuthState)
+    await waitFor(() => expect(result.current.isLoading).toBe(false))
+
+    await act(async () => provider.logout('keycloak-user'))
+    expect(sdk.logout).toHaveBeenCalledOnce()
 
     unmount()
     providerModule.resetKeycloakAuth()

@@ -1,5 +1,6 @@
 // Exports only non-component functions (createAuth0Provider, resetAuth0); the wrapper and bridge components are module-private.
 import { useEffect, useState } from 'react'
+import { assertSameActor } from '../sessionRevision'
 import type { AuthProviderImplementation, AuthState, AuthUser } from '../types'
 import { createExternalAuthStore } from './createExternalStore'
 
@@ -17,7 +18,7 @@ interface Auth0Context {
   user?: Auth0User
   error?: Error
   loginWithRedirect: () => Promise<void>
-  logout: (options?: { logoutParams?: { returnTo?: string } }) => void
+  logout: (options?: { logoutParams?: { returnTo?: string } }) => void | Promise<void>
 }
 
 interface Auth0ProviderProps {
@@ -134,10 +135,11 @@ export function createAuth0Provider(): AuthProviderImplementation {
     }
   }
 
-  const logout = (expectedActorId?: string): void => {
-    if (expectedActorId && auth0Context?.user?.sub !== expectedActorId) return
+  const logout = async (expectedActorId?: string): Promise<void> => {
+    assertSameActor(expectedActorId, auth0Context?.user?.sub)
     if (auth0Context) {
-      auth0Context.logout({
+      // Redirects away. A failure surfaces as a rejection or the SDK's error state.
+      await auth0Context.logout({
         logoutParams: { returnTo: window.location.origin },
       })
     } else {

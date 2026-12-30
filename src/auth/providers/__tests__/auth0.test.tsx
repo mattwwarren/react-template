@@ -232,7 +232,9 @@ describe('Auth0 provider', () => {
     await waitFor(() => expect(result.current.user?.id).toBe('auth0-user'))
     await expect(provider.readActorId()).resolves.toBe('auth0-user')
 
-    provider.logout('replacement-user')
+    await expect(provider.logout('replacement-user')).rejects.toMatchObject({
+      name: 'SessionActorChangedError',
+    })
     expect(sdk.logout).not.toHaveBeenCalled()
 
     sdk.snapshot.current = snapshot({
@@ -243,13 +245,20 @@ describe('Auth0 provider', () => {
     rerender()
     await waitFor(() => expect(result.current.user?.id).toBe('replacement-user'))
     await expect(provider.readActorId()).resolves.toBe('replacement-user')
-    act(() => provider.logout('replacement-user'))
+    await act(async () => provider.logout('replacement-user'))
     expect(sdk.logout).toHaveBeenCalledOnce()
+    sdk.logout.mockRejectedValueOnce(new Error('redirect blocked'))
+    await expect(provider.logout()).rejects.toThrow('redirect blocked')
 
     sdk.snapshot.current = snapshot({ isAuthenticated: false, isLoading: false })
     rerender()
     await waitFor(() => expect(result.current.user).toBeNull())
     await expect(provider.readActorId()).resolves.toBeNull()
+
+    // No current session is not a different actor: the sign-out goes ahead.
+    sdk.logout.mockClear()
+    await act(async () => provider.logout('replacement-user'))
+    expect(sdk.logout).toHaveBeenCalledOnce()
 
     unmount()
     providerModule.resetAuth0()

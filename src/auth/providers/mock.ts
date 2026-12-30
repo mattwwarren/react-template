@@ -1,6 +1,6 @@
 import { useEffect, useSyncExternalStore } from 'react'
 import { clearSelectedOrganization } from '@/lib/organization'
-import { advanceSessionRevision } from '../sessionRevision'
+import { advanceSessionRevision, assertSameActor } from '../sessionRevision'
 import type { AuthProviderImplementation, AuthState, AuthUser } from '../types'
 
 const STORAGE_KEY = 'mock_auth_user'
@@ -122,7 +122,7 @@ function login(): void {
 }
 
 function logout(expectedActorId?: string): void {
-  if (expectedActorId && currentUser?.id !== expectedActorId) return
+  assertSameActor(expectedActorId, currentUser?.id, readStoredUser()?.id)
   clearSelectedOrganization()
   localStorage.removeItem(STORAGE_KEY)
   updateUser(null)

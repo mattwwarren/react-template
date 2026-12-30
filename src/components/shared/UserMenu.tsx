@@ -185,7 +185,7 @@ export function UserMenu(): React.ReactElement {
               {isLogoutPending ? 'Signing out...' : 'Retry sign out'}
             </DropdownMenuItem>
           ) : (
-            <DropdownMenuItem onSelect={() => void performLogout(auth.user?.id)}>
+            <DropdownMenuItem onSelect={() => void performLogout()}>
               <LogOut className="mr-2 h-4 w-4" />
               Logout
             </DropdownMenuItem>

@@ -2,6 +2,7 @@ import type { FrontendApi, Session } from '@ory/client-fetch'
 import { clearSelectedOrganization } from '@/lib/organization'
 import { getOryConfig, isLocalOryMode, OryConfigError } from '../oryConfig'
 import { createUncachedOryClient } from '../oryUncachedClient'
+import { assertSameActor, SessionActorChangedError } from '../sessionRevision'
 import type { AuthProviderImplementation, AuthState } from '../types'
 import { createExternalAuthStore } from './createExternalStore'
 
@@ -128,28 +129,56 @@ async function login(): Promise<void> {
   window.location.href = `${config.sdkUrl}/self-service/login/browser?return_to=${returnTo}`
 }
 
+/** The live session's identity, or null when there is no session left to sign out. */
+async function liveSession(client: FrontendApi): Promise<Session | null> {
+  try {
+    return await client.toSession()
+  } catch (error) {
+    if (responseStatus(error) === 401) return null
+    throw error
+  }
+}
+
+class SignOutIncompleteError extends Error {
+  constructor() {
+    super('Sign out could not be completed.')
+    this.name = 'SignOutIncompleteError'
+  }
+}
+
 async function logout(expectedActorId?: string): Promise<void> {
+  assertSameActor(expectedActorId, store.getSnapshot().user?.id)
   const actorBeforeLogout = store.getSnapshot().user?.id
-  if (expectedActorId && actorBeforeLogout && actorBeforeLogout !== expectedActorId) return
   const generation = ++sessionGeneration
   store.setState({ isLoading: true, error: null })
-  clearSelectedOrganization()
+  if (!expectedActorId) clearSelectedOrganization()
 
   try {
     const client = await createOryClient()
     if (generation !== sessionGeneration) return
     if (!client) {
+      // createOryClient already logged why.
       store.setState({
-        user: actorBeforeLogout ? store.getSnapshot().user : null,
+        ...(expectedActorId ? {} : { user: null }),
         isLoading: false,
         error: 'Sign out could not be completed.',
       })
+      if (expectedActorId) throw new SignOutIncompleteError()
       return
     }
     if (expectedActorId) {
-      const session = userFromSession(await client.toSession())
-      if (generation !== sessionGeneration || session?.id !== expectedActorId) {
-        store.setState({ isLoading: false })
+      const session = await liveSession(client)
+      if (generation !== sessionGeneration) return
+      if (session) {
+        const identityId = session.identity?.id
+        if (identityId && identityId !== expectedActorId) {
+          store.setState({ user: userFromSession(session), isLoading: false })
+          throw new SessionActorChangedError()
+        }
+      }
+      clearSelectedOrganization()
+      if (!session) {
+        store.setState({ user: null, isLoading: false, error: null })
         return
       }
     }
@@ -158,15 +187,19 @@ async function logout(expectedActorId?: string): Promise<void> {
     if (generation !== sessionGeneration) return
     store.setState({ user: null, isLoading: false, error: null })
     window.location.href = logout_url
-  } catch {
+  } catch (error) {
+    if (error instanceof SessionActorChangedError || error instanceof SignOutIncompleteError) {
+      throw error
+    }
     if (generation !== sessionGeneration) return
     console.error('Ory logout failed')
     store.setState({
-      ...(expectedActorId ? {} : { user: null }),
+      // A guarded sign-out keeps the confirmed user so the retry stays guarded.
+      ...(expectedActorId && actorBeforeLogout ? {} : { user: null }),
       isLoading: false,
       error: 'Sign out could not be completed.',
     })
-    if (expectedActorId) throw new Error('Sign out could not be completed.')
+    if (expectedActorId) throw new SignOutIncompleteError()
   }
 }
 
