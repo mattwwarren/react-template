@@ -1,13 +1,36 @@
-import { useState, useSyncExternalStore } from 'react'
+import { useRef, useState, useSyncExternalStore } from 'react'
 import { useParams } from 'react-router-dom'
-import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { GateCard } from '@/components/layout/GateCard'
+import { PageHeading } from '@/components/shared/PageHeading'
+import { RetryButton } from '@/components/shared/RetryButton'
+import { type HeldRetry, useHeldRetry } from '@/components/shared/useHeldRetry'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useOrganization, useOrganizationDiscovery } from '@/hooks'
 import { getSelectedOrganization, subscribeSelectedOrganization } from '@/lib/organization'
 import { OrganizationDetailView } from './OrganizationDetailView'
 import { BackToOrganizations, OrganizationUnselected } from './OrganizationUnselected'
 import { RefusalNotice } from './RefusalNotice'
+
+function DetailUnavailable({
+  retry,
+  failureCount,
+  fallback,
+}: {
+  retry: HeldRetry
+  failureCount: number
+  fallback: string
+}): React.ReactElement {
+  return (
+    <GateCard
+      title="Organization details unavailable"
+      description={retry.error instanceof Error ? retry.error.message : fallback}
+      isFailure
+      announcementKey={failureCount}
+    >
+      <RetryButton retry={retry} />
+    </GateCard>
+  )
+}
 
 export function OrganizationDetailPage(): React.ReactElement {
   const { id } = useParams<{ id: string }>()
@@ -19,6 +42,8 @@ export function OrganizationDetailPage(): React.ReactElement {
   const detail = useOrganization(id ?? '')
   const discovery = useOrganizationDiscovery()
   const [refusal, setRefusal] = useState({ id: '', message: '' })
+  const headingRef = useRef<HTMLHeadingElement>(null)
+  const detailRetry = useHeldRetry(detail, headingRef)
 
   if (!id) {
     return <h1 className="text-3xl font-bold">Organization not found</h1>
@@ -45,18 +70,15 @@ export function OrganizationDetailPage(): React.ReactElement {
     }
     if (discovery.isError && !discovery.data) {
       return withRefusal(
-        <Card>
-          <CardHeader>
-            <CardTitle>
-              <h1>Organization details unavailable</h1>
-            </CardTitle>
-            <CardDescription role="alert">
-              {discovery.error instanceof Error
-                ? discovery.error.message
-                : 'Could not load organizations.'}
-            </CardDescription>
-          </CardHeader>
-        </Card>
+        <GateCard
+          title="Organization details unavailable"
+          description={
+            discovery.error instanceof Error
+              ? discovery.error.message
+              : 'Could not load organizations.'
+          }
+          isFailure
+        />
       )
     }
     const organization = discovery.data?.find((candidate) => candidate.id === id)
@@ -71,23 +93,14 @@ export function OrganizationDetailPage(): React.ReactElement {
     return withRefusal(<OrganizationUnselected organization={organization} read={discovery} />)
   }
 
-  if (detail.isError && !detail.data) {
+  // Held while retrying, when a query with no data is pending again.
+  if (detailRetry.isRetrying || (detail.isError && !detail.data)) {
     return withRefusal(
-      <Card>
-        <CardHeader>
-          <CardTitle>
-            <h1>Organization details unavailable</h1>
-          </CardTitle>
-          <CardDescription role="alert">
-            {detail.error instanceof Error
-              ? detail.error.message
-              : 'Could not load organization details.'}
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <Button onClick={() => void detail.refetch()}>Retry</Button>
-        </CardContent>
-      </Card>
+      <DetailUnavailable
+        retry={detailRetry}
+        failureCount={detail.errorUpdateCount}
+        fallback="Could not load organization details."
+      />
     )
   }
 
@@ -112,13 +125,14 @@ export function OrganizationDetailPage(): React.ReactElement {
 
   const organization = detail.data
   if (!organization || organization.id !== id) {
-    return <h1 className="text-3xl font-bold">Organization not found</h1>
+    return <PageHeading ref={headingRef}>Organization not found</PageHeading>
   }
 
   return (
     <OrganizationDetailView
       organization={organization}
       read={detail}
+      headingRef={headingRef}
       onRefusal={(message) => {
         // Kept only when the refusal also cost the selection, which replaces this view.
         const isReplaced = getSelectedOrganization() !== id

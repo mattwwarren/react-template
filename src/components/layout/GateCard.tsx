@@ -6,6 +6,8 @@ interface GateCardProps {
   description: string
   /** Announced as soon as it appears. */
   isFailure?: boolean
+  /** Changes with each new failure, so a repeated one is announced again. */
+  announcementKey?: number
   children?: ReactNode
 }
 
@@ -14,6 +16,7 @@ export function GateCard({
   title,
   description,
   isFailure = false,
+  announcementKey,
   children,
 }: GateCardProps): React.ReactElement {
   return (
@@ -22,7 +25,9 @@ export function GateCard({
         <CardTitle>
           <h1>{title}</h1>
         </CardTitle>
-        <CardDescription role={isFailure ? 'alert' : undefined}>{description}</CardDescription>
+        <CardDescription key={announcementKey} role={isFailure ? 'alert' : undefined}>
+          {description}
+        </CardDescription>
       </CardHeader>
       {children && <CardContent>{children}</CardContent>}
     </Card>

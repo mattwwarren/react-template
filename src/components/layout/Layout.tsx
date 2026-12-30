@@ -1,6 +1,8 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { type ReactNode, useEffect, useSyncExternalStore } from 'react'
+import { type ReactNode, useEffect, useRef, useSyncExternalStore } from 'react'
 import { Link, Outlet, useLocation } from 'react-router-dom'
+import { RetryButton } from '@/components/shared/RetryButton'
+import { useHeldRetry } from '@/components/shared/useHeldRetry'
 import { Button } from '@/components/ui/button'
 import { organizationKeys, useOrganizationDiscovery } from '@/hooks/useOrganizations'
 import {
@@ -24,14 +26,15 @@ export function Layout({ children }: LayoutProps): React.ReactElement {
     getSelectedOrganization,
     () => null
   )
+  const discovery = useOrganizationDiscovery()
   const {
     data: organizations,
     isLoading: discoveryLoading,
     isFetching: discoveryFetching,
     isError: discoveryFailed,
-    error: discoveryError,
-    refetch,
-  } = useOrganizationDiscovery()
+  } = discovery
+  const mainRef = useRef<HTMLElement>(null)
+  const retry = useHeldRetry(discovery, mainRef)
   const selectedOrganization = organizations?.find((organization) => organization.id === selectedId)
   // Organization pages send no scoped request for a disabled selection, and offer the way back.
   const isRecoveryRoute =
@@ -65,24 +68,27 @@ export function Layout({ children }: LayoutProps): React.ReactElement {
     return () => window.removeEventListener('org:cleared', handleOrganizationCleared)
   }, [queryClient])
 
+  // Checked first: while a retry runs, the query is back to pending and must not replace the card.
+  const isAccessUnverified = retry.isRetrying || (discoveryFailed && !selectedOrganization)
   const content =
-    (selectedId && discoveryLoading) || (selectionMissing && !discoveryFailed) ? (
+    selectedId && isAccessUnverified ? (
+      <GateCard
+        title="Organization access unavailable"
+        description={
+          retry.error instanceof Error
+            ? retry.error.message
+            : 'Could not verify organization access.'
+        }
+        isFailure
+        announcementKey={discovery.errorUpdateCount}
+      >
+        <RetryButton retry={retry} />
+      </GateCard>
+    ) : (selectedId && discoveryLoading) || (selectionMissing && !discoveryFailed) ? (
       <GateCard
         title="Checking organization access"
         description="Loading current organization status."
       />
-    ) : selectedId && discoveryFailed && !selectedOrganization ? (
-      <GateCard
-        title="Organization access unavailable"
-        description={
-          discoveryError instanceof Error
-            ? discoveryError.message
-            : 'Could not verify organization access.'
-        }
-        isFailure
-      >
-        <Button onClick={() => void refetch()}>Retry</Button>
-      </GateCard>
     ) : selectedOrganization?.enabled === false && !isRecoveryRoute ? (
       <GateCard
         title="Organization disabled"
@@ -101,7 +107,14 @@ export function Layout({ children }: LayoutProps): React.ReactElement {
       <Sidebar />
       <div className="flex flex-1 flex-col overflow-hidden">
         <Header />
-        <main className="flex-1 overflow-y-auto bg-muted/30 p-4 md:p-6">{content}</main>
+        {/* Focusable so a retry can land here once the page it was for appears. */}
+        <main
+          ref={mainRef}
+          tabIndex={-1}
+          className="flex-1 overflow-y-auto bg-muted/30 p-4 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring md:p-6"
+        >
+          {content}
+        </main>
       </div>
     </div>
   )

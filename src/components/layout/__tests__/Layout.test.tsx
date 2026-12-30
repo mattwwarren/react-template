@@ -1,4 +1,5 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { delay, HttpResponse, http } from 'msw'
 import { Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -137,6 +138,48 @@ describe('Layout organization gate', () => {
     ).toBeVisible()
     expect(screen.getByRole('alert')).toHaveTextContent('Insufficient permissions')
     expect(screen.getByRole('button', { name: 'Retry' })).toBeVisible()
+  })
+
+  it('keeps the focused retry of the access gate, then moves focus to the page', async () => {
+    const organization = seeded()
+    setSelectedOrganization(organization.id)
+    let reads = 0
+    let release: (response: Response) => void = () => {}
+    server.use(
+      http.get(apiUrl('/organizations'), () => {
+        reads += 1
+        if (reads === 1) {
+          return HttpResponse.json({ detail: 'Insufficient permissions' }, { status: 403 })
+        }
+        return new Promise<Response>((resolve) => {
+          release = resolve
+        })
+      })
+    )
+    const user = userEvent.setup()
+    renderLayout('/')
+    await user.click(await screen.findByRole('button', { name: 'Retry' }))
+
+    const pending = screen.getByRole('button', { name: 'Retrying...' })
+    expect(pending).toHaveAttribute('aria-disabled', 'true')
+    expect(pending).toHaveFocus()
+    expect(screen.getByRole('alert')).toHaveTextContent('Insufficient permissions')
+    await waitFor(() => expect(reads).toBe(2))
+    await act(async () => release(HttpResponse.json({ detail: 'Still refused' }, { status: 403 })))
+
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Still refused'))
+    const retry = await screen.findByRole('button', { name: 'Retry' })
+    expect(retry).toBe(pending)
+    expect(retry).toHaveFocus()
+
+    await user.click(retry)
+    await waitFor(() => expect(reads).toBe(3))
+    await act(async () =>
+      release(HttpResponse.json({ items: [organization], total: 1, page: 1, size: 100, pages: 1 }))
+    )
+
+    expect(await screen.findByRole('heading', { name: 'Dashboard content' })).toBeVisible()
+    await waitFor(() => expect(screen.getByRole('main')).toHaveFocus())
   })
 
   it('blocks scoped routes, and not the list, while the selection is disabled', async () => {

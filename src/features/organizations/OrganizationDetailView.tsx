@@ -1,5 +1,5 @@
 import { ArrowLeft, Pencil, Trash2, Users } from 'lucide-react'
-import { useRef, useState } from 'react'
+import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import type { Organization } from '@/api/types'
 import { DeleteConfirmDialog } from '@/components/shared'
@@ -16,13 +16,16 @@ import { OwnerAccessControls } from './OwnerAccessControls'
 interface OrganizationDetailViewProps {
   organization: Organization
   /** The query the organization came from, which may since have failed to refetch. */
-  read: React.ComponentProps<typeof ReadUnavailable>['read'] & { isFetching: boolean }
+  read: React.ComponentProps<typeof ReadUnavailable>['read']
+  /** Owned by the page, which moves focus here after retrying a failed first read. */
+  headingRef: React.RefObject<HTMLHeadingElement | null>
   onRefusal: (message: string) => void
 }
 
 export function OrganizationDetailView({
   organization,
   read,
+  headingRef,
   onRefusal,
 }: OrganizationDetailViewProps): React.ReactElement {
   const navigate = useNavigate()
@@ -31,7 +34,6 @@ export function OrganizationDetailView({
   const [isEditOpen, setIsEditOpen] = useState(false)
   const [isDeleteOpen, setIsDeleteOpen] = useState(false)
   const [status, setStatus] = useState('')
-  const headingRef = useRef<HTMLHeadingElement>(null)
 
   const handleDelete = async (): Promise<void> => {
     try {
