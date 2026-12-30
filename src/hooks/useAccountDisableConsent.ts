@@ -18,6 +18,8 @@ interface Binding extends DisableAccountConsent {
   submitting: boolean
   /** Set once the POST is on the wire. It can no longer be cancelled or invalidated. */
   dispatched: boolean
+  /** The server's explanation while the dialog shows it, cleared when confirm starts again. */
+  refusal: string
 }
 
 /**
@@ -71,6 +73,7 @@ export function useAccountDisableConsent({
       revision,
       submitting: false,
       dispatched: false,
+      refusal: '',
       readActorId: reader,
       isCurrent: () => {
         const latest = authRef.current
@@ -105,6 +108,7 @@ export function useAccountDisableConsent({
     }
 
     active.submitting = true
+    active.refusal = ''
     try {
       const result = await mutation.mutateAsync(active)
       end()
@@ -121,21 +125,23 @@ export function useAccountDisableConsent({
       } else if (!active.isCurrent()) {
         const reason = error instanceof Error ? `${error.message} ` : ''
         discard(`${reason}${INVALIDATED_CONSENT}`, active)
-      } else if (!isMountedRef.current && error instanceof Error) {
+      } else if (error instanceof Error) {
+        // The dialog stays open and shows the server's explanation.
+        active.refusal = error.message
         // The menu was remounted while the request was out: its dialog is gone, the notice is not.
-        writeConsentNotice(error.message)
+        if (!isMountedRef.current) writeConsentNotice(error.message)
       }
-      // Otherwise the dialog stays open and shows the server's explanation.
     }
   }
 
-  // Unmounting withdraws consent that has not been sent yet, and says so to whatever signed-in
-  // UI replaces this menu. A sign-out clears the message after this cleanup has run.
+  // Unmounting withdraws consent that has not been sent yet, and tells whatever signed-in UI
+  // replaces this menu why: the server's refusal if the dialog showed one, else invalidation.
+  // A sign-out clears the message after this cleanup has run.
   useEffect(() => {
     isMountedRef.current = true
     return () => {
       isMountedRef.current = false
-      discard(INVALIDATED_CONSENT)
+      discard(bindingRef.current?.refusal || INVALIDATED_CONSENT)
     }
   }, [discard])
 

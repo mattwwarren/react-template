@@ -6,9 +6,11 @@ import { expect, test } from './utils/fixtures'
 // Acceptance criteria, for the account confirmation opened while organizations load:
 // - An account with no organizations lands on the Welcome title, not the document body.
 // - A single enabled organization is selected and the header's account control takes focus.
+// - A refusal shown in the dialog is what the replacement picker announces.
 
 const DISCARDED =
   'Your session changed or could not be verified. Check which account is signed in and confirm again.'
+const EXPLANATION = 'Assign another enabled owner first.'
 
 interface Discovery {
   items: Array<{ enabled: boolean }>
@@ -82,4 +84,30 @@ test('an auto-selected organization hands focus to the header account control', 
   await capture(page, 'picker-auto-select-focus-light')
   await setTheme(page, true)
   await capture(page, 'picker-auto-select-focus-dark', { dark: true })
+})
+
+test('a refusal is still what the loaded picker announces', async ({ page }) => {
+  // Installed first, so the held read below is the request that `settleRequest` controls.
+  // The refusal is answered in the page, so the single POST is counted in the unit test.
+  await failRequestsAfterReload(page, {
+    method: 'POST',
+    path: '/api/users/me/disable',
+    status: 409,
+    detail: EXPLANATION,
+  })
+  await openLoadingPicker(page)
+  await openConfirmation(page)
+  const dialog = page.getByRole('alertdialog')
+  await dialog.getByRole('button', { name: 'Disable my account' }).press('Enter')
+  await expect(dialog.getByRole('alert')).toContainText(EXPLANATION)
+
+  await settleRequest(page, 'pass')
+
+  await expect(page.getByRole('heading', { name: 'Select Organization' })).toBeVisible()
+  await expect(dialog).toHaveCount(0)
+  await expect(page.getByRole('status')).toContainText(EXPLANATION)
+  await expect(page.getByRole('status')).not.toContainText(DISCARDED)
+  await capture(page, 'picker-refusal-kept-light')
+  await setTheme(page, true)
+  await capture(page, 'picker-refusal-kept-dark', { dark: true })
 })
