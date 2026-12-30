@@ -1,13 +1,32 @@
 import { ArrowLeft, Pencil, Trash2 } from 'lucide-react'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
+import { ApiError } from '@/api'
+import { GateCard } from '@/components/layout/GateCard'
 import { DeleteConfirmDialog } from '@/components/shared'
+import { PageHeading } from '@/components/shared/PageHeading'
+import { RetryButton } from '@/components/shared/RetryButton'
+import { useHeldRetry } from '@/components/shared/useHeldRetry'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useDeleteUser, useToast, useUser } from '@/hooks'
 import { UserDialog } from './UserDialog'
+
+function isNotFound(error: unknown): boolean {
+  return error instanceof ApiError && error.status === 404
+}
+
+function BackToUsers(): React.ReactElement {
+  return (
+    <Button variant="ghost" size="icon" asChild>
+      <Link to="/users" aria-label="Back to users">
+        <ArrowLeft className="h-4 w-4" />
+      </Link>
+    </Button>
+  )
+}
 
 export function UserDetailPage(): React.ReactElement {
   const { id } = useParams<{ id: string }>()
@@ -19,6 +38,21 @@ export function UserDetailPage(): React.ReactElement {
 
   const [isEditOpen, setIsEditOpen] = useState(false)
   const [isDeleteOpen, setIsDeleteOpen] = useState(false)
+  const headingRef = useRef<HTMLHeadingElement>(null)
+  const retry = useHeldRetry(
+    {
+      isError: userQuery.isError,
+      isFetching: userQuery.isFetching,
+      error: userQuery.error,
+      errorUpdateCount: userQuery.errorUpdateCount,
+      // A retry that finds no user has its answer too: the not-found view takes this one's place.
+      refetch: async () => {
+        const { isSuccess, error } = await userQuery.refetch()
+        return { isSuccess: isSuccess || isNotFound(error) }
+      },
+    },
+    headingRef
+  )
 
   const handleDelete = (): void => {
     if (!id) return
@@ -31,6 +65,25 @@ export function UserDetailPage(): React.ReactElement {
         toast.error(error.message)
       },
     })
+  }
+
+  // Checked first: while a retry runs, the query is back to pending and must not replace this.
+  if (retry.isRetrying || (!user && userQuery.isError && !isNotFound(userQuery.error))) {
+    return (
+      <div className="space-y-6">
+        <BackToUsers />
+        <GateCard
+          title="User details unavailable"
+          description={
+            retry.error instanceof Error ? retry.error.message : 'Could not load user details.'
+          }
+          isFailure
+          announcementKey={userQuery.errorUpdateCount}
+        >
+          <RetryButton retry={retry} />
+        </GateCard>
+      </div>
+    )
   }
 
   if (isLoading) {
@@ -55,23 +108,13 @@ export function UserDetailPage(): React.ReactElement {
     return (
       <div className="space-y-6">
         <div className="flex items-center gap-4">
-          <Button variant="ghost" size="icon" asChild>
-            <Link to="/users" aria-label="Back to users">
-              <ArrowLeft className="h-4 w-4" />
-            </Link>
-          </Button>
-          <h1 className="text-3xl font-bold">
-            {userQuery.isError ? 'User details unavailable' : 'User not found'}
-          </h1>
+          <BackToUsers />
+          <PageHeading ref={headingRef}>User not found</PageHeading>
         </div>
         <Card>
           <CardContent className="py-8">
             <p className="text-center text-muted-foreground">
-              {userQuery.isError
-                ? userQuery.error instanceof Error
-                  ? userQuery.error.message
-                  : 'Could not load user details.'
-                : 'The user you’re looking for does not exist or has been deleted.'}
+              The user you’re looking for does not exist or has been deleted.
             </p>
           </CardContent>
         </Card>
@@ -83,13 +126,9 @@ export function UserDetailPage(): React.ReactElement {
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-4">
-          <Button variant="ghost" size="icon" asChild>
-            <Link to="/users" aria-label="Back to users">
-              <ArrowLeft className="h-4 w-4" />
-            </Link>
-          </Button>
+          <BackToUsers />
           <div>
-            <h1 className="text-3xl font-bold tracking-tight">{user.name}</h1>
+            <PageHeading ref={headingRef}>{user.name}</PageHeading>
             <p className="text-muted-foreground">{user.email}</p>
           </div>
         </div>

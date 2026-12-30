@@ -142,6 +142,27 @@ test('a failed picker read offers a retry that keeps focus', async ({ page }) =>
   await retryTwice(page, 'picker', page.getByRole('combobox', { name: 'Select organization' }))
 })
 
+test('a failed user detail read offers a retry, and a missing user says so', async ({ page }) => {
+  test.slow()
+  const { id, name } = await page.evaluate(async () => {
+    const response = await fetch('/api/users?page=1&size=1')
+    const { items } = (await response.json()) as { items: Array<{ id: string; name: string }> }
+    return items[0] ?? { id: '', name: '' }
+  })
+  await navigate(page, '/users/00000000-0000-4000-8000-000000000099')
+  await expect(page.getByRole('heading', { name: 'User not found', level: 1 })).toBeVisible()
+  await captureBothThemes(page, 'user-not-found')
+
+  await failRequests(page, { method: 'GET', path: `/api/users/${id}`, ...REFUSED })
+  await navigate(page, `/users/${id}`)
+  await expect(
+    page.getByRole('heading', { name: 'User details unavailable', level: 1 })
+  ).toBeVisible()
+  await captureBothThemes(page, 'user-unavailable')
+
+  await retryTwice(page, 'user', page.getByRole('heading', { name, level: 1 }))
+})
+
 test('a refused disable that costs the selection says why', async ({ page }) => {
   const { href, id } = await selectOrganization(page)
   await page.locator(`a[href="${href}"]`).click()
