@@ -177,8 +177,7 @@ jobs:
               probe_status=$?
             fi
 
-            # The probe has exited, so nothing listens upstream. It must run after the probe: a refused
-            # connection marks both localhost peers of the default upstream as failed for a while.
+            # The probe has exited, so nothing listens on the upstream port any more.
             local refused_sid="refused-sid-${token}"
             local refused_status
             refused_status="$(curl --silent --show-error --max-time 10 --output /dev/null --write-out '%{http_code}' \
