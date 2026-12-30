@@ -144,7 +144,7 @@ export function OrganizationDetailView({
         )}
       </div>
 
-      <p role="status" aria-live="polite">
+      <p role="status" aria-live="polite" className="break-words">
         {status}
       </p>
       <OrganizationDialog

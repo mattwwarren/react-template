@@ -5,7 +5,7 @@ import { expect, test } from './utils/fixtures'
 
 // Acceptance criteria, at 390px with 100-character names that have no spaces:
 // - A confirmation keeps its description and buttons inside the dialog.
-// - The organization pages do not scroll sideways, selected or not.
+// - The organization pages do not scroll sideways, selected or not, or after a confirmed disable.
 // - The user page wraps the name and email in its header and information card, does not scroll
 //   sideways, and keeps its back link at the 24px target minimum.
 // - The user page wraps a member organization's name inside the Organizations card.
@@ -73,6 +73,21 @@ test('a long organization name does not widen its pages', async ({ page }) => {
   })
   await expect(page.getByRole('button', { name: 'Select organization', exact: true })).toBeVisible()
   await capture(page, 'long-name-unselected')
+  await expectNoSidewaysScroll(page)
+})
+
+test('a disabled long organization name wraps in its status line', async ({ page }) => {
+  await renameSelectedOrganization(page)
+  await page.getByRole('button', { name: 'Disable organization', exact: true }).click()
+  await page
+    .getByRole('alertdialog')
+    .getByRole('button', { name: 'Disable organization', exact: true })
+    .click()
+  const status = page.getByText(`${LONG_NAME} disabled.`)
+  await expect(status).toBeVisible()
+  await toastsGone(page)
+  await status.scrollIntoViewIfNeeded()
+  await capture(page, 'long-name-disabled')
   await expectNoSidewaysScroll(page)
 })
 
