@@ -5,7 +5,9 @@ import { toast } from 'sonner'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { organizationsApi } from '@/api/organizations'
 import type { MembershipRole } from '@/api/types'
+import { AuthContext } from '@/auth/AuthContext'
 import { createMockProvider, DEFAULT_USER, resetMockAuth } from '@/auth/providers/mock'
+import type { AuthContextValue } from '@/auth/types'
 import { clearSelectedOrganization, setSelectedOrganization } from '@/lib/organization'
 import { mockOrganizations } from '@/mocks/factories'
 import { apiUrl } from '@/mocks/handlers/utils'
@@ -20,12 +22,16 @@ vi.mock('sonner', () => ({
 
 const organization = mockOrganizations[0]
 
-function renderDetails(id = organization?.id ?? '') {
-  return renderWithProviders(
+/** With `auth`, the page reads that provider context instead of the mock provider. */
+function renderDetails(id = organization?.id ?? '', auth?: AuthContextValue) {
+  const routes = (
     <Routes>
       <Route path="/organizations/:id" element={<OrganizationDetailPage />} />
-    </Routes>,
-    { routerProps: { initialEntries: [`/organizations/${id}`] } }
+    </Routes>
+  )
+  return renderWithProviders(
+    auth ? <AuthContext.Provider value={auth}>{routes}</AuthContext.Provider> : routes,
+    { routerProps: { initialEntries: [`/organizations/${id}`] }, withAuth: !auth }
   )
 }
 
@@ -43,6 +49,43 @@ describe('OrganizationAccess', () => {
     cleanup()
     resetMockAuth()
     clearSelectedOrganization()
+  })
+
+  // Ids in the form each provider issues. None is a member id, and none may matter.
+  const PROVIDER_USERS = [
+    ['mock', DEFAULT_USER.id],
+    ['ory', '9f1c4e52-7a0b-4c8d-9d2e-3b6a1f0c5e84'],
+    ['auth0', 'auth0|5f7c8ec7c33c6c004bbafe82'],
+    ['cognito', 'c4a1d9e2-0b37-4f6a-8e15-72d3b9f4a601'],
+    ['keycloak', 'f2e8b7c4-1a95-4d30-b6c8-5e0a9d37f214'],
+  ] as const
+
+  describe.each(PROVIDER_USERS)('with a %s user', (_provider, userId) => {
+    it.each([
+      ['offers', 'owner', 1],
+      ['withholds', 'member', 0],
+    ])('%s owner controls for the %s caller role', async (_verb, callerRole, buttons) => {
+      if (!organization) throw new Error('Seeded organization required')
+      server.use(
+        http.get(apiUrl('/organizations/:id'), () =>
+          HttpResponse.json({ ...organization, enabled: true, caller_role: callerRole })
+        )
+      )
+      renderDetails(organization.id, {
+        user: { id: userId, email: 'person@example.test', name: 'Person' },
+        isAuthenticated: true,
+        isLoading: false,
+        error: null,
+        login: () => {},
+        logout: () => {},
+        readActorId: () => Promise.resolve(userId),
+      })
+
+      await screen.findByRole('heading', { name: organization.name })
+      expect(screen.queryAllByRole('button', { name: 'Disable organization' })).toHaveLength(
+        buttons
+      )
+    })
   })
 
   it('shows the exact owner confirmation from fresh detail without requiring expanded members', async () => {
