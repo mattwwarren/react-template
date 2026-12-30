@@ -153,13 +153,18 @@ export interface DisableAccountResult {
 
 export function useDisableMyAccount() {
   const queryClient = useQueryClient()
-  const submitting = useRef(false)
+  // The confirmation being submitted. One superseded before its request was sent holds nothing.
+  const holderRef = useRef<{ consent: DisableAccountConsent; isSent: boolean } | null>(null)
 
   return useMutation<DisableAccountResult, Error, DisableAccountConsent>({
     retry: false,
     mutationFn: async (consent) => {
-      if (submitting.current) throw new Error('Account disable is already in progress.')
-      submitting.current = true
+      const held = holderRef.current
+      if (held && (held.isSent || held.consent.isCurrent())) {
+        throw new Error('Account disable is already in progress.')
+      }
+      const holder = { consent, isSent: false }
+      holderRef.current = holder
       try {
         if (!consent.isCurrent()) throw new InvalidatedAccountConsentError()
         let verifiedActorId: string | null
@@ -172,6 +177,7 @@ export function useDisableMyAccount() {
           throw new InvalidatedAccountConsentError()
         }
 
+        holder.isSent = true
         consent.onDispatch()
         await usersApi.disableMe()
         if (consent.isActorReplaced()) return { actorChanged: true }
@@ -189,7 +195,7 @@ export function useDisableMyAccount() {
 
         return { actorChanged: false }
       } finally {
-        submitting.current = false
+        if (holderRef.current === holder) holderRef.current = null
       }
     },
   })

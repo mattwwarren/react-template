@@ -1,4 +1,4 @@
-import { useRef } from 'react'
+import { useEffect, useRef } from 'react'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -39,16 +39,21 @@ export function DeleteConfirmDialog({
   cancelDisabled = isPending,
   returnFocusRef,
 }: DeleteConfirmDialogProps): React.ReactElement {
-  // A second click can land before the caller's pending state has rendered.
-  const isConfirmingRef = useRef(false)
+  // A second click can land before the caller's pending state has rendered. The lock belongs to
+  // one opening of the dialog: a confirm still running after a cancel must not hold the next one.
+  const lockRef = useRef<symbol | null>(null)
+  useEffect(() => {
+    if (!open) lockRef.current = null
+  }, [open])
 
   async function confirm(): Promise<void> {
-    if (isConfirmingRef.current) return
-    isConfirmingRef.current = true
+    if (lockRef.current) return
+    const lock = Symbol('confirm')
+    lockRef.current = lock
     try {
       await onConfirm()
     } finally {
-      isConfirmingRef.current = false
+      if (lockRef.current === lock) lockRef.current = null
     }
   }
 

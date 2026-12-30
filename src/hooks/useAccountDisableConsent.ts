@@ -112,6 +112,8 @@ export function useAccountDisableConsent({
     } catch (error) {
       active.submitting = false
       active.dispatched = false
+      // Cancelled, and perhaps replaced by a later confirmation: its state is not this one's.
+      if (bindingRef.current !== active) return
       setDispatched(false)
       if (error instanceof InvalidatedAccountConsentError) {
         discard(INVALIDATED_CONSENT, active)
