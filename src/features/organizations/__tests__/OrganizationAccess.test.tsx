@@ -1,10 +1,11 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { HttpResponse, http } from 'msw'
 import { Route, Routes } from 'react-router-dom'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { toast } from 'sonner'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { organizationsApi } from '@/api/organizations'
 import type { MembershipRole } from '@/api/types'
-import { createMockProvider, resetMockAuth } from '@/auth/providers/mock'
+import { createMockProvider, DEFAULT_USER, resetMockAuth } from '@/auth/providers/mock'
 import { clearSelectedOrganization, setSelectedOrganization } from '@/lib/organization'
 import { mockOrganizations } from '@/mocks/factories'
 import { apiUrl } from '@/mocks/handlers/utils'
@@ -12,6 +13,10 @@ import { server } from '@/test/setup'
 import { renderWithProviders } from '@/test/utils'
 import { OrganizationDetailPage } from '../OrganizationDetailPage'
 import { OrganizationsTable } from '../OrganizationsTable'
+
+vi.mock('sonner', () => ({
+  toast: { success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn(), promise: vi.fn() },
+}))
 
 const organization = mockOrganizations[0]
 
@@ -79,17 +84,79 @@ describe('OrganizationAccess', () => {
     ['omitted', undefined],
   ])('hides owner controls for %s caller role', async (_label, callerRole) => {
     if (!organization) throw new Error('Seeded organization required')
+    const { caller_role: _seeded, ...base } = organization
     const detail = {
-      ...organization,
+      ...base,
       enabled: true,
       ...(callerRole === undefined ? {} : { caller_role: callerRole }),
     }
+    if (callerRole === undefined) expect(detail).not.toHaveProperty('caller_role')
     server.use(http.get(apiUrl('/organizations/:id'), () => HttpResponse.json(detail)))
     renderDetails()
 
     await screen.findByRole('heading', { name: organization.name })
     expect(screen.queryByRole('button', { name: 'Disable organization' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Re-enable organization' })).not.toBeInTheDocument()
+  })
+
+  it('takes the role from the response, not from a member who looks like the signed-in user', async () => {
+    if (!organization) throw new Error('Seeded organization required')
+    const lookalike = { id: DEFAULT_USER.id, email: DEFAULT_USER.email, name: DEFAULT_USER.name }
+    server.use(
+      http.get(apiUrl('/organizations/:id'), () =>
+        HttpResponse.json({
+          ...organization,
+          enabled: true,
+          caller_role: 'member',
+          users: [{ ...lookalike, role: 'owner' }],
+        })
+      )
+    )
+    renderDetails()
+
+    await screen.findByRole('heading', { name: organization.name })
+    expect(screen.queryByRole('button', { name: 'Disable organization' })).not.toBeInTheDocument()
+  })
+
+  it('offers owner actions to an owner whose provider id matches no listed member', async () => {
+    if (!organization) throw new Error('Seeded organization required')
+    server.use(
+      http.get(apiUrl('/organizations/:id'), () =>
+        HttpResponse.json({ ...organization, enabled: true, caller_role: 'owner', users: [] })
+      )
+    )
+    renderDetails()
+
+    expect(await screen.findByRole('button', { name: 'Disable organization' })).toBeVisible()
+  })
+
+  it('sends one request when disable is confirmed again while pending', async () => {
+    let posts = 0
+    let release: () => void = () => {}
+    const held = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    server.use(
+      http.post(apiUrl('/organizations/:id/disable'), async () => {
+        posts += 1
+        await held
+        return new HttpResponse(null, { status: 204 })
+      })
+    )
+    renderDetails()
+    fireEvent.click(await screen.findByRole('button', { name: 'Disable organization' }))
+    const confirm = within(screen.getByRole('alertdialog')).getByRole('button', {
+      name: 'Disable organization',
+    })
+
+    fireEvent.click(confirm)
+    fireEvent.click(confirm)
+    await waitFor(() => expect(confirm).toBeDisabled())
+    fireEvent.click(confirm)
+    await act(async () => release())
+
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
+    expect(posts).toBe(1)
   })
 
   it('lets an owner restore a disabled organization with no member expansion', async () => {
@@ -172,7 +239,8 @@ describe('OrganizationAccess', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: 'Re-enable organization' }))
 
-    await waitFor(() => expect(posts).toBe(1))
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Owner role changed.', undefined))
+    expect(posts).toBe(1)
     expect(await screen.findByText('Member access is disabled')).toBeVisible()
     expect(screen.queryByText(`${organization.name} re-enabled.`)).not.toBeInTheDocument()
   })

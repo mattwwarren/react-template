@@ -2,15 +2,23 @@ import { waitFor } from '@testing-library/react'
 import { HttpResponse, http } from 'msw'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { createMockProvider, DEFAULT_USER, resetMockAuth } from '@/auth/providers/mock'
-import { clearSelectedOrganization, setSelectedOrganization } from '@/lib/organization'
+import {
+  clearSelectedOrganization,
+  getSelectedOrganization,
+  setSelectedOrganization,
+} from '@/lib/organization'
 import { mockOrganizations } from '@/mocks/factories'
 import { apiUrl } from '@/mocks/handlers/utils'
 import { server } from '@/test/setup'
 import { createRetainedQueryClient, renderHookWithProviders } from '@/test/utils'
 import { documentKeys } from '../useDocuments'
 import { membershipKeys } from '../useMemberships'
-import { organizationKeys, useDisableOrganization } from '../useOrganizations'
-import { useDisableMyAccount, userKeys } from '../useUsers'
+import {
+  organizationKeys,
+  useDisableOrganization,
+  useEnableOrganization,
+} from '../useOrganizations'
+import { type DisableAccountConsent, useDisableMyAccount, userKeys } from '../useUsers'
 
 const organization = mockOrganizations[0]
 
@@ -133,5 +141,134 @@ describe('access mutations and retained query cache', () => {
       })
     ).rejects.toThrow('Your session changed or could not be verified.')
     expect(posts).toBe(0)
+  })
+
+  function seedScopedData(client: ReturnType<typeof createRetainedQueryClient>) {
+    client.setQueryData(userKeys.all, ['cached'])
+    client.setQueryData(documentKeys.all, ['cached'])
+    client.setQueryData(membershipKeys.all, ['cached'])
+    client.setQueryData(organizationKeys.all, ['cached'])
+  }
+
+  const consent = (overrides: Partial<DisableAccountConsent> = {}): DisableAccountConsent => ({
+    actorId: DEFAULT_USER.id,
+    readActorId: async () => DEFAULT_USER.id,
+    isCurrent: () => true,
+    isActorReplaced: () => false,
+    onDispatch: () => {},
+    ...overrides,
+  })
+
+  function acceptSelfDisable() {
+    server.use(
+      http.post(apiUrl('/users/me/disable'), () => new HttpResponse(null, { status: 204 }))
+    )
+  }
+
+  it('clears the selection and every scoped cache after self-disable', async () => {
+    if (!organization) throw new Error('Seeded organization required')
+    setSelectedOrganization(organization.id)
+    acceptSelfDisable()
+    const client = createRetainedQueryClient()
+    seedScopedData(client)
+    const { result, unmount } = renderHookWithProviders(() => useDisableMyAccount(), {
+      queryClient: client,
+    })
+
+    await expect(result.current.mutateAsync(consent())).resolves.toEqual({ actorChanged: false })
+
+    expect(getSelectedOrganization()).toBeNull()
+    for (const key of [userKeys.all, documentKeys.all, membershipKeys.all, organizationKeys.all]) {
+      expect(client.getQueryData(key)).toBeUndefined()
+    }
+    unmount()
+    client.clear()
+  })
+
+  it("leaves a replacement actor's selection and cache when the actor changes mid-request", async () => {
+    if (!organization) throw new Error('Seeded organization required')
+    setSelectedOrganization(organization.id)
+    acceptSelfDisable()
+    const client = createRetainedQueryClient()
+    seedScopedData(client)
+    let replaced = false
+    const { result, unmount } = renderHookWithProviders(() => useDisableMyAccount(), {
+      queryClient: client,
+    })
+
+    const outcome = result.current.mutateAsync(
+      consent({
+        onDispatch: () => {
+          replaced = true
+        },
+        isActorReplaced: () => replaced,
+      })
+    )
+
+    await expect(outcome).resolves.toEqual({ actorChanged: true })
+    expect(getSelectedOrganization()).toBe(organization.id)
+    expect(client.getQueryData(userKeys.all)).toEqual(['cached'])
+    unmount()
+    client.clear()
+  })
+
+  it('cancels a read that started before the disable so it cannot restore the old state', async () => {
+    if (!organization) throw new Error('Seeded organization required')
+    setSelectedOrganization(organization.id)
+    server.use(
+      http.post(
+        apiUrl(`/organizations/${organization.id}/disable`),
+        () => new HttpResponse(null, { status: 204 })
+      )
+    )
+    const client = createRetainedQueryClient()
+    const key = organizationKeys.detail(organization.id, DEFAULT_USER.id, organization.id)
+    client.setQueryData(key, { ...organization, enabled: true })
+    let answer: (value: unknown) => void = () => {}
+    const stale = client
+      .fetchQuery({
+        queryKey: key,
+        queryFn: () =>
+          new Promise((resolve) => {
+            answer = resolve
+          }),
+        staleTime: 0,
+      })
+      .catch(() => 'cancelled')
+    const { result, unmount } = renderHookWithProviders(() => useDisableOrganization(), {
+      queryClient: client,
+    })
+
+    await result.current.mutateAsync(organization.id)
+    answer({ ...organization, enabled: true })
+    await stale
+
+    expect(client.getQueryData(key)).toMatchObject({ enabled: false })
+    unmount()
+    client.clear()
+  })
+
+  it('marks the organization enabled and drops its empty member list on re-enable', async () => {
+    if (!organization) throw new Error('Seeded organization required')
+    setSelectedOrganization(organization.id)
+    server.use(
+      http.post(
+        apiUrl(`/organizations/${organization.id}/enable`),
+        () => new HttpResponse(null, { status: 204 })
+      )
+    )
+    const client = createRetainedQueryClient()
+    const key = organizationKeys.detail(organization.id, DEFAULT_USER.id, organization.id)
+    client.setQueryData(key, { ...organization, enabled: false, users: [] })
+    const { result, unmount } = renderHookWithProviders(() => useEnableOrganization(), {
+      queryClient: client,
+    })
+
+    await result.current.mutateAsync(organization.id)
+
+    expect(client.getQueryData(key)).toMatchObject({ enabled: true })
+    expect(client.getQueryData(key)).not.toHaveProperty('users')
+    unmount()
+    client.clear()
   })
 })

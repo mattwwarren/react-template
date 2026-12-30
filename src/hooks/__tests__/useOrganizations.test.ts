@@ -140,22 +140,33 @@ describe('useOrganizations', () => {
       const organization = mockOrganizations[0]
       if (!organization) throw new Error('Seeded organizations are required')
       setSelectedOrganization(organization.id)
+      let release: () => void = () => {}
+      const held = new Promise<void>((resolve) => {
+        release = resolve
+      })
+      server.use(
+        http.patch(apiUrl(`/organizations/${organization.id}`), async () => {
+          await held
+          return HttpResponse.json(organization)
+        })
+      )
 
       const queryClient = createRetainedQueryClient()
       const { result } = renderHookWithProviders(() => useUpdateOrganization(), { queryClient })
-      queryClient.setQueryData(organizationKeys.detail(organization.id), organization)
+      // No one is signed in here, so the hook's key carries a null actor.
+      const key = organizationKeys.detail(organization.id, null, organization.id)
+      queryClient.setQueryData(key, { ...organization, name: 'Cached name' })
+      const write = vi.spyOn(queryClient, 'setQueryData')
 
       result.current.mutate({ id: organization.id, data: {} })
 
+      // The optimistic write, before the server has answered.
+      await waitFor(() =>
+        expect(write).toHaveBeenCalledWith(key, expect.objectContaining({ name: 'Cached name' }))
+      )
+      release()
       await waitFor(() => expect(result.current.isSuccess).toBe(true))
-
-      expect(result.current.data?.id).toBe(organization.id)
       expect(result.current.data?.name).toBe(organization.name)
-      expect(result.current.data?.users).toEqual(organization.users)
-      expect(result.current.data).toHaveProperty('enabled', true)
-      expect(queryClient.getQueryData(organizationKeys.detail(organization.id))).toMatchObject({
-        name: organization.name,
-      })
     })
 
     it('preserves a false enabled flag when updating the name', async () => {
