@@ -226,4 +226,29 @@ describe('OrganizationPicker', () => {
     expect(screen.getByRole('heading', { name: 'Select Organization' })).toBeVisible()
     expect(onLogout).not.toHaveBeenCalled()
   })
+
+  it.each([
+    [
+      'the organization select',
+      () => screen.getByRole('combobox', { name: 'Select organization' }),
+    ],
+    ['the logout button', () => screen.getByRole('button', { name: 'Logout Instead' })],
+  ])('takes Escape for its notice from %s, before the dialog', async (_name, target) => {
+    const user = userEvent.setup()
+    const onLogout = vi.fn()
+    renderWithProviders(<OrganizationPicker onSelect={vi.fn()} onLogout={onLogout} />)
+    await screen.findByRole('heading', { name: 'Select Organization' })
+    await openAccountConfirmation(user)
+    act(() => replaceSessionFromAnotherTab('replacement-actor'))
+    await screen.findByRole('heading', { name: 'Select Organization' })
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(CONSENT_DISCARDED))
+    act(() => target().focus())
+    expect(target()).toHaveFocus()
+
+    await user.keyboard('{Escape}')
+
+    expect(onLogout).not.toHaveBeenCalled()
+    expect(screen.getByRole('status')).toBeEmptyDOMElement()
+    expect(target()).toHaveFocus()
+  })
 })

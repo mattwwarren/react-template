@@ -1,7 +1,9 @@
 import { act, cleanup, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { HttpResponse } from 'msw'
 import { Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { readConsentNotice } from '@/auth/consentNotice'
 import { createMockProvider, resetMockAuth } from '@/auth/providers/mock'
 import { SessionActorChangedError } from '@/auth/sessionRevision'
 import { ProtectedRoute } from '@/features/auth/ProtectedRoute'
@@ -12,6 +14,7 @@ import {
   DEV_USER,
   disableAccount,
   expectShown,
+  holdDisablePost,
   LoadingLogoutAuth,
   openAccountConfirmation,
   renderMenu,
@@ -39,6 +42,30 @@ function failThenHold() {
 
 const trigger = () => screen.getByRole('button', { name: /Account menu/ })
 const retryButton = () => screen.queryByRole('button', { name: /Retry sign out|Signing out/ })
+
+type User = ReturnType<typeof userEvent.setup>
+
+/** The first sign-out stays pending until the test settles it. */
+function holdSignOut() {
+  let refuse: (error: Error) => void = () => {}
+  const held = new Promise<void>((_resolve, reject) => {
+    refuse = reject
+  })
+  const logout = vi.fn<(expectedActorId?: string) => Promise<void>>().mockReturnValue(held)
+  return { logout, refuse: (error: Error) => refuse(error) }
+}
+
+async function expectPendingMenu(user: User) {
+  await user.click(trigger())
+  expect(await screen.findByRole('menuitem', { name: 'Signing out...' })).toHaveAttribute(
+    'aria-disabled',
+    'true'
+  )
+  expect(screen.queryByRole('menuitem', { name: 'Logout' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('menuitem', { name: 'Disable my account' })).not.toBeInTheDocument()
+  await user.keyboard('{Escape}')
+  await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument())
+}
 
 function renderGuarded(calls: Array<string | undefined>, failures: number) {
   return renderWithProviders(
@@ -139,6 +166,36 @@ describe('UserMenu account notice', () => {
     expect(trigger()).toHaveFocus()
   })
 
+  it.each([
+    ['Escape', (user: User) => user.keyboard('{Escape}')],
+    ['Dismiss', (user: User) => user.click(screen.getByRole('button', { name: 'Dismiss' }))],
+  ])('keeps a pending first sign-out when %s closes its notice', async (_name, close) => {
+    const user = userEvent.setup()
+    acceptDisable()
+    const { logout, refuse } = holdSignOut()
+    renderMenu({ logout })
+    await disableAccount(user)
+    await waitFor(() => expectShown('Account disabled. Signing you out.'))
+
+    await close(user)
+
+    expect(screen.getByRole('status')).toBeEmptyDOMElement()
+    await expectPendingMenu(user)
+    await act(async () => refuse(new Error(FAILURE)))
+    expectShown(FAILURE)
+    expect(screen.getByRole('button', { name: 'Retry sign out' })).toBeVisible()
+  })
+
+  it('offers no second logout or account disable while a plain sign-out is pending', async () => {
+    const user = userEvent.setup()
+    const { logout } = holdSignOut()
+    renderMenu({ logout })
+    await chooseLogout(user)
+
+    await expectPendingMenu(user)
+    expect(logout).toHaveBeenCalledTimes(1)
+  })
+
   it('moves focus to the account menu when a retry can no longer be offered', async () => {
     const user = userEvent.setup()
     acceptDisable()
@@ -188,6 +245,28 @@ describe('UserMenu account notice', () => {
     expect(records.some((record) => record.target === region && record.addedNodes.length)).toBe(
       true
     )
+  })
+
+  it('does not greet the next sign-in with a confirmation that failed after sign-out', async () => {
+    const user = userEvent.setup()
+    const held = holdDisablePost(() => new HttpResponse(null, { status: 401 }))
+    const first = renderWithProviders(<UserMenu />)
+    await openAccountConfirmation(user)
+    await user.click(screen.getByRole('button', { name: 'Disable my account' }))
+    await waitFor(() => expect(held.posts()).toBe(1))
+
+    await act(async () => createMockProvider().logout())
+    first.unmount()
+    await act(async () => held.release())
+    // The message is written although nothing is left to show it.
+    await waitFor(() => expect(readConsentNotice()).toContain(CONSENT_DISCARDED))
+    act(() => {
+      void createMockProvider().login()
+    })
+    renderWithProviders(<UserMenu />)
+
+    await screen.findByRole('button', { name: /Account menu/ })
+    expect(screen.getByRole('status')).toBeEmptyDOMElement()
   })
 
   it('forgets a discarded-consent message once the user has signed out', async () => {

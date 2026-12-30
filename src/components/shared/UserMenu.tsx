@@ -75,7 +75,8 @@ export function UserMenu({
         const isHere = focused === document.body || containerRef.current?.contains(focused)
         if (isHere) focusAccountControl()
         consent.setNotice('')
-        if (canRetry) session.hide()
+        // A pending or retryable attempt is kept: forgetting it would offer an unguarded logout.
+        if (canRetry || isSigningOut) session.hide()
         else session.clear()
       }}
     />
@@ -133,7 +134,7 @@ export function UserMenu({
             <UserIcon className="mr-2 h-4 w-4" />
             Profile (Coming Soon)
           </DropdownMenuItem>
-          {!isDisabledActor && !canRetry && (
+          {!isDisabledActor && !canRetry && !isSigningOut && (
             <DropdownMenuItem
               onSelect={openDisableConfirmation}
               className="text-destructive-text focus:text-destructive-text-focus"
@@ -141,7 +142,7 @@ export function UserMenu({
               Disable my account
             </DropdownMenuItem>
           )}
-          {canRetry ? (
+          {canRetry || isSigningOut ? (
             <DropdownMenuItem disabled={isSigningOut} onSelect={() => void session.retry()}>
               {isSigningOut ? 'Signing out...' : 'Retry sign out'}
             </DropdownMenuItem>

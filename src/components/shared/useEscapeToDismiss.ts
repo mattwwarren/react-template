@@ -1,9 +1,9 @@
 import { useEffect, useRef } from 'react'
 
 /**
- * Escape closes a non-modal notice. An open menu or dialog gets the key first. With focus on
- * the control that owns the notice, the notice is taken before an enclosing dialog, whose own
- * listener would otherwise close it too.
+ * Escape closes a non-modal notice. An open menu or nested dialog gets the key first. From
+ * anywhere inside a dialog that holds the notice, the notice is taken before that dialog, whose
+ * own listener would otherwise close it too.
  */
 export function useEscapeToDismiss(
   isOpen: boolean,
@@ -15,8 +15,12 @@ export function useEscapeToDismiss(
 
   useEffect(() => {
     if (!isOpen) return
-    const isOwnTarget = (event: KeyboardEvent): boolean =>
-      event.target instanceof Node && containerRef.current?.contains(event.target) === true
+    // Menus, selects and nested dialogs are portaled out, so their keys are not matched here.
+    const isOwnTarget = (event: KeyboardEvent): boolean => {
+      const own = containerRef.current
+      const layer = own?.closest('[role="dialog"], [role="alertdialog"]') ?? own
+      return event.target instanceof Node && layer?.contains(event.target) === true
+    }
     const dismiss = (event: KeyboardEvent): void => {
       event.preventDefault()
       dismissRef.current()

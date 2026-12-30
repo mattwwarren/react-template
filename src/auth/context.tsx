@@ -57,10 +57,14 @@ function AuthProviderContent({
     })()
   }, [actorId, queryClient])
 
-  // A message about one session's confirmation must not greet the next sign-in.
+  // A message about one session's confirmation must not greet the next sign-in. Cleared on both
+  // edges: a request still in flight can write one after sign-out. An actor change keeps it.
   const isSignedOut = !authState.isLoading && !authState.isAuthenticated
+  const clearedWhileSignedOut = useRef<boolean | null>(null)
   useEffect(() => {
-    if (isSignedOut) writeConsentNotice('')
+    if (clearedWhileSignedOut.current === isSignedOut) return
+    clearedWhileSignedOut.current = isSignedOut
+    writeConsentNotice('')
   }, [isSignedOut])
 
   const value: AuthContextValue = useMemo(
