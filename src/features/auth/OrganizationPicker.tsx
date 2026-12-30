@@ -155,7 +155,7 @@ export function OrganizationPicker({
           </SelectContent>
         </Select>
         <DialogFooter className="flex-col items-stretch gap-2 sm:flex-row sm:items-center sm:justify-between">
-          <UserMenu />
+          <UserMenu noticeAlign="start" />
           {onLogout && (
             <Button variant="ghost" onClick={onLogout}>
               Logout Instead

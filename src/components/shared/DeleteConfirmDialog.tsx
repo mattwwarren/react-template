@@ -1,3 +1,4 @@
+import { useRef } from 'react'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -38,6 +39,19 @@ export function DeleteConfirmDialog({
   cancelDisabled = isPending,
   returnFocusRef,
 }: DeleteConfirmDialogProps): React.ReactElement {
+  // A second click can land before the caller's pending state has rendered.
+  const isConfirmingRef = useRef(false)
+
+  async function confirm(): Promise<void> {
+    if (isConfirmingRef.current) return
+    isConfirmingRef.current = true
+    try {
+      await onConfirm()
+    } finally {
+      isConfirmingRef.current = false
+    }
+  }
+
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange}>
       <AlertDialogContent
@@ -64,7 +78,7 @@ export function DeleteConfirmDialog({
           <AlertDialogAction
             onClick={(event) => {
               event.preventDefault()
-              void onConfirm()
+              void confirm()
             }}
             disabled={isPending}
             className="min-h-10 min-w-10 bg-destructive text-destructive-foreground hover:bg-destructive/90"

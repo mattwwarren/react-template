@@ -19,7 +19,11 @@ import { useSignOut } from '@/hooks/useSignOut'
 const ACCOUNT_WARNING =
   'Disabling your account will sign you out and prevent you from accessing this application through any of your linked identities. You cannot undo this action.'
 
-export function UserMenu(): React.ReactElement {
+export function UserMenu({
+  noticeAlign = 'end',
+}: {
+  noticeAlign?: 'start' | 'end'
+}): React.ReactElement {
   const auth = useAuth()
   const session = useSignOut()
   const consent = useAccountDisableConsent({
@@ -48,6 +52,7 @@ export function UserMenu(): React.ReactElement {
 
   const notice = (
     <AccountNotice
+      align={noticeAlign}
       messages={messages}
       onRetry={canRetry ? () => void session.retry() : undefined}
       isRetrying={isSigningOut}

@@ -238,13 +238,17 @@ test('another tab invalidates account consent before submission', async ({ page 
   page.on('request', (request) => {
     if (request.url().includes('/users/me/disable')) disableRequests += 1
   })
-  await page.locator('header button[aria-haspopup="menu"]').last().click()
-  await page.getByRole('menuitem', { name: 'Disable my account' }).click()
-  await expect(page.getByRole('alertdialog')).toBeVisible()
-
   const otherPage = await page.context().newPage()
   await otherPage.goto('/')
   await expect(otherPage.getByRole('heading', { name: /dashboard/i })).toBeVisible()
+  await page.locator('header button[aria-haspopup="menu"]').last().click()
+  await page.getByRole('menuitem', { name: 'Disable my account' }).click()
+  await expect(page.getByRole('alertdialog')).toBeVisible()
+  // Another tab restoring the same session is not a change.
+  await otherPage.reload()
+  await expect(otherPage.getByRole('heading', { name: /dashboard/i })).toBeVisible()
+  await expect(page.getByRole('alertdialog')).toBeVisible()
+
   await otherPage.evaluate(() => {
     localStorage.setItem(
       'mock_auth_user',
@@ -321,12 +325,16 @@ test('logout in another tab discards account consent without a POST', async ({ p
   page.on('request', (request) => {
     if (request.url().includes('/users/me/disable')) disableRequests += 1
   })
+  const otherPage = await page.context().newPage()
+  await otherPage.goto('/')
+  await expect(otherPage.getByRole('heading', { name: /dashboard/i })).toBeVisible()
   await page.getByRole('button', { name: /Account menu/ }).click()
   await page.getByRole('menuitem', { name: 'Disable my account' }).click()
   await expect(page.getByRole('alertdialog')).toBeVisible()
+  await otherPage.reload()
+  await expect(otherPage.getByRole('heading', { name: /dashboard/i })).toBeVisible()
+  await expect(page.getByRole('alertdialog')).toBeVisible()
 
-  const otherPage = await page.context().newPage()
-  await otherPage.goto('/')
   await otherPage.getByRole('button', { name: /Account menu/ }).click()
   await otherPage.getByRole('menuitem', { name: 'Logout' }).click()
   await expect(otherPage).toHaveURL(/\/login$/)

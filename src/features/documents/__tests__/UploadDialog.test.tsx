@@ -95,4 +95,10 @@ describe('UploadDialog organization choices', () => {
     await act(async () => {})
     expect(uploads).toBe(0)
   })
+
+  it('renders a labelled file input', () => {
+    renderWithProviders(<UploadDialog open onOpenChange={() => {}} />)
+
+    expect(screen.getByLabelText('File')).toHaveAttribute('type', 'file')
+  })
 })

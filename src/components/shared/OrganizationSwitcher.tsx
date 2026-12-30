@@ -1,5 +1,6 @@
 import { Building2, Loader2 } from 'lucide-react'
 import { useState, useSyncExternalStore } from 'react'
+import { badgeVariants } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
@@ -15,6 +16,7 @@ import {
   setSelectedOrganization,
   subscribeSelectedOrganization,
 } from '@/lib/organization'
+import { cn } from '@/lib/utils'
 
 export function OrganizationSwitcher(): React.ReactElement | null {
   const [isSwitching, setIsSwitching] = useState(false)
@@ -43,6 +45,7 @@ export function OrganizationSwitcher(): React.ReactElement | null {
           size="sm"
           className="min-w-0 max-w-56 gap-2"
           disabled={isSwitching}
+          title={selectedOrg?.name}
         >
           {isSwitching ? (
             <Loader2 className="h-4 w-4 animate-spin" />
@@ -53,7 +56,7 @@ export function OrganizationSwitcher(): React.ReactElement | null {
             {isSwitching ? 'Switching...' : (selectedOrg?.name ?? 'Select Organization')}
           </span>
           {!isSwitching && selectedOrg && !selectedOrg.enabled && (
-            <span className="shrink-0 text-xs font-medium text-muted-foreground">Disabled</span>
+            <span className={cn(badgeVariants({ variant: 'outline' }), 'shrink-0')}>Disabled</span>
           )}
         </Button>
       </DropdownMenuTrigger>
@@ -66,13 +69,19 @@ export function OrganizationSwitcher(): React.ReactElement | null {
             <DropdownMenuItem
               key={organization.id}
               onClick={() => handleSwitch(organization.id)}
-              className={organization.id === selectedOrgId ? 'bg-accent' : ''}
+              className={cn('flex-wrap gap-x-2', organization.id === selectedOrgId && 'bg-accent')}
               disabled={isSwitching}
             >
-              <span className="min-w-0 flex-1 truncate">{organization.name}</span>
-              {disabled && <span className="text-xs text-muted-foreground">Disabled</span>}
+              <span className="min-w-40 flex-1 whitespace-normal break-words">
+                {organization.name}
+              </span>
+              {disabled && (
+                <span className={cn(badgeVariants({ variant: 'outline' }), 'shrink-0')}>
+                  Disabled
+                </span>
+              )}
               {organization.id === selectedOrgId && (
-                <span className="text-xs text-accent-foreground">Current</span>
+                <span className="shrink-0 text-xs text-accent-foreground">Current</span>
               )}
             </DropdownMenuItem>
           )
