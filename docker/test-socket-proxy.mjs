@@ -205,6 +205,7 @@ async function checkUpgrade() {
         }
       })
       socket.once('error', () => finish(false))
+      socket.once('close', () => finish(false))
       socket.write(payload)
     })
     clientRequest.once('response', (response) => {
@@ -224,7 +225,10 @@ async function checkUpgrade() {
     })
     clientRequest.end()
   })
-  if (!roundTrip) return
+  if (!roundTrip) {
+    fail('WebSocket tunnel did not complete a round trip')
+    return
+  }
   if (!upgradeObservation) {
     fail('WebSocket upgrade did not reach the configured upstream')
     return
