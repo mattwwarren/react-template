@@ -1,6 +1,6 @@
 import type { Locator, Page } from '@playwright/test'
-import { assertAccessible } from './support/axe.mjs'
-import { enableDarkTheme, expectScheme, waitForFiniteAnimations } from './support/theme'
+import { capture, setTheme, toastsGone } from './support/capture'
+import { enableDarkTheme } from './support/theme'
 import { expect, test } from './utils/fixtures'
 
 // Acceptance criteria:
@@ -13,33 +13,10 @@ import { expect, test } from './utils/fixtures'
 
 const LONG_NAME =
   'Northern Lights Community Cooperative Research and Development Alliance of the Valleys'
-const CAPTURES = 'test-results/disable-access'
 const NARROW = { width: 390, height: 844 }
 const WIDE = { width: 1280, height: 720 }
 // Narrow message scans cover the header, where the messages are. The dashboard body under them
 // has no focusable content to scroll by, which predates account messages.
-
-async function capture(
-  page: Page,
-  name: string,
-  { dark = false, within }: { dark?: boolean; within?: string } = {}
-): Promise<void> {
-  await waitForFiniteAnimations(page)
-  await expectScheme(page, dark)
-  await page.screenshot({ path: `${CAPTURES}/${name}.png` })
-  await assertAccessible(page, `disable-access-${name}`, within ? { within } : {})
-}
-
-async function setTheme(page: Page, dark: boolean): Promise<void> {
-  if (dark) return enableDarkTheme(page)
-  await page.evaluate(() => document.documentElement.classList.remove('dark'))
-  await waitForFiniteAnimations(page)
-}
-
-// A scan that lands while a toast fades out measures its half-transparent text.
-async function toastsGone(page: Page): Promise<void> {
-  await expect(page.locator('[data-sonner-toast]')).toHaveCount(0, { timeout: 15000 })
-}
 
 function switcher(page: Page): Locator {
   return page.locator('header button[aria-haspopup="menu"]').first()
