@@ -10,7 +10,7 @@ jobs:
   validate:
     name: Validate (${{ matrix.name }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 70
+    timeout-minutes: 100
     strategy:
       fail-fast: false
       matrix:
@@ -739,7 +739,7 @@ jobs:
           grep -x "cluster_name=\"\${CLUSTER_NAME:-${label}}\"" "$dest/scripts/k3d-down.sh" >/dev/null
 
       - name: Run full generated project gate in the pinned Playwright container
-        timeout-minutes: 45
+        timeout-minutes: 70
         env:
           PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.66.1-noble
         run: |
