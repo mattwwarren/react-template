@@ -1,16 +1,21 @@
 import { act, cleanup, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { HttpResponse } from 'msw'
+import { HttpResponse, http } from 'msw'
 import { Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { AuthContext } from '@/auth/AuthContext'
 import { createMockProvider, resetMockAuth } from '@/auth/providers/mock'
+import { writeSignOutAttempt } from '@/auth/signOutAttempt'
 import { clearSelectedOrganization } from '@/lib/organization'
+import { apiUrl } from '@/mocks/handlers/utils'
+import { server } from '@/test/setup'
 import {
   holdDisablePost,
   holdDiscovery,
   loneOrganization,
   openAccountConfirmation,
   replaceSessionFromAnotherTab,
+  signedInAuth,
 } from '@/test/userMenu'
 import { renderWithProviders } from '@/test/utils'
 import { OrganizationPicker } from '../OrganizationPicker'
@@ -65,6 +70,7 @@ describe('OrganizationPicker auto-selection during self-disable', () => {
     cleanup()
     resetMockAuth()
     clearSelectedOrganization()
+    writeSignOutAttempt(null)
   })
 
   it.each(CLOSERS)('waits for an open confirmation to be closed with %s', async (_name, close) => {
@@ -111,6 +117,40 @@ describe('OrganizationPicker auto-selection during self-disable', () => {
     expect(await screen.findByText('Signed out')).toBeVisible()
     expect(onSelect).not.toHaveBeenCalled()
     expect(held.posts()).toBe(1)
+  })
+
+  it('does not select while a slow sign-out follows the disable', async () => {
+    const user = userEvent.setup()
+    const organization = loneOrganization()
+    const releaseDiscovery = holdDiscovery([organization])
+    const held = holdDisablePost()
+    const logout = vi.fn(() => new Promise<void>(() => {}))
+    const onSelect = vi.fn()
+    renderWithProviders(
+      <AuthContext.Provider value={signedInAuth({ logout })}>
+        <OrganizationPicker onSelect={onSelect} />
+      </AuthContext.Provider>,
+      { withAuth: false }
+    )
+    await openAccountConfirmation(user)
+    await confirm(user)
+    await waitFor(() => expect(held.posts()).toBe(1))
+    await act(async () => releaseDiscovery())
+    await screen.findByText(`Selecting ${organization.name}...`)
+    // A disabled account is refused discovery from here on.
+    let refusedReads = 0
+    server.use(
+      http.get(apiUrl('/organizations'), () => {
+        refusedReads += 1
+        return HttpResponse.json({ detail: 'User is disabled.' }, { status: 401 })
+      })
+    )
+
+    await act(async () => held.release())
+
+    await waitFor(() => expect(refusedReads).toBeGreaterThan(0))
+    expect(logout).toHaveBeenCalledOnce()
+    expect(onSelect).not.toHaveBeenCalled()
   })
 
   it('selects once a session change discards the confirmation', async () => {
