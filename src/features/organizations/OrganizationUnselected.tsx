@@ -1,8 +1,10 @@
 import { ArrowLeft } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import type { Organization } from '@/api/types'
+import { useIsDisableInProgress } from '@/auth/reloadGuard'
 import { PageHeading } from '@/components/shared/PageHeading'
 import { ReadUnavailable } from '@/components/shared/ReadUnavailable'
+import { SelectionPaused } from '@/components/shared/SelectionPaused'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -31,6 +33,8 @@ export function OrganizationUnselected({
   headingRef: React.RefObject<HTMLHeadingElement | null>
 }): React.ReactElement {
   const disabled = !organization.enabled
+  // Selecting reloads the page, which would cut off a self-disable.
+  const isPaused = useIsDisableInProgress()
   return (
     <div className="space-y-6">
       <div className="flex items-center gap-4">
@@ -61,6 +65,7 @@ export function OrganizationUnselected({
             <code className="break-all text-xs">{organization.id}</code>
           </div>
           <Button
+            disabled={isPaused}
             onClick={() => {
               setSelectedOrganization(organization.id)
               window.location.reload()
@@ -68,6 +73,7 @@ export function OrganizationUnselected({
           >
             Select organization
           </Button>
+          {isPaused && <SelectionPaused />}
         </CardContent>
       </Card>
     </div>

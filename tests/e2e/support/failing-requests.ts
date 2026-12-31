@@ -21,7 +21,11 @@ interface RequestControl {
   settle: (outcome: 'fail' | 'pass') => void
 }
 
-type ControlledWindow = Window & { failingRequest: RequestControl }
+// `failingRequest` is the rule installed last; `failingRequests` finds an earlier one by its path.
+type ControlledWindow = Window & {
+  failingRequest: RequestControl
+  failingRequests?: Record<string, RequestControl>
+}
 
 // Runs in the page. The mock service worker answers behind fetch, where routing cannot reach.
 // Why not worker.use: the first access check follows a reload, which drops runtime handlers.
@@ -40,7 +44,9 @@ function install(rule: FailingRequest): void {
       release()
     },
   }
-  Object.assign(window, { failingRequest: control })
+  const controlled = window as unknown as ControlledWindow
+  controlled.failingRequest = control
+  controlled.failingRequests = { ...controlled.failingRequests, [rule.path]: control }
   window.fetch = async (input, init) => {
     const url = new URL(input instanceof Request ? input.url : input.toString(), location.href)
     const isMatch =
@@ -76,9 +82,18 @@ export async function holdRequest(page: Page): Promise<void> {
   await page.evaluate(() => (window as unknown as ControlledWindow).failingRequest.hold())
 }
 
-export async function settleRequest(page: Page, outcome: 'fail' | 'pass'): Promise<void> {
+export async function settleRequest(
+  page: Page,
+  outcome: 'fail' | 'pass',
+  path?: string
+): Promise<void> {
   await page.evaluate(
-    (value) => (window as unknown as ControlledWindow).failingRequest.settle(value),
-    outcome
+    ([value, rulePath]) => {
+      const controlled = window as unknown as ControlledWindow
+      const control = rulePath ? controlled.failingRequests?.[rulePath] : controlled.failingRequest
+      if (!control) throw new Error(`No failing request rule for ${rulePath}`)
+      control.settle(value)
+    },
+    [outcome, path] as const
   )
 }

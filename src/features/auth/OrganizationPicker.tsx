@@ -5,6 +5,7 @@ import { useIsDisableInProgress, useIsDisableUnsettled } from '@/auth/reloadGuar
 import { LoadingSpinner, UserMenu } from '@/components/shared'
 import { handOffAccountFocus } from '@/components/shared/accountFocus'
 import { RetryButton } from '@/components/shared/RetryButton'
+import { SelectionPaused } from '@/components/shared/SelectionPaused'
 import { type HeldRetry, useHeldRetry } from '@/components/shared/useHeldRetry'
 import { Button } from '@/components/ui/button'
 import {
@@ -185,6 +186,7 @@ export function OrganizationPicker({
         </DialogHeader>
         <Select
           value={selectedOrgId}
+          disabled={isDisableInProgress}
           onValueChange={(value) => {
             setSelectedOrgId(value)
             onSelect(value)
@@ -206,6 +208,7 @@ export function OrganizationPicker({
             ))}
           </SelectContent>
         </Select>
+        {isDisableInProgress && <SelectionPaused />}
         <DialogFooter className="flex-col items-stretch gap-2 sm:flex-row sm:items-center sm:justify-between">
           <UserMenu noticeAlign="start" />
           {onLogout && (

@@ -1,5 +1,7 @@
 import { Building2, Loader2 } from 'lucide-react'
-import { useState, useSyncExternalStore } from 'react'
+import { useId, useState, useSyncExternalStore } from 'react'
+import { useIsDisableInProgress } from '@/auth/reloadGuard'
+import { SELECTION_PAUSED } from '@/components/shared/SelectionPaused'
 import { badgeVariants } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -20,6 +22,9 @@ import { cn } from '@/lib/utils'
 
 export function OrganizationSwitcher(): React.ReactElement | null {
   const [isSwitching, setIsSwitching] = useState(false)
+  // Switching reloads the page, which would cut off a self-disable.
+  const isPaused = useIsDisableInProgress()
+  const pausedId = useId()
   const { data: organizations } = useOrganizationDiscovery()
   const selectedOrgId = useSyncExternalStore(
     subscribeSelectedOrganization,
@@ -60,8 +65,17 @@ export function OrganizationSwitcher(): React.ReactElement | null {
           )}
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-64">
+      <DropdownMenuContent
+        align="end"
+        className="w-64"
+        aria-describedby={isPaused ? pausedId : undefined}
+      >
         <DropdownMenuLabel>Switch Organization</DropdownMenuLabel>
+        {isPaused && (
+          <DropdownMenuLabel id={pausedId} className="pt-0 font-normal text-muted-foreground">
+            {SELECTION_PAUSED}
+          </DropdownMenuLabel>
+        )}
         <DropdownMenuSeparator />
         {organizations.map((organization) => {
           const disabled = !organization.enabled
@@ -70,7 +84,7 @@ export function OrganizationSwitcher(): React.ReactElement | null {
               key={organization.id}
               onClick={() => handleSwitch(organization.id)}
               className={cn('flex-wrap gap-x-2', organization.id === selectedOrgId && 'bg-accent')}
-              disabled={isSwitching}
+              disabled={isSwitching || isPaused}
             >
               <span className="min-w-40 flex-1 whitespace-normal break-words">
                 {organization.name}

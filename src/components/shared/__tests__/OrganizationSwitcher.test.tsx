@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { HttpResponse, http } from 'msw'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { organizationsApi } from '@/api/organizations'
+import { holdForConsent } from '@/auth/consentHold'
 import { createMockProvider, resetMockAuth } from '@/auth/providers/mock'
 import { organizationKeys } from '@/hooks/useOrganizations'
 import {
@@ -48,6 +49,25 @@ describe('OrganizationSwitcher', () => {
     const menuItem = await screen.findByRole('menuitem', { name: /Disabled.*Current/ })
     expect(menuItem).toBeVisible()
     expect(menuItem).toHaveTextContent(organization.name)
+  })
+
+  it('pauses switching while a self-disable request is out, and says why', async () => {
+    const user = userEvent.setup()
+    const [current, next] = mockOrganizations
+    if (!current || !next) throw new Error('Two seeded organizations required')
+    setSelectedOrganization(current.id)
+    const release = holdForConsent()
+    renderWithProviders(<OrganizationSwitcher />)
+
+    await user.click(await screen.findByRole('button', { name: current.name }))
+
+    const choice = await screen.findByRole('menuitem', { name: next.name })
+    expect(choice).toHaveAttribute('aria-disabled', 'true')
+    expect(screen.getByRole('menu')).toHaveTextContent(
+      'Organization selection is paused until the account disable is finished.'
+    )
+    act(() => release())
+    expect(choice).not.toHaveAttribute('aria-disabled')
   })
 
   it('does not render a switcher when there are no organizations', async () => {

@@ -8,6 +8,7 @@ import { createMockProvider, resetMockAuth } from '@/auth/providers/mock'
 import { clearSelectedOrganization } from '@/lib/organization'
 import { mockOrganizations } from '@/mocks/factories'
 import { apiUrl } from '@/mocks/handlers/utils'
+import { stubSelectPointerApis } from '@/test/radix'
 import { server } from '@/test/setup'
 import {
   CONSENT_DISCARDED,
@@ -26,24 +27,11 @@ function CurrentPath(): React.ReactElement {
 }
 
 describe('OrganizationPicker', () => {
+  let restorePointerApis: () => void = () => {}
+
   beforeEach(() => {
     cleanup()
-    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
-      configurable: true,
-      value: () => undefined,
-    })
-    Object.defineProperty(HTMLElement.prototype, 'hasPointerCapture', {
-      configurable: true,
-      value: () => false,
-    })
-    Object.defineProperty(HTMLElement.prototype, 'setPointerCapture', {
-      configurable: true,
-      value: () => undefined,
-    })
-    Object.defineProperty(HTMLElement.prototype, 'releasePointerCapture', {
-      configurable: true,
-      value: () => undefined,
-    })
+    restorePointerApis = stubSelectPointerApis()
     act(() => {
       resetMockAuth()
       createMockProvider().login()
@@ -53,10 +41,7 @@ describe('OrganizationPicker', () => {
 
   afterEach(() => {
     cleanup()
-    Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView')
-    Reflect.deleteProperty(HTMLElement.prototype, 'hasPointerCapture')
-    Reflect.deleteProperty(HTMLElement.prototype, 'setPointerCapture')
-    Reflect.deleteProperty(HTMLElement.prototype, 'releasePointerCapture')
+    restorePointerApis()
     resetMockAuth()
     clearSelectedOrganization()
   })
