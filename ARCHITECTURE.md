@@ -151,6 +151,10 @@ Provider nesting (outer → inner): `ErrorBoundary` → `QueryClientProvider` �
   deliberately bypassing feature barrels so tree shaking works.
 - Cross-tab org sync: a `storage` listener on `selectedOrganizationId`
   hard-reloads the page when another tab switches organization.
+- Self-disable state is held in memory, so anything that would reload asks
+  `src/auth/reloadGuard.ts` first. A selection the person makes waits for the
+  confirmation, its request and the sign-out. The lone-organization selection and
+  the cross-tab reload also wait for an unread outcome.
 
 > The top-level class `ErrorBoundary` is the route error mechanism: it
 > catches render errors anywhere in the tree, including during route element

@@ -1,6 +1,11 @@
 import { capture, setTheme } from './support/capture'
 import { failRequestsAfterReload, settleRequest } from './support/failing-requests'
-import { openConfirmation, openLoadingPicker, openLoneOrganizationPicker } from './support/picker'
+import {
+  openConfirmation,
+  openLoadingPicker,
+  openLoneOrganizationPicker,
+  readDiscovery,
+} from './support/picker'
 import { expect, test } from './utils/fixtures'
 
 // Acceptance criteria. Self-disable lives in memory, so nothing reloads the page over it:
@@ -8,6 +13,7 @@ import { expect, test } from './utils/fixtures'
 //   says what to do, and dismissing the message selects.
 // - With several organizations, none can be selected while the disable request is unanswered, and
 //   a status says why. The refusal is shown and selection works once it is answered.
+// - A switch made in another tab reloads this one only after the confirmation is closed.
 
 const DISCARDED =
   'Your session changed or could not be verified. Check which account is signed in and confirm again.'
@@ -78,4 +84,37 @@ test('no organization can be selected while the disable request is unanswered', 
   await expect(page.getByRole('status').filter({ hasText: EXPLANATION })).toBeVisible()
   await expect(select).toBeEnabled()
   await expect(page.getByText(PAUSED)).toHaveCount(0)
+})
+
+test('a switch in another tab waits for the confirmation to be closed', async ({
+  page,
+  context,
+}) => {
+  const [organization] = (await readDiscovery(page)).items
+  if (!organization) throw new Error('Seeded organization required')
+  const otherTab = await context.newPage()
+  await otherTab.goto('/')
+  await openConfirmation(page)
+  await page.evaluate(() => {
+    Object.assign(window, { isSameDocument: true })
+    window.addEventListener('storage', () => Object.assign(window, { sawSwitch: true }), {
+      once: true,
+    })
+  })
+
+  await otherTab.evaluate(
+    (id) => localStorage.setItem('selectedOrganizationId', id),
+    organization.id
+  )
+
+  await page.waitForFunction(() => 'sawSwitch' in window)
+  // A reload would have replaced the document and lost both the marker and the dialog.
+  expect(await page.evaluate(() => 'isSameDocument' in window)).toBe(true)
+  await expect(page.getByRole('alertdialog')).toBeVisible()
+
+  const reloaded = page.waitForEvent('load')
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Cancel' }).press('Enter')
+  await reloaded
+  expect(await page.evaluate(() => 'isSameDocument' in window)).toBe(false)
+  await expect(page.getByRole('heading', { name: /dashboard/i })).toBeVisible()
 })
