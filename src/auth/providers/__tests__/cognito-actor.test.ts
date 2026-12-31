@@ -121,6 +121,44 @@ describe('Cognito provider current actor', () => {
     providerModule.resetCognitoAuth()
   })
 
+  it.each([
+    [
+      'the live session cannot be read',
+      () => sdk.fetchAuthSession.mockRejectedValueOnce(new Error('session check unavailable')),
+      'session check unavailable',
+      0,
+    ],
+    [
+      'the SDK sign-out fails',
+      () => sdk.signOut.mockRejectedValueOnce(new Error('sign out unavailable')),
+      'sign out unavailable',
+      1,
+    ],
+  ])(
+    'keeps a guarded sign-out retryable with a hosted domain when %s',
+    async (_label, fail, message, signOutCalls) => {
+      sdk.fetchAuthSession.mockResolvedValue({
+        tokens: { idToken: { payload: { sub: 'cognito-user' } } },
+      })
+
+      const providerModule = await import('../cognito')
+      const provider = providerModule.createCognitoProvider()
+      const { result, unmount } = renderHook(provider.useAuthState)
+      await waitFor(() => expect(result.current.isAuthenticated).toBe(true))
+
+      fail()
+      await act(async () => {
+        await expect(provider.logout('cognito-user')).rejects.toThrow(message)
+      })
+      expect(sdk.signOut).toHaveBeenCalledTimes(signOutCalls)
+      expect(result.current.isAuthenticated).toBe(true)
+      expect(result.current.error).toBe(SIGN_OUT_FAILED)
+
+      unmount()
+      providerModule.resetCognitoAuth()
+    }
+  )
+
   it('is the demo actor to the mock backend while signed in, and nobody after sign-out', async () => {
     sdk.fetchAuthSession.mockResolvedValue({
       tokens: { idToken: { payload: { sub: 'unrelated-cognito-subject' } } },

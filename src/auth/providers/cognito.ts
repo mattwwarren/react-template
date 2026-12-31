@@ -151,6 +151,12 @@ async function logout(expectedActorId?: string): Promise<void> {
       store.setUser(null)
       return
     }
+    // A guarded sign-out could not be confirmed. The hosted redirect would report success for a
+    // session nobody verified or ended, so keep the user and offer a retry instead.
+    if (expectedActorId) {
+      store.setState({ error: SIGN_OUT_FAILED, isLoading: false })
+      throw error instanceof Error ? error : new Error(SIGN_OUT_FAILED)
+    }
     // Fallback: redirect to Cognito logout manually
     const config = getCognitoConfig()
     if (config.domain) {
@@ -158,11 +164,6 @@ async function logout(expectedActorId?: string): Promise<void> {
       store.setUser(null)
       window.location.href = `https://${config.domain}/logout?client_id=${config.userPoolClientId}&logout_uri=${returnTo}`
       return
-    }
-    const actorId = store.getSnapshot().user?.id
-    if (expectedActorId && actorId === expectedActorId) {
-      store.setState({ error: SIGN_OUT_FAILED, isLoading: false })
-      throw error instanceof Error ? error : new Error(SIGN_OUT_FAILED)
     }
     store.setUser(null)
   }

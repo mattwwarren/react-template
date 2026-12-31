@@ -308,7 +308,10 @@ export async function verifyDeniedOrganizationSelection(input: {
     input.organizationId
   )
   await input.page.reload()
-  await expect(input.page.getByRole('heading', { name: /dashboard/i })).toBeVisible()
+  // Discovery is refused with the service, so the selected organization cannot be verified.
+  await expect(
+    input.page.getByRole('heading', { name: 'Organization access unavailable', level: 1 })
+  ).toBeVisible()
   const selection = await input.page.evaluate(() => localStorage.getItem('selectedOrganizationId'))
   expect(selection === input.organizationId).toBe(true)
   const afterSequence = Math.max(
