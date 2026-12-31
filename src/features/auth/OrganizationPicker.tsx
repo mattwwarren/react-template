@@ -77,7 +77,6 @@ export function OrganizationPicker({
   const auth = useAuth()
   const navigate = useNavigate()
   const autoSelectedRef = useRef(false)
-  const wasHeldRef = useRef(false)
   const isConsentHeld = useSyncExternalStore(
     subscribeConsentHold,
     readIsConsentHeld,
@@ -111,14 +110,10 @@ export function OrganizationPicker({
     const firstOrg = organizations?.[0]
     if (firstOrg?.enabled && organizations?.length === 1 && !autoSelectedRef.current) {
       // Selecting reloads the page, which would lose an account confirmation or its outcome.
-      if (isConsentHeld) {
-        wasHeldRef.current = true
-        return
-      }
+      if (isConsentHeld) return
       autoSelectedRef.current = true
       // Selecting leaves this page: the header's account control takes over any focus held here.
-      // A closing confirmation may not have returned it yet, so a held selection always hands off.
-      if (wasHeldRef.current || document.activeElement !== document.body) handOffAccountFocus()
+      if (document.activeElement !== document.body) handOffAccountFocus()
       onSelect(firstOrg.id)
     }
   }, [organizations, onSelect, isConsentHeld])
