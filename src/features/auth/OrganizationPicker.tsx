@@ -1,6 +1,7 @@
-import { type Ref, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { type Ref, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '@/auth'
+import { readIsConsentHeld, subscribeConsentHold } from '@/auth/consentHold'
 import { LoadingSpinner, UserMenu } from '@/components/shared'
 import { handOffAccountFocus } from '@/components/shared/accountFocus'
 import { RetryButton } from '@/components/shared/RetryButton'
@@ -76,6 +77,12 @@ export function OrganizationPicker({
   const auth = useAuth()
   const navigate = useNavigate()
   const autoSelectedRef = useRef(false)
+  const wasHeldRef = useRef(false)
+  const isConsentHeld = useSyncExternalStore(
+    subscribeConsentHold,
+    readIsConsentHeld,
+    readIsConsentHeld
+  )
   const wasAuthenticatedRef = useRef(false)
   const [selectedOrgId, setSelectedOrgId] = useState<string>('')
   const discovery = useOrganizationDiscovery()
@@ -103,12 +110,18 @@ export function OrganizationPicker({
   useEffect(() => {
     const firstOrg = organizations?.[0]
     if (firstOrg?.enabled && organizations?.length === 1 && !autoSelectedRef.current) {
+      // Selecting reloads the page, which would lose an account confirmation or its outcome.
+      if (isConsentHeld) {
+        wasHeldRef.current = true
+        return
+      }
       autoSelectedRef.current = true
       // Selecting leaves this page: the header's account control takes over any focus held here.
-      if (document.activeElement !== document.body) handOffAccountFocus()
+      // A closing confirmation may not have returned it yet, so a held selection always hands off.
+      if (wasHeldRef.current || document.activeElement !== document.body) handOffAccountFocus()
       onSelect(firstOrg.id)
     }
-  }, [organizations, onSelect])
+  }, [organizations, onSelect, isConsentHeld])
 
   // Checked first: while a retry runs, the query is back to pending and must not replace this.
   if (retry.isRetrying || isError) {

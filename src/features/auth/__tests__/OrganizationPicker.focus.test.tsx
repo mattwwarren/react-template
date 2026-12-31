@@ -5,8 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMockProvider, resetMockAuth } from '@/auth/providers/mock'
 import { Layout } from '@/components/layout'
 import { clearSelectedOrganization } from '@/lib/organization'
-import { mockOrganizations } from '@/mocks/factories'
-import { holdDiscovery, openAccountConfirmation } from '@/test/userMenu'
+import { holdDiscovery, loneOrganization, openAccountConfirmation } from '@/test/userMenu'
 import { renderWithProviders } from '@/test/utils'
 import { AuthCallback } from '../AuthCallback'
 import { OrganizationPicker } from '../OrganizationPicker'
@@ -14,17 +13,12 @@ import { OrganizationPicker } from '../OrganizationPicker'
 type User = ReturnType<typeof userEvent.setup>
 
 const accountButton = () => screen.getByRole('button', { name: /Account menu/ })
-const PLACES: Array<[string, (user: User) => Promise<void>]> = [
+type Place = [string, (user: User) => Promise<void>]
+const MENU_PLACES: Place[] = [
   ['the account button', async () => act(() => accountButton().focus())],
   ['the open account menu', (user) => user.click(accountButton())],
-  ['the account confirmation', openAccountConfirmation],
 ]
-
-function loneOrganization() {
-  const organization = mockOrganizations[0]
-  if (!organization) throw new Error('Seeded organization required')
-  return { ...organization, enabled: true, caller_role: 'member' }
-}
+const PLACES: Place[] = [...MENU_PLACES, ['the account confirmation', openAccountConfirmation]]
 
 /** The post-login callback beside the app shell it hands over to. */
 function renderCallback() {
@@ -69,7 +63,7 @@ describe('OrganizationPicker focus', () => {
     await waitFor(() => expect(screen.getByText('Welcome!')).toHaveFocus())
   })
 
-  it.each(PLACES)(
+  it.each(MENU_PLACES)(
     'moves focus from %s to the header account button after an auto-selection',
     async (_name, takeFocus) => {
       const user = userEvent.setup()
@@ -85,6 +79,26 @@ describe('OrganizationPicker focus', () => {
       await waitFor(() => expect(accountButton()).toHaveFocus())
     }
   )
+
+  // An open confirmation holds the auto-selection, so it is closed before the picker is left.
+  it.each([
+    ['Cancel', (user: User) => user.click(screen.getByRole('button', { name: 'Cancel' }))],
+    ['Escape', (user: User) => user.keyboard('{Escape}')],
+  ])('hands focus to the header account button after %s releases it', async (_name, close) => {
+    const user = userEvent.setup()
+    const release = holdDiscovery([loneOrganization()])
+    renderCallback()
+    await screen.findByText('Loading organizations...')
+    await openAccountConfirmation(user)
+    await act(async () => release())
+    await screen.findByText(/^Selecting /)
+    expect(screen.queryByText('Arrived')).not.toBeInTheDocument()
+
+    await close(user)
+
+    await screen.findByText('Arrived')
+    await waitFor(() => expect(accountButton()).toHaveFocus())
+  })
 
   it.each([
     ['there is no organization', [], 'Welcome!'],

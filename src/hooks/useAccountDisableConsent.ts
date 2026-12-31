@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { useAuth } from '@/auth'
+import { holdForConsent } from '@/auth/consentHold'
 import { readConsentNotice, subscribeConsentNotice, writeConsentNotice } from '@/auth/consentNotice'
 import { readSessionRevision, subscribeSessionRevision } from '@/auth/sessionRevision'
 import {
@@ -20,6 +21,8 @@ interface Binding extends DisableAccountConsent {
   dispatched: boolean
   /** The server's explanation while the dialog shows it, cleared when confirm starts again. */
   refusal: string
+  /** Lets the page reload again: nothing is left that it would lose. */
+  release: () => void
 }
 
 /**
@@ -42,6 +45,7 @@ export function useAccountDisableConsent({
   const notice = useSyncExternalStore(subscribeConsentNotice, readConsentNotice, readConsentNotice)
 
   const end = useCallback((): void => {
+    bindingRef.current?.release()
     bindingRef.current = null
     setBinding(null)
     setDispatched(false)
@@ -74,6 +78,7 @@ export function useAccountDisableConsent({
       submitting: false,
       dispatched: false,
       refusal: '',
+      release: holdForConsent(),
       readActorId: reader,
       isCurrent: () => {
         const latest = authRef.current
@@ -129,7 +134,10 @@ export function useAccountDisableConsent({
         // The dialog stays open and shows the server's explanation.
         active.refusal = error.message
         // The menu was remounted while the request was out: its dialog is gone, the notice is not.
-        if (!isMountedRef.current) writeConsentNotice(error.message)
+        if (!isMountedRef.current) {
+          writeConsentNotice(error.message)
+          end()
+        }
       }
     }
   }

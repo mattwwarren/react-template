@@ -5,6 +5,7 @@ import { type ReactNode, useState } from 'react'
 import { AuthContext } from '@/auth/AuthContext'
 import type { AuthContextValue } from '@/auth/types'
 import { UserMenu } from '@/components/shared/UserMenu'
+import { mockOrganizations } from '@/mocks/factories'
 import { apiUrl } from '@/mocks/handlers/utils'
 import { server } from '@/test/setup'
 import { renderWithProviders } from '@/test/utils'
@@ -58,6 +59,13 @@ export function holdDiscovery(organizations?: object[]): () => void {
     })
   )
   return () => release()
+}
+
+/** An enabled organization that discovery can return alone, so the picker selects it. */
+export function loneOrganization() {
+  const organization = mockOrganizations[0]
+  if (!organization) throw new Error('Seeded organization required')
+  return { ...organization, enabled: true, caller_role: 'member' }
 }
 
 /** Replace the mock session as another tab would. */

@@ -5,7 +5,8 @@ import { expect, test } from './utils/fixtures'
 
 // Acceptance criteria, for the account confirmation opened while organizations load:
 // - An account with no organizations lands on the Welcome title, not the document body.
-// - A single enabled organization is selected and the header's account control takes focus.
+// - A single enabled organization is not selected while the confirmation is open or shows a
+//   refusal. Closing it selects, and the header's account control takes focus.
 // - A refusal shown in the dialog is what the replacement picker announces.
 
 const DISCARDED =
@@ -64,26 +65,72 @@ test('an account with no organizations keeps focus on the welcome title', async 
   await capture(page, 'picker-welcome-focus-dark', { dark: true })
 })
 
-test('an auto-selected organization hands focus to the header account control', async ({
-  page,
-}) => {
+/** Reload into the loading picker with one enabled organization still to arrive. */
+async function openLoneOrganizationPicker(page: Page): Promise<void> {
   const discovery = await readDiscovery(page)
   const items = discovery.items.filter((item) => item.enabled).slice(0, 1)
   await openLoadingPicker(page, { ...discovery, items, total: 1, pages: 1 })
-  await openConfirmation(page)
+}
 
-  // Selecting an organization reloads the document, which holds its own read again.
-  const reloaded = page.waitForEvent('load')
+/** Deliver the held organization and see the picker wait for the confirmation. */
+async function expectSelectionHeld(page: Page): Promise<void> {
   await settleRequest(page, 'fail')
+  await expect(page.getByText(/^Selecting /)).toBeVisible()
+  await expect(page.getByRole('alertdialog')).toBeVisible()
+  await expect(page).toHaveURL(/\/auth\/callback/)
+}
+
+/** Close the confirmation and follow the reload that selecting an organization causes. */
+async function closeAndArrive(page: Page, close: () => Promise<void>): Promise<void> {
+  const reloaded = page.waitForEvent('load')
+  await close()
   await reloaded
   await settleRequest(page, 'pass')
 
   await expect(page.getByRole('heading', { name: /dashboard/i })).toBeVisible()
   await expect(page.getByRole('alertdialog')).toHaveCount(0)
   await expect(page.getByRole('button', { name: /Account menu/ })).toBeFocused()
+}
+
+test('a lone organization waits for the confirmation, then focuses the header control', async ({
+  page,
+}) => {
+  await openLoneOrganizationPicker(page)
+  await openConfirmation(page)
+
+  await expectSelectionHeld(page)
+  await capture(page, 'picker-selection-held-light')
+  await setTheme(page, true)
+  await capture(page, 'picker-selection-held-dark', { dark: true })
+  await setTheme(page, false)
+  await closeAndArrive(page, () => page.keyboard.press('Escape'))
   await capture(page, 'picker-auto-select-focus-light')
   await setTheme(page, true)
   await capture(page, 'picker-auto-select-focus-dark', { dark: true })
+})
+
+test('a refusal stays on screen until closed, then the lone organization is selected', async ({
+  page,
+}) => {
+  await failRequestsAfterReload(page, {
+    method: 'POST',
+    path: '/api/users/me/disable',
+    status: 409,
+    detail: EXPLANATION,
+  })
+  await expect(page.getByRole('heading', { name: /dashboard/i })).toBeVisible()
+  await openLoneOrganizationPicker(page)
+  await openConfirmation(page)
+  const dialog = page.getByRole('alertdialog')
+  await dialog.getByRole('button', { name: 'Disable my account' }).press('Enter')
+  await expect(dialog.getByRole('alert')).toContainText(EXPLANATION)
+
+  await expectSelectionHeld(page)
+  await expect(dialog.getByRole('alert')).toContainText(EXPLANATION)
+  await capture(page, 'picker-selection-held-refusal-light')
+  await setTheme(page, true)
+  await capture(page, 'picker-selection-held-refusal-dark', { dark: true })
+  await closeAndArrive(page, () => dialog.getByRole('button', { name: 'Cancel' }).press('Enter'))
 })
 
 test('a refusal is still what the loaded picker announces', async ({ page }) => {
