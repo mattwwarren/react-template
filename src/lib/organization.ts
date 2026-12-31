@@ -3,7 +3,7 @@
  * Stores selected organization ID in localStorage.
  */
 
-const STORAGE_KEY = 'selectedOrganizationId'
+export const SELECTED_ORGANIZATION_KEY = 'selectedOrganizationId'
 
 /**
  * Branded type for UUID strings to prevent accidental mixing with regular strings.
@@ -29,7 +29,7 @@ export function isValidOrgId(value: unknown): value is UUID {
  */
 export function getSelectedOrganization(): string | null {
   try {
-    return localStorage.getItem(STORAGE_KEY)
+    return localStorage.getItem(SELECTED_ORGANIZATION_KEY)
   } catch {
     return null
   }
@@ -40,7 +40,7 @@ export function getSelectedOrganization(): string | null {
  */
 export function subscribeSelectedOrganization(listener: () => void): () => void {
   const handleStorage = (event: StorageEvent) => {
-    if (event.key === STORAGE_KEY || event.key === null) listener()
+    if (event.key === SELECTED_ORGANIZATION_KEY || event.key === null) listener()
   }
 
   window.addEventListener('storage', handleStorage)
@@ -52,12 +52,12 @@ export function subscribeSelectedOrganization(listener: () => void): () => void 
  * Dispatches a storage event for cross-tab synchronization.
  */
 export function setSelectedOrganization(orgId: string): void {
-  localStorage.setItem(STORAGE_KEY, orgId)
+  localStorage.setItem(SELECTED_ORGANIZATION_KEY, orgId)
 
   // Dispatch storage event for cross-tab sync
   window.dispatchEvent(
     new StorageEvent('storage', {
-      key: STORAGE_KEY,
+      key: SELECTED_ORGANIZATION_KEY,
       newValue: orgId,
     })
   )
@@ -68,11 +68,11 @@ export function setSelectedOrganization(orgId: string): void {
  * Dispatches a storage event for cross-tab synchronization.
  */
 export function clearSelectedOrganization(): void {
-  localStorage.removeItem(STORAGE_KEY)
+  localStorage.removeItem(SELECTED_ORGANIZATION_KEY)
 
   window.dispatchEvent(
     new StorageEvent('storage', {
-      key: STORAGE_KEY,
+      key: SELECTED_ORGANIZATION_KEY,
       newValue: null,
     })
   )

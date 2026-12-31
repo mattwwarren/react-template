@@ -1,12 +1,16 @@
 import { waitFor } from '@testing-library/react'
-import { describe, expect, it, vi } from 'vitest'
-import { mockDocuments } from '@/mocks/factories'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { clearSelectedOrganization } from '@/lib/organization'
+import { mockDocuments, mockOrganizations } from '@/mocks/factories'
 import { renderHookWithProviders } from '@/test/utils'
 import { documentKeys, useDeleteDocument, useDocument, useUploadDocument } from '../useDocuments'
 
 describe('useDocuments', () => {
+  beforeEach(() => clearSelectedOrganization())
   // Use a real document ID from mock data
   const testDocId = mockDocuments[0]?.id ?? 'test-doc-id'
+  // Not the first: an upload that ignored its target would still land there.
+  const organizationId = mockOrganizations[1]?.id ?? 'missing-organization'
 
   describe('useDocument hook', () => {
     it('returns single document by id', async () => {
@@ -58,8 +62,6 @@ describe('useDocuments', () => {
       const { result } = renderHookWithProviders(() => useUploadDocument())
 
       const file = new File(['test content'], 'test.txt', { type: 'text/plain' })
-      const organizationId = 'org-1'
-
       result.current.mutate({ file, organizationId })
 
       await waitFor(() => expect(result.current.isSuccess).toBe(true))
@@ -67,7 +69,7 @@ describe('useDocuments', () => {
       expect(result.current.data).toBeDefined()
       expect(result.current.data?.filename).toBeDefined()
       expect(result.current.data?.content_type).toBeDefined()
-      expect(result.current.data?.organization_id).toBeDefined()
+      expect(result.current.data?.organization_id).toBe(organizationId)
     })
 
     it('starts in idle state', () => {
@@ -84,8 +86,6 @@ describe('useDocuments', () => {
       const invalidateSpy = vi.spyOn(queryClient, 'invalidateQueries')
 
       const file = new File(['test'], 'test.txt', { type: 'text/plain' })
-      const organizationId = 'org-1'
-
       result.current.mutate({ file, organizationId })
 
       await waitFor(() => expect(result.current.isSuccess).toBe(true))

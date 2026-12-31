@@ -1,125 +1,218 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useCallback } from 'react'
-import { type PaginationParams, type User, type UserCreate, type UserUpdate, usersApi } from '@/api'
+import { useCallback, useRef, useSyncExternalStore } from 'react'
+import {
+  ApiError,
+  type PaginationParams,
+  type User,
+  type UserCreate,
+  type UserUpdate,
+  usersApi,
+} from '@/api'
+import { useAuth } from '@/auth'
+import {
+  clearSelectedOrganization,
+  getSelectedOrganization,
+  subscribeSelectedOrganization,
+} from '@/lib/organization'
+import { documentKeys } from './useDocuments'
+import { membershipKeys } from './useMemberships'
+import { organizationKeys } from './useOrganizations'
 
 export const userKeys = {
   all: ['users'] as const,
   lists: () => [...userKeys.all, 'list'] as const,
-  list: (params: PaginationParams) => [...userKeys.lists(), params] as const,
+  list: (params: PaginationParams, actorId?: string | null, selectedId?: string | null) =>
+    actorId === undefined && selectedId === undefined
+      ? ([...userKeys.lists(), params] as const)
+      : actorId === null && selectedId === null
+        ? ([...userKeys.lists(), params] as const)
+        : ([...userKeys.lists(), actorId ?? null, selectedId ?? null, params] as const),
   details: () => [...userKeys.all, 'detail'] as const,
-  detail: (id: string) => [...userKeys.details(), id] as const,
+  detail: (id: string, actorId?: string | null, selectedId?: string | null) =>
+    actorId === undefined && selectedId === undefined
+      ? ([...userKeys.details(), id] as const)
+      : actorId === null && selectedId === null
+        ? ([...userKeys.details(), id] as const)
+        : ([...userKeys.details(), actorId ?? null, selectedId ?? null, id] as const),
+}
+
+function useSelectedOrganizationId(): string | null {
+  return useSyncExternalStore(subscribeSelectedOrganization, getSelectedOrganization, () => null)
+}
+
+function retryUserRead(failureCount: number, error: unknown): boolean {
+  if (error instanceof ApiError && [401, 403, 404].includes(error.status)) return false
+  return failureCount < 2
 }
 
 export function useUsers(params: PaginationParams = {}) {
+  const { user, isLoading } = useAuth()
+  const selectedId = useSelectedOrganizationId()
+  const actorId = user?.id ?? null
   return useQuery({
-    queryKey: userKeys.list(params),
+    queryKey: userKeys.list(params, actorId, selectedId),
     queryFn: () => usersApi.list(params),
+    enabled: !isLoading,
+    retry: retryUserRead,
   })
 }
 
 export function useUser(id: string) {
+  const { user, isLoading } = useAuth()
+  const selectedId = useSelectedOrganizationId()
+  const actorId = user?.id ?? null
   return useQuery({
-    queryKey: userKeys.detail(id),
+    queryKey: userKeys.detail(id, actorId, selectedId),
     queryFn: () => usersApi.get(id),
-    enabled: !!id,
+    enabled: Boolean(id) && !isLoading,
+    retry: retryUserRead,
   })
 }
 
 export function useCreateUser() {
   const queryClient = useQueryClient()
-
   return useMutation({
     mutationFn: (data: UserCreate) => usersApi.create(data),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: userKeys.lists() })
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: userKeys.lists() })
     },
   })
 }
 
 export function useUpdateUser() {
   const queryClient = useQueryClient()
-
+  const { user } = useAuth()
+  const selectedId = useSelectedOrganizationId()
+  const actorId = user?.id ?? null
   return useMutation({
     mutationFn: ({ id, data }: { id: string; data: UserUpdate }) => usersApi.update(id, data),
-
-    // Optimistic update
     onMutate: async ({ id, data }) => {
-      // Cancel outgoing refetches
-      await queryClient.cancelQueries({ queryKey: userKeys.detail(id) })
-
-      // Snapshot current value
-      const previousUser = queryClient.getQueryData<User>(userKeys.detail(id))
-
-      // Optimistically update the cache
+      const key = userKeys.detail(id, actorId, selectedId)
+      await queryClient.cancelQueries({ queryKey: key })
+      const previousUser = queryClient.getQueryData<User>(key)
       if (previousUser) {
-        queryClient.setQueryData<User>(userKeys.detail(id), {
+        queryClient.setQueryData<User>(key, {
           ...previousUser,
           ...data,
           name: data.name ?? previousUser.name,
           email: data.email ?? previousUser.email,
         })
       }
-
-      return { previousUser }
+      return { previousUser, key }
     },
-
-    // Rollback on error
-    onError: (_err, { id }, context) => {
-      if (context?.previousUser) {
-        queryClient.setQueryData(userKeys.detail(id), context.previousUser)
-      }
+    onError: (_error, _variables, context) => {
+      if (context?.previousUser) queryClient.setQueryData(context.key, context.previousUser)
     },
-
-    // Always refetch after success or error
-    onSettled: (_data, _error, { id }) => {
-      void queryClient.invalidateQueries({ queryKey: userKeys.detail(id) })
-      void queryClient.invalidateQueries({ queryKey: userKeys.lists() })
+    onSettled: async (_data, _error, { id }) => {
+      await queryClient.invalidateQueries({
+        queryKey: userKeys.detail(id, actorId, selectedId),
+      })
+      await queryClient.invalidateQueries({ queryKey: userKeys.lists() })
     },
   })
 }
 
 export function useDeleteUser() {
   const queryClient = useQueryClient()
-
   return useMutation({
     mutationFn: (id: string) => usersApi.delete(id),
-
-    // Optimistic delete from lists
-    onMutate: async (id) => {
-      // Cancel outgoing refetches
+    onMutate: async () => {
       await queryClient.cancelQueries({ queryKey: userKeys.lists() })
-
-      // We don't have access to all list query keys, so just mark for refetch
-      return { id }
     },
-
-    // Invalidate on success
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: userKeys.lists() })
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: userKeys.lists() })
     },
-
-    // Rollback on error (refetch lists)
-    onError: () => {
-      void queryClient.invalidateQueries({ queryKey: userKeys.lists() })
+    onError: async () => {
+      await queryClient.invalidateQueries({ queryKey: userKeys.lists() })
     },
   })
 }
 
-/**
- * Returns a stable prefetch function for user details.
- * Use on hover/focus to preload user data before navigation.
- * Wrapped in useCallback for memoization stability.
- */
+export interface DisableAccountConsent {
+  actorId: string
+  readActorId: () => Promise<string | null>
+  isCurrent: () => boolean
+  /** Whether a different account is signed in now. */
+  isActorReplaced: () => boolean
+  /** Called as the request is sent: consent can no longer be withdrawn. */
+  onDispatch: () => void
+}
+
+export class InvalidatedAccountConsentError extends Error {
+  constructor() {
+    super(
+      'Your session changed or could not be verified. Check which account is signed in and confirm again.'
+    )
+    this.name = 'InvalidatedAccountConsentError'
+  }
+}
+
+export interface DisableAccountResult {
+  actorChanged: boolean
+}
+
+export function useDisableMyAccount() {
+  const queryClient = useQueryClient()
+  // The confirmation being submitted. One superseded before its request was sent holds nothing.
+  const holderRef = useRef<{ consent: DisableAccountConsent; isSent: boolean } | null>(null)
+
+  return useMutation<DisableAccountResult, Error, DisableAccountConsent>({
+    retry: false,
+    mutationFn: async (consent) => {
+      const held = holderRef.current
+      if (held && (held.isSent || held.consent.isCurrent())) {
+        throw new Error('Account disable is already in progress.')
+      }
+      const holder = { consent, isSent: false }
+      holderRef.current = holder
+      try {
+        if (!consent.isCurrent()) throw new InvalidatedAccountConsentError()
+        let verifiedActorId: string | null
+        try {
+          verifiedActorId = await consent.readActorId()
+        } catch {
+          throw new InvalidatedAccountConsentError()
+        }
+        if (verifiedActorId !== consent.actorId || !consent.isCurrent()) {
+          throw new InvalidatedAccountConsentError()
+        }
+
+        holder.isSent = true
+        consent.onDispatch()
+        await usersApi.disableMe()
+        if (consent.isActorReplaced()) return { actorChanged: true }
+
+        clearSelectedOrganization()
+        await queryClient.cancelQueries()
+        for (const key of [
+          userKeys.all,
+          organizationKeys.all,
+          membershipKeys.all,
+          documentKeys.all,
+        ]) {
+          queryClient.removeQueries({ queryKey: key })
+        }
+
+        return { actorChanged: false }
+      } finally {
+        if (holderRef.current === holder) holderRef.current = null
+      }
+    },
+  })
+}
+
 export function usePrefetchUser() {
   const queryClient = useQueryClient()
-
+  const { user } = useAuth()
+  const selectedId = useSelectedOrganizationId()
+  const actorId = user?.id ?? null
   return useCallback(
     (id: string): void => {
       void queryClient.prefetchQuery({
-        queryKey: userKeys.detail(id),
+        queryKey: userKeys.detail(id, actorId, selectedId),
         queryFn: () => usersApi.get(id),
       })
     },
-    [queryClient]
+    [actorId, queryClient, selectedId]
   )
 }

@@ -181,6 +181,8 @@ export interface components {
             /** Format: date-time */
             updated_at: string;
             users?: components["schemas"]["UserInfo"][];
+            readonly enabled: boolean;
+            readonly caller_role?: components["schemas"]["MembershipRole"] | null;
         };
         OrganizationCreate: {
             name: string;

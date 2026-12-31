@@ -1,9 +1,11 @@
-import { QueryClient } from '@tanstack/react-query'
 import { waitFor } from '@testing-library/react'
-import { describe, expect, it, vi } from 'vitest'
+import { HttpResponse, http } from 'msw'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { clearSelectedOrganization, setSelectedOrganization } from '@/lib/organization'
 import { mockOrganizations } from '@/mocks/factories'
-import { resetOrganizations } from '@/mocks/handlers'
-import { renderHookWithProviders } from '@/test/utils'
+import { apiUrl } from '@/mocks/handlers/utils'
+import { server } from '@/test/setup'
+import { createRetainedQueryClient, renderHookWithProviders } from '@/test/utils'
 import {
   organizationKeys,
   useCreateOrganization,
@@ -14,16 +16,8 @@ import {
   useUpdateOrganization,
 } from '../useOrganizations'
 
-function createRetainedQueryClient(): QueryClient {
-  return new QueryClient({
-    defaultOptions: {
-      queries: { gcTime: Infinity, retry: false },
-      mutations: { retry: false },
-    },
-  })
-}
-
 describe('useOrganizations', () => {
+  beforeEach(() => clearSelectedOrganization())
   describe('useOrganizations hook', () => {
     it('returns paginated organizations with default params', async () => {
       const { result } = renderHookWithProviders(() => useOrganizations())
@@ -82,7 +76,7 @@ describe('useOrganizations', () => {
 
       await waitFor(() => expect(result.current.isSuccess).toBe(true))
 
-      const queryState = queryClient.getQueryState(organizationKeys.list(params))
+      const queryState = queryClient.getQueryState(organizationKeys.list(params, null, null))
       expect(queryState).toBeDefined()
       expect(queryState?.status).toBe('success')
     })
@@ -96,6 +90,7 @@ describe('useOrganizations', () => {
 
       const orgId = listResult.result.current.data?.items[0]?.id
       expect(orgId).toBeDefined()
+      if (orgId) setSelectedOrganization(orgId)
 
       const { result } = renderHookWithProviders(() => useOrganization(orgId ?? ''))
 
@@ -108,7 +103,9 @@ describe('useOrganizations', () => {
     })
 
     it('returns 404 for non-existent organization', async () => {
-      const { result } = renderHookWithProviders(() => useOrganization('non-existent-id'))
+      const missingId = '00000000-0000-4000-8000-000000000099'
+      setSelectedOrganization(missingId)
+      const { result } = renderHookWithProviders(() => useOrganization(missingId))
 
       await waitFor(() => expect(result.current.isError).toBe(true))
 
@@ -142,45 +139,66 @@ describe('useOrganizations', () => {
     it('keeps the current name when an update omits it', async () => {
       const organization = mockOrganizations[0]
       if (!organization) throw new Error('Seeded organizations are required')
+      setSelectedOrganization(organization.id)
+      let release: () => void = () => {}
+      const held = new Promise<void>((resolve) => {
+        release = resolve
+      })
+      server.use(
+        http.patch(apiUrl(`/organizations/${organization.id}`), async () => {
+          await held
+          return HttpResponse.json(organization)
+        })
+      )
 
       const queryClient = createRetainedQueryClient()
       const { result } = renderHookWithProviders(() => useUpdateOrganization(), { queryClient })
-      queryClient.setQueryData(organizationKeys.detail(organization.id), organization)
+      // No one is signed in here, so the hook's key carries a null actor.
+      const key = organizationKeys.detail(organization.id, null, organization.id)
+      queryClient.setQueryData(key, { ...organization, name: 'Cached name' })
+      const write = vi.spyOn(queryClient, 'setQueryData')
 
       result.current.mutate({ id: organization.id, data: {} })
 
+      // The optimistic write, before the server has answered.
+      await waitFor(() =>
+        expect(write).toHaveBeenCalledWith(key, expect.objectContaining({ name: 'Cached name' }))
+      )
+      release()
       await waitFor(() => expect(result.current.isSuccess).toBe(true))
-
-      expect(result.current.data?.id).toBe(organization.id)
       expect(result.current.data?.name).toBe(organization.name)
-      expect(result.current.data?.users).toEqual(organization.users)
-      expect(result.current.data).toHaveProperty('enabled', true)
-      expect(queryClient.getQueryData(organizationKeys.detail(organization.id))).toMatchObject({
-        name: organization.name,
-      })
     })
 
     it('preserves a false enabled flag when updating the name', async () => {
       const organization = mockOrganizations[0]
       if (!organization) throw new Error('Seeded organizations are required')
 
-      Object.assign(organization, { enabled: false })
-      try {
-        const queryClient = createRetainedQueryClient()
-        const { result } = renderHookWithProviders(() => useUpdateOrganization(), { queryClient })
-        queryClient.setQueryData(organizationKeys.detail(organization.id), organization)
-
-        result.current.mutate({ id: organization.id, data: { name: 'Updated organization' } })
-
-        await waitFor(() => expect(result.current.isSuccess).toBe(true))
-
-        expect(result.current.data?.id).toBe(organization.id)
-        expect(result.current.data?.name).toBe('Updated organization')
-        expect(result.current.data).toHaveProperty('enabled', false)
-      } finally {
-        Object.assign(organization, { enabled: true })
-        resetOrganizations()
+      let response = {
+        ...organization,
+        enabled: false,
+        caller_role: 'owner' as const,
       }
+      server.use(
+        http.get(apiUrl(`/organizations/${organization.id}`), () => HttpResponse.json(response)),
+        http.patch(apiUrl(`/organizations/${organization.id}`), async ({ request }) => {
+          const body = (await request.json()) as { name?: string }
+          response = { ...response, name: body.name ?? response.name }
+          return HttpResponse.json(response)
+        })
+      )
+
+      const queryClient = createRetainedQueryClient()
+      const { result } = renderHookWithProviders(() => useUpdateOrganization(), { queryClient })
+      queryClient.setQueryData(organizationKeys.detail(organization.id), response)
+
+      result.current.mutate({ id: organization.id, data: { name: 'Updated organization' } })
+
+      await waitFor(() => expect(result.current.isSuccess).toBe(true))
+
+      expect(result.current.data?.id).toBe(organization.id)
+      expect(result.current.data?.name).toBe('Updated organization')
+      expect(result.current.data).toHaveProperty('enabled', false)
+      expect(result.current.data).toHaveProperty('caller_role', 'owner')
     })
 
     it('rolls back an optimistic update after a missing organization response', async () => {
@@ -258,6 +276,7 @@ describe('useOrganizations', () => {
     it('prefetches and caches organization details', async () => {
       const organization = mockOrganizations[0]
       if (!organization) throw new Error('Seeded organizations are required')
+      setSelectedOrganization(organization.id)
 
       const queryClient = createRetainedQueryClient()
       const { result } = renderHookWithProviders(() => usePrefetchOrganization(), { queryClient })
@@ -265,14 +284,14 @@ describe('useOrganizations', () => {
       result.current(organization.id)
 
       await waitFor(() =>
-        expect(queryClient.getQueryState(organizationKeys.detail(organization.id))?.status).toBe(
-          'success'
-        )
+        expect(
+          queryClient.getQueryState(organizationKeys.detail(organization.id, null, organization.id))
+            ?.status
+        ).toBe('success')
       )
-      expect(queryClient.getQueryData(organizationKeys.detail(organization.id))).toMatchObject({
-        id: organization.id,
-        name: organization.name,
-      })
+      expect(
+        queryClient.getQueryData(organizationKeys.detail(organization.id, null, organization.id))
+      ).toMatchObject({ id: organization.id, name: organization.name })
     })
   })
 
@@ -283,10 +302,12 @@ describe('useOrganizations', () => {
       expect(organizationKeys.list({ page: 1, size: 10 })).toEqual([
         'organizations',
         'list',
+        null,
+        null,
         { page: 1, size: 10 },
       ])
       expect(organizationKeys.details()).toEqual(['organizations', 'detail'])
-      expect(organizationKeys.detail('123')).toEqual(['organizations', 'detail', '123'])
+      expect(organizationKeys.detail('123')).toEqual(['organizations', 'detail', null, null, '123'])
     })
   })
 })

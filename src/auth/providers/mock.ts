@@ -1,5 +1,8 @@
 import { useEffect, useSyncExternalStore } from 'react'
 import { clearSelectedOrganization } from '@/lib/organization'
+import { writeConsentNotice } from '../consentNotice'
+import { assertSameActor, observeSession } from '../sessionRevision'
+import { writeSignOutAttempt } from '../signOutAttempt'
 import type { AuthProviderImplementation, AuthState, AuthUser } from '../types'
 
 const STORAGE_KEY = 'mock_auth_user'
@@ -23,11 +26,69 @@ function emitChange(): void {
 
 function subscribe(listener: () => void): () => void {
   listeners.add(listener)
-  return () => listeners.delete(listener)
+  if (listeners.size === 1 && typeof window !== 'undefined') {
+    window.addEventListener('storage', handleStorage)
+  }
+  return () => {
+    listeners.delete(listener)
+    if (listeners.size === 0 && typeof window !== 'undefined') {
+      window.removeEventListener('storage', handleStorage)
+    }
+  }
 }
 
 function getSnapshot(): AuthUser | null {
   return currentUser
+}
+
+export function getMockAuthSnapshot(): AuthUser | null {
+  return getSnapshot()
+}
+
+function readStoredUser(): AuthUser | null {
+  const stored = localStorage.getItem(STORAGE_KEY)
+  if (!stored) return null
+  try {
+    const parsed: unknown = JSON.parse(stored)
+    if (
+      typeof parsed === 'object' &&
+      parsed !== null &&
+      'id' in parsed &&
+      typeof parsed.id === 'string' &&
+      parsed.id.length > 0 &&
+      'email' in parsed &&
+      typeof parsed.email === 'string' &&
+      'name' in parsed &&
+      typeof parsed.name === 'string'
+    ) {
+      return { id: parsed.id, email: parsed.email, name: parsed.name }
+    }
+  } catch {
+    return null
+  }
+  return null
+}
+
+function updateUser(nextUser: AuthUser | null): void {
+  observeSession(currentUser?.id, nextUser?.id, true)
+  currentUser = nextUser
+  isLoading = false
+  emitChange()
+}
+
+function handleStorage(event: StorageEvent): void {
+  if (event.key !== STORAGE_KEY && event.key !== null) return
+  try {
+    updateUser(readStoredUser())
+  } catch {
+    updateUser(null)
+  }
+}
+
+async function readActorId(): Promise<string | null> {
+  if (isLoading || !currentUser) return null
+  const storedUser = readStoredUser()
+  return storedUser?.id === currentUser.id ? currentUser.id : null
 }
 
 function getLoadingSnapshot(): boolean {
@@ -36,14 +97,13 @@ function getLoadingSnapshot(): boolean {
 
 // Initialize from localStorage
 function initializeAuth(): void {
+  const previousId = currentUser?.id
   try {
-    const stored = localStorage.getItem(STORAGE_KEY)
-    if (stored) {
-      currentUser = JSON.parse(stored) as AuthUser
-    }
+    currentUser = readStoredUser()
   } catch {
     // Ignore parse errors
   }
+  observeSession(previousId, currentUser?.id, true)
   isLoading = false
   emitChange()
 }
@@ -59,16 +119,15 @@ function ensureInitialized(): void {
 }
 
 function login(): void {
-  currentUser = DEFAULT_USER
   localStorage.setItem(STORAGE_KEY, JSON.stringify(DEFAULT_USER))
-  emitChange()
+  updateUser(DEFAULT_USER)
 }
 
-function logout(): void {
+function logout(expectedActorId?: string): void {
+  assertSameActor(expectedActorId, currentUser?.id, readStoredUser()?.id)
   clearSelectedOrganization()
-  currentUser = null
   localStorage.removeItem(STORAGE_KEY)
-  emitChange()
+  updateUser(null)
 }
 
 /**
@@ -101,14 +160,19 @@ export function createMockProvider(): AuthProviderImplementation {
     useAuthState,
     login,
     logout,
+    readActorId,
   }
 }
 
 // Reset for testing
 export function resetMockAuth(): void {
+  writeSignOutAttempt(null)
+  writeConsentNotice('')
+  const previousId = currentUser?.id
   currentUser = null
   isLoading = false
   localStorage.removeItem(STORAGE_KEY)
+  observeSession(previousId, undefined, true)
   initialized = false
   emitChange()
 }

@@ -1,39 +1,132 @@
-import { ArrowLeft, Pencil, Trash2, Users } from 'lucide-react'
-import { useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
-import { DeleteConfirmDialog } from '@/components/shared'
-import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { useParams } from 'react-router-dom'
+import { GateCard } from '@/components/layout/GateCard'
+import { PageHeading } from '@/components/shared/PageHeading'
+import { RetryButton } from '@/components/shared/RetryButton'
+import { type HeldRetry, useHeldRetry } from '@/components/shared/useHeldRetry'
 import { Skeleton } from '@/components/ui/skeleton'
-import { useDeleteOrganization, useOrganization, useToast } from '@/hooks'
-import { MembersList } from './MembersList'
-import { OrganizationDialog } from './OrganizationDialog'
+import { useOrganization, useOrganizationDiscovery } from '@/hooks'
+import { getSelectedOrganization, subscribeSelectedOrganization } from '@/lib/organization'
+import { OrganizationDetailView } from './OrganizationDetailView'
+import { BackToOrganizations, OrganizationUnselected } from './OrganizationUnselected'
+import { RefusalNotice } from './RefusalNotice'
+
+function DetailUnavailable({
+  retry,
+  failureCount,
+  fallback,
+  headingRef,
+}: {
+  retry: HeldRetry
+  failureCount: number
+  fallback: string
+  headingRef: React.RefObject<HTMLHeadingElement | null>
+}): React.ReactElement {
+  return (
+    <GateCard
+      title="Organization details unavailable"
+      description={retry.error instanceof Error ? retry.error.message : fallback}
+      isFailure
+      announcementKey={failureCount}
+      headingRef={headingRef}
+    >
+      <RetryButton retry={retry} />
+    </GateCard>
+  )
+}
 
 export function OrganizationDetailPage(): React.ReactElement {
   const { id } = useParams<{ id: string }>()
-  const navigate = useNavigate()
-  const { data: organization, isLoading } = useOrganization(id ?? '')
-  const deleteMutation = useDeleteOrganization()
-  const toast = useToast()
+  const selectedId = useSyncExternalStore(
+    subscribeSelectedOrganization,
+    getSelectedOrganization,
+    () => null
+  )
+  const detail = useOrganization(id ?? '')
+  const discovery = useOrganizationDiscovery()
+  const [refusal, setRefusal] = useState({ id: '', message: '' })
+  const headingRef = useRef<HTMLHeadingElement>(null)
+  const detailRetry = useHeldRetry(detail, headingRef)
+  const listRetry = useHeldRetry(discovery, headingRef)
+  // A selection lost under this view takes the focused control with it.
+  const heldIdRef = useRef<string | undefined>(undefined)
+  useEffect(() => {
+    if (selectedId === id) {
+      heldIdRef.current = id
+    } else if (heldIdRef.current === id && headingRef.current) {
+      // Waits for the replacement's heading, which can come after a discovery read.
+      heldIdRef.current = undefined
+      if (document.activeElement === document.body) headingRef.current.focus()
+    }
+  })
 
-  const [isEditOpen, setIsEditOpen] = useState(false)
-  const [isDeleteOpen, setIsDeleteOpen] = useState(false)
-
-  const handleDelete = (): void => {
-    if (!id) return
-    deleteMutation.mutate(id, {
-      onSuccess: () => {
-        toast.success('Organization deleted successfully')
-        navigate('/organizations')
-      },
-      onError: (error) => {
-        toast.error(error.message)
-      },
-    })
+  if (!id) {
+    return <h1 className="text-3xl font-bold">Organization not found</h1>
   }
 
-  if (isLoading) {
-    return (
+  const refusalNotice = refusal.id === id && refusal.message && (
+    <RefusalNotice message={refusal.message} />
+  )
+  const withRefusal = (content: React.ReactElement) => (
+    <div className="space-y-6">
+      {refusalNotice}
+      {content}
+    </div>
+  )
+
+  if (selectedId !== id) {
+    const organization = discovery.data?.find((candidate) => candidate.id === id)
+    // A failed read says nothing about whether the organization exists.
+    if (listRetry.isRetrying || (discovery.isError && !organization)) {
+      return withRefusal(
+        <DetailUnavailable
+          retry={listRetry}
+          failureCount={discovery.errorUpdateCount}
+          fallback="Could not load organizations."
+          headingRef={headingRef}
+        />
+      )
+    }
+    if (discovery.isLoading) {
+      return withRefusal(
+        <div className="space-y-6">
+          <Skeleton className="h-8 w-48" />
+          <Skeleton className="h-48" />
+        </div>
+      )
+    }
+    if (!organization) {
+      return withRefusal(
+        <div className="space-y-6">
+          <BackToOrganizations />
+          <PageHeading ref={headingRef}>Organization not found</PageHeading>
+        </div>
+      )
+    }
+    return withRefusal(
+      <OrganizationUnselected
+        organization={organization}
+        read={discovery}
+        headingRef={headingRef}
+      />
+    )
+  }
+
+  // Held while retrying, when a query with no data is pending again.
+  if (detailRetry.isRetrying || (detail.isError && !detail.data)) {
+    return withRefusal(
+      <DetailUnavailable
+        retry={detailRetry}
+        failureCount={detail.errorUpdateCount}
+        fallback="Could not load organization details."
+        headingRef={headingRef}
+      />
+    )
+  }
+
+  // Owner actions come only from a role read after this page mounted.
+  if (detail.isLoading || !detail.isFetchedAfterMount) {
+    return withRefusal(
       <div className="space-y-6">
         <div className="flex items-center gap-4">
           <Skeleton className="h-10 w-10" />
@@ -50,112 +143,22 @@ export function OrganizationDetailPage(): React.ReactElement {
     )
   }
 
-  if (!organization) {
-    return (
-      <div className="space-y-6">
-        <div className="flex items-center gap-4">
-          <Button variant="ghost" size="icon" asChild>
-            <Link to="/organizations" aria-label="Back to organizations">
-              <ArrowLeft className="h-4 w-4" />
-            </Link>
-          </Button>
-          <h1 className="text-3xl font-bold">Organization not found</h1>
-        </div>
-        <Card>
-          <CardContent className="py-8">
-            <p className="text-center text-muted-foreground">
-              The organization you&apos;re looking for doesn&apos;t exist or has been deleted.
-            </p>
-          </CardContent>
-        </Card>
-      </div>
-    )
+  const organization = detail.data
+  if (!organization || organization.id !== id) {
+    return <PageHeading ref={headingRef}>Organization not found</PageHeading>
   }
 
   return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-4">
-          <Button variant="ghost" size="icon" asChild>
-            <Link to="/organizations" aria-label="Back to organizations">
-              <ArrowLeft className="h-4 w-4" />
-            </Link>
-          </Button>
-          <div>
-            <h1 className="text-3xl font-bold tracking-tight">{organization.name}</h1>
-            <p className="text-muted-foreground">{organization.users?.length ?? 0} members</p>
-          </div>
-        </div>
-        <div className="flex gap-2">
-          <Button variant="outline" onClick={() => setIsEditOpen(true)}>
-            <Pencil className="mr-2 h-4 w-4" />
-            Edit
-          </Button>
-          <Button variant="destructive" onClick={() => setIsDeleteOpen(true)}>
-            <Trash2 className="mr-2 h-4 w-4" />
-            Delete
-          </Button>
-        </div>
-      </div>
-
-      <div className="grid gap-6 md:grid-cols-3">
-        <Card>
-          <CardHeader>
-            <CardTitle>Organization Information</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <div>
-              <p className="text-sm font-medium text-muted-foreground">Name</p>
-              <p>{organization.name}</p>
-            </div>
-            <div>
-              <p className="text-sm font-medium text-muted-foreground">ID</p>
-              <code className="text-xs">{organization.id}</code>
-            </div>
-            <div>
-              <p className="text-sm font-medium text-muted-foreground">Created</p>
-              <p>{new Date(organization.created_at).toLocaleDateString()}</p>
-            </div>
-            <div>
-              <p className="text-sm font-medium text-muted-foreground">Updated</p>
-              <p>{new Date(organization.updated_at).toLocaleDateString()}</p>
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card className="md:col-span-2">
-          <CardHeader>
-            <div className="flex items-center justify-between">
-              <div>
-                <CardTitle className="flex items-center gap-2">
-                  <Users className="h-5 w-5" />
-                  Members
-                </CardTitle>
-                <CardDescription>Users who belong to this organization</CardDescription>
-              </div>
-            </div>
-          </CardHeader>
-          <CardContent>
-            <MembersList members={organization.users} />
-          </CardContent>
-        </Card>
-      </div>
-
-      <OrganizationDialog
-        open={isEditOpen}
-        onOpenChange={setIsEditOpen}
-        organization={organization}
-      />
-
-      <DeleteConfirmDialog
-        open={isDeleteOpen}
-        onOpenChange={setIsDeleteOpen}
-        title="Delete Organization"
-        description={`Are you sure you want to delete ${organization.name}? This will remove all members and cannot be undone.`}
-        onConfirm={handleDelete}
-        isPending={deleteMutation.isPending}
-      />
-    </div>
+    <OrganizationDetailView
+      organization={organization}
+      read={detail}
+      headingRef={headingRef}
+      onRefusal={(message) => {
+        // Kept only when the refusal also cost the selection, which replaces this view.
+        const isReplaced = getSelectedOrganization() !== id
+        setRefusal({ id, message: isReplaced ? message : '' })
+      }}
+    />
   )
 }
 

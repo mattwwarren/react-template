@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, render, renderHook, waitFor } from '@testing-library/react'
 import { createElement, Suspense } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -5,6 +6,7 @@ import { renderHookWithProviders } from '@/test/utils'
 import { AuthProvider } from '../context'
 import { createAuthProvider } from '../providers'
 import { createMockProvider, resetMockAuth } from '../providers/mock'
+import { readSessionRevision } from '../sessionRevision'
 import type { AuthProviderType } from '../types'
 import { useAuth } from '../useAuth'
 
@@ -68,9 +70,13 @@ describe('useAuth', () => {
     try {
       render(
         createElement(
-          Suspense,
-          { fallback: null },
-          createElement(AuthProvider, null, createElement(SuspendedChild))
+          QueryClientProvider,
+          { client: new QueryClient() },
+          createElement(
+            Suspense,
+            { fallback: null },
+            createElement(AuthProvider, null, createElement(SuspendedChild))
+          )
         )
       )
 
@@ -94,6 +100,7 @@ describe('useAuth', () => {
     expect(result.current).toHaveProperty('error')
     expect(result.current).toHaveProperty('login')
     expect(result.current).toHaveProperty('logout')
+    expect(result.current).toHaveProperty('readActorId')
   })
 
   it('provides login function', async () => {
@@ -149,6 +156,85 @@ describe('useAuth', () => {
     expect(result.current.user).toBeNull()
     expect(localStorage.getItem('mock_auth_user')).toBeNull()
     expect(localStorage.getItem('selectedOrganizationId')).toBeNull()
+  })
+
+  it('reads the live authenticated mock actor and returns null after sign-out', async () => {
+    const provider = createMockProvider()
+    const beforeLogin = readSessionRevision()
+    provider.login()
+    const afterLogin = readSessionRevision()
+
+    expect(afterLogin).not.toBe(beforeLogin)
+    await expect(provider.readActorId()).resolves.toBe('00000000-0000-0000-0000-000000000000')
+    await provider.logout()
+    await expect(provider.readActorId()).resolves.toBeNull()
+  })
+
+  it.each([
+    [
+      'replaced',
+      () =>
+        localStorage.setItem(
+          'mock_auth_user',
+          JSON.stringify({
+            id: 'replacement',
+            email: 'replacement@example.test',
+            name: 'Replacement',
+          })
+        ),
+    ],
+    ['removed', () => localStorage.removeItem('mock_auth_user')],
+  ])('reads no actor once the stored mock session is %s with no event', async (_label, change) => {
+    const provider = createMockProvider()
+    provider.login()
+    await expect(provider.readActorId()).resolves.toBe('00000000-0000-0000-0000-000000000000')
+
+    change()
+
+    await expect(provider.readActorId()).resolves.toBeNull()
+  })
+
+  it('treats an already ended mock session as signed out on a guarded sign-out', () => {
+    const provider = createMockProvider()
+    provider.login()
+    localStorage.removeItem('mock_auth_user')
+    localStorage.setItem('selectedOrganizationId', 'selected-organization')
+
+    provider.logout('00000000-0000-0000-0000-000000000000')
+
+    expect(localStorage.getItem('selectedOrganizationId')).toBeNull()
+  })
+
+  it('refuses a guarded sign-out of a different mock actor', () => {
+    const provider = createMockProvider()
+    provider.login()
+
+    expect(() => provider.logout('replaced-actor')).toThrow(
+      expect.objectContaining({ name: 'SessionActorChangedError' })
+    )
+    expect(localStorage.getItem('mock_auth_user')).not.toBeNull()
+  })
+
+  it('invalidates mock actor verification when another tab replaces the session', async () => {
+    const provider = createMockProvider()
+    provider.login()
+    const previousRevision = readSessionRevision()
+    const { result } = renderHookWithProviders(() => useAuth())
+    act(() => {
+      localStorage.setItem(
+        'mock_auth_user',
+        JSON.stringify({
+          id: 'replacement',
+          email: 'replacement@example.test',
+          name: 'Replacement',
+        })
+      )
+      window.dispatchEvent(new StorageEvent('storage', { key: 'mock_auth_user' }))
+    })
+
+    expect(readSessionRevision()).not.toBe(previousRevision)
+    await waitFor(() => expect(result.current.user?.id).toBe('replacement'))
+    await expect(result.current.readActorId()).resolves.toBe('replacement')
   })
 
   it('restores a persisted mock user', async () => {
@@ -216,8 +302,10 @@ describe('useAuth', () => {
       expect(warning).toHaveBeenCalled()
       expect(provider.useAuthState).toBeTypeOf('function')
       provider.login()
+      await expect(provider.readActorId()).resolves.toBe('00000000-0000-0000-0000-000000000000')
       expect(localStorage.getItem('mock_auth_user')).toContain('dev@example.com')
       provider.logout()
+      await expect(provider.readActorId()).resolves.toBeNull()
       expect(localStorage.getItem('mock_auth_user')).toBeNull()
 
       warning.mockRestore()

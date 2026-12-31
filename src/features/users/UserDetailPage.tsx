@@ -1,7 +1,13 @@
 import { ArrowLeft, Pencil, Trash2 } from 'lucide-react'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
+import { ApiError } from '@/api'
+import { GateCard } from '@/components/layout/GateCard'
 import { DeleteConfirmDialog } from '@/components/shared'
+import { PageHeading } from '@/components/shared/PageHeading'
+import { ReadUnavailable } from '@/components/shared/ReadUnavailable'
+import { RetryButton } from '@/components/shared/RetryButton'
+import { useHeldRetry } from '@/components/shared/useHeldRetry'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -9,15 +15,45 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { useDeleteUser, useToast, useUser } from '@/hooks'
 import { UserDialog } from './UserDialog'
 
+function isNotFound(error: unknown): boolean {
+  return error instanceof ApiError && error.status === 404
+}
+
+function BackToUsers(): React.ReactElement {
+  return (
+    <Button variant="ghost" size="icon" className="shrink-0" asChild>
+      <Link to="/users" aria-label="Back to users">
+        <ArrowLeft className="h-4 w-4" />
+      </Link>
+    </Button>
+  )
+}
+
 export function UserDetailPage(): React.ReactElement {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
-  const { data: user, isLoading } = useUser(id ?? '')
+  const userQuery = useUser(id ?? '')
+  const { data: user, isLoading } = userQuery
   const deleteMutation = useDeleteUser()
   const toast = useToast()
 
   const [isEditOpen, setIsEditOpen] = useState(false)
   const [isDeleteOpen, setIsDeleteOpen] = useState(false)
+  const headingRef = useRef<HTMLHeadingElement>(null)
+  const retry = useHeldRetry(
+    {
+      isError: userQuery.isError,
+      isFetching: userQuery.isFetching,
+      error: userQuery.error,
+      errorUpdateCount: userQuery.errorUpdateCount,
+      // A retry that finds no user has its answer too: the not-found view takes this one's place.
+      refetch: async () => {
+        const { isSuccess, error } = await userQuery.refetch()
+        return { isSuccess: isSuccess || isNotFound(error) }
+      },
+    },
+    headingRef
+  )
 
   const handleDelete = (): void => {
     if (!id) return
@@ -30,6 +66,25 @@ export function UserDetailPage(): React.ReactElement {
         toast.error(error.message)
       },
     })
+  }
+
+  // Checked first: while a retry runs, the query is back to pending and must not replace this.
+  if (retry.isRetrying || (!user && userQuery.isError && !isNotFound(userQuery.error))) {
+    return (
+      <div className="space-y-6">
+        <BackToUsers />
+        <GateCard
+          title="User details unavailable"
+          description={
+            retry.error instanceof Error ? retry.error.message : 'Could not load user details.'
+          }
+          isFailure
+          announcementKey={userQuery.errorUpdateCount}
+        >
+          <RetryButton retry={retry} />
+        </GateCard>
+      </div>
+    )
   }
 
   if (isLoading) {
@@ -54,17 +109,13 @@ export function UserDetailPage(): React.ReactElement {
     return (
       <div className="space-y-6">
         <div className="flex items-center gap-4">
-          <Button variant="ghost" size="icon" asChild>
-            <Link to="/users" aria-label="Back to users">
-              <ArrowLeft className="h-4 w-4" />
-            </Link>
-          </Button>
-          <h1 className="text-3xl font-bold">User not found</h1>
+          <BackToUsers />
+          <PageHeading ref={headingRef}>User not found</PageHeading>
         </div>
         <Card>
           <CardContent className="py-8">
             <p className="text-center text-muted-foreground">
-              The user you&apos;re looking for doesn&apos;t exist or has been deleted.
+              The user you’re looking for does not exist or has been deleted.
             </p>
           </CardContent>
         </Card>
@@ -74,15 +125,11 @@ export function UserDetailPage(): React.ReactElement {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-4">
-          <Button variant="ghost" size="icon" asChild>
-            <Link to="/users" aria-label="Back to users">
-              <ArrowLeft className="h-4 w-4" />
-            </Link>
-          </Button>
-          <div>
-            <h1 className="text-3xl font-bold tracking-tight">{user.name}</h1>
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div className="flex min-w-0 items-center gap-4">
+          <BackToUsers />
+          <div className="min-w-0 break-words">
+            <PageHeading ref={headingRef}>{user.name}</PageHeading>
             <p className="text-muted-foreground">{user.email}</p>
           </div>
         </div>
@@ -98,7 +145,14 @@ export function UserDetailPage(): React.ReactElement {
         </div>
       </div>
 
-      <div className="grid gap-6 md:grid-cols-2">
+      <ReadUnavailable
+        subject="User details"
+        read={userQuery}
+        isShowingData
+        focusRef={headingRef}
+      />
+
+      <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
         <Card>
           <CardHeader>
             <CardTitle>User Information</CardTitle>
@@ -106,11 +160,11 @@ export function UserDetailPage(): React.ReactElement {
           <CardContent className="space-y-4">
             <div>
               <p className="text-sm font-medium text-muted-foreground">Name</p>
-              <p>{user.name}</p>
+              <p className="break-words">{user.name}</p>
             </div>
             <div>
               <p className="text-sm font-medium text-muted-foreground">Email</p>
-              <p>{user.email}</p>
+              <p className="break-words">{user.email}</p>
             </div>
             <div>
               <p className="text-sm font-medium text-muted-foreground">ID</p>
@@ -138,9 +192,12 @@ export function UserDetailPage(): React.ReactElement {
                 {user.organizations.map((org) => (
                   <div
                     key={org.id}
-                    className="flex items-center justify-between rounded-md border p-3"
+                    className="flex items-center justify-between gap-2 rounded-md border p-3"
                   >
-                    <Link to={`/organizations/${org.id}`} className="font-medium hover:underline">
+                    <Link
+                      to={`/organizations/${org.id}`}
+                      className="min-w-0 break-words font-medium hover:underline"
+                    >
                       {org.name}
                     </Link>
                     <Badge variant="secondary">Member</Badge>

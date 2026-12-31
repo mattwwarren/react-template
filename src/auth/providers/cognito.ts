@@ -1,5 +1,7 @@
 import type { AmplifyConfig } from 'aws-amplify'
 import { useEffect } from 'react'
+import { assertSameActor, SessionActorChangedError } from '../sessionRevision'
+import { SIGN_OUT_FAILED } from '../signOutAttempt'
 import type { AuthProviderImplementation, AuthState } from '../types'
 import { createExternalAuthStore } from './createExternalStore'
 
@@ -120,17 +122,48 @@ async function login(): Promise<void> {
   }
 }
 
-async function logout(): Promise<void> {
+/** The live ID token subject, or undefined when there is no session left. */
+async function liveSubject(): Promise<string | undefined> {
+  const { fetchAuthSession } = await import('aws-amplify/auth')
+  try {
+    return ((await fetchAuthSession()) as AuthSession).tokens?.idToken?.payload.sub
+  } catch (error) {
+    if (error instanceof Error && error.message.includes('No current user')) return undefined
+    throw error
+  }
+}
+
+async function logout(expectedActorId?: string): Promise<void> {
+  let ended = false
   try {
     const { signOut } = await import('aws-amplify/auth')
+    if (expectedActorId) {
+      const subject = await liveSubject()
+      assertSameActor(expectedActorId, subject, store.getSnapshot().user?.id)
+      ended = subject === undefined
+    }
     await signOut()
     store.setUser(null)
-  } catch {
+  } catch (error) {
+    if (error instanceof SessionActorChangedError) throw error
+    // Nothing is signed in, so there is nothing to report: only local state remains to clear.
+    if (ended) {
+      store.setUser(null)
+      return
+    }
+    // A guarded sign-out could not be confirmed. The hosted redirect would report success for a
+    // session nobody verified or ended, so keep the user and offer a retry instead.
+    if (expectedActorId) {
+      store.setState({ error: SIGN_OUT_FAILED, isLoading: false })
+      throw error instanceof Error ? error : new Error(SIGN_OUT_FAILED)
+    }
     // Fallback: redirect to Cognito logout manually
     const config = getCognitoConfig()
     if (config.domain) {
       const returnTo = encodeURIComponent(window.location.origin)
+      store.setUser(null)
       window.location.href = `https://${config.domain}/logout?client_id=${config.userPoolClientId}&logout_uri=${returnTo}`
+      return
     }
     store.setUser(null)
   }
@@ -195,10 +228,29 @@ export function createCognitoProvider(): AuthProviderImplementation {
     }
   }
 
+  const readActorId = async (): Promise<string | null> => {
+    const before = store.getSnapshot()
+    if (before.isLoading || !before.user) return null
+    const { fetchAuthSession } = await import('aws-amplify/auth')
+    let session: AuthSession
+    try {
+      session = (await fetchAuthSession()) as AuthSession
+    } catch (error) {
+      if (error instanceof Error && error.message.includes('No current user')) return null
+      throw error
+    }
+    const subject = session.tokens?.idToken?.payload.sub
+    const after = store.getSnapshot()
+    return subject && subject === before.user.id && !after.isLoading && after.user?.id === subject
+      ? subject
+      : null
+  }
+
   return {
     useAuthState,
     login,
     logout,
+    readActorId,
   }
 }
 

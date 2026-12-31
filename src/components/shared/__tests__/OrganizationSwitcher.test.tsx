@@ -1,7 +1,16 @@
-import { screen, waitFor } from '@testing-library/react'
+import { act, cleanup, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { HttpResponse, http } from 'msw'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { organizationsApi } from '@/api/organizations'
+import { holdForConsent } from '@/auth/consentHold'
+import { createMockProvider, resetMockAuth } from '@/auth/providers/mock'
+import { organizationKeys } from '@/hooks/useOrganizations'
+import {
+  clearSelectedOrganization,
+  getSelectedOrganization,
+  setSelectedOrganization,
+} from '@/lib/organization'
 import { mockOrganizations } from '@/mocks/factories'
 import { apiUrl } from '@/mocks/handlers/utils'
 import { server } from '@/test/setup'
@@ -10,10 +19,58 @@ import { OrganizationSwitcher } from '../OrganizationSwitcher'
 
 describe('OrganizationSwitcher', () => {
   beforeEach(() => {
-    localStorage.clear()
+    cleanup()
+    act(() => {
+      resetMockAuth()
+      createMockProvider().login()
+      clearSelectedOrganization()
+    })
   })
 
-  it('does not render a switcher when the organization list is empty', async () => {
+  afterEach(() => {
+    cleanup()
+    resetMockAuth()
+    clearSelectedOrganization()
+  })
+
+  it('marks a disabled current organization in the trigger and switch choices', async () => {
+    const user = userEvent.setup()
+    const organization = mockOrganizations[0]
+    if (!organization) throw new Error('Seeded organization required')
+    setSelectedOrganization(organization.id)
+    await organizationsApi.disable(organization.id)
+
+    renderWithProviders(<OrganizationSwitcher />)
+
+    const trigger = await screen.findByRole('button', { name: /Disabled/ })
+    expect(trigger).toBeVisible()
+    expect(trigger).toHaveTextContent(organization.name)
+    await user.click(trigger)
+    const menuItem = await screen.findByRole('menuitem', { name: /Disabled.*Current/ })
+    expect(menuItem).toBeVisible()
+    expect(menuItem).toHaveTextContent(organization.name)
+  })
+
+  it('pauses switching while a self-disable request is out, and says why', async () => {
+    const user = userEvent.setup()
+    const [current, next] = mockOrganizations
+    if (!current || !next) throw new Error('Two seeded organizations required')
+    setSelectedOrganization(current.id)
+    const release = holdForConsent()
+    renderWithProviders(<OrganizationSwitcher />)
+
+    await user.click(await screen.findByRole('button', { name: current.name }))
+
+    const choice = await screen.findByRole('menuitem', { name: next.name })
+    expect(choice).toHaveAttribute('aria-disabled', 'true')
+    expect(screen.getByRole('menu')).toHaveTextContent(
+      'Organization selection is paused until the account disable is finished.'
+    )
+    act(() => release())
+    expect(choice).not.toHaveAttribute('aria-disabled')
+  })
+
+  it('does not render a switcher when there are no organizations', async () => {
     server.use(
       http.get(apiUrl('/organizations'), () =>
         HttpResponse.json({ items: [], total: 0, page: 1, size: 100, pages: 0 })
@@ -23,60 +80,57 @@ describe('OrganizationSwitcher', () => {
     const { queryClient } = renderWithProviders(<OrganizationSwitcher />)
 
     await waitFor(() =>
-      expect(queryClient.getQueryState(['organizations', 'user-orgs'])?.status).toBe('success')
+      expect(
+        queryClient.getQueryCache().findAll({ queryKey: organizationKeys.discoveries() })[0]?.state
+          .status
+      ).toBe('success')
     )
     expect(screen.queryByRole('button')).not.toBeInTheDocument()
   })
 
-  it('shows available organizations when no organization is selected', async () => {
+  it('offers the organizations when none is selected', async () => {
     const user = userEvent.setup()
     renderWithProviders(<OrganizationSwitcher />)
 
-    expect(screen.queryByRole('button')).not.toBeInTheDocument()
-    const switcher = await screen.findByRole('button', { name: 'Select Organization' })
-    await user.click(switcher)
+    await user.click(await screen.findByRole('button', { name: 'Select Organization' }))
 
-    const firstOrganization = mockOrganizations[0]
-    if (!firstOrganization) throw new Error('Seeded organizations are required')
-    expect(
-      await screen.findByRole('menuitem', { name: firstOrganization.name })
-    ).toBeInTheDocument()
+    const first = mockOrganizations[0]
+    if (!first) throw new Error('Seeded organizations required')
+    expect(await screen.findByRole('menuitem', { name: first.name })).toBeInTheDocument()
     expect(screen.queryByText('Current')).not.toBeInTheDocument()
   })
 
-  it('shows the current organization and persists selection before requesting reload', async () => {
-    const currentOrganization = mockOrganizations[0]
-    const nextOrganization = mockOrganizations[1]
-    if (!currentOrganization || !nextOrganization) {
-      throw new Error('At least two seeded organizations are required')
-    }
-
-    localStorage.setItem('selectedOrganizationId', currentOrganization.id)
+  it('persists a new selection before reloading, and ignores the current one', async () => {
+    const [current, next] = mockOrganizations
+    if (!current || !next) throw new Error('Two seeded organizations required')
+    setSelectedOrganization(current.id)
     const originalLocation = window.location
-    const reload = vi.fn()
+    const reload = vi.fn(() => {
+      expect(getSelectedOrganization()).toBe(next.id)
+    })
     Object.defineProperty(window, 'location', {
-      value: { href: originalLocation.href, reload },
+      value: { href: originalLocation.href, origin: originalLocation.origin, reload },
       writable: true,
     })
 
     try {
       const user = userEvent.setup()
       renderWithProviders(<OrganizationSwitcher />)
+      const trigger = await screen.findByRole('button', { name: current.name })
+      expect(trigger).toHaveAttribute('title', current.name)
 
-      const switcher = await screen.findByRole('button', { name: currentOrganization.name })
-      await user.click(switcher)
-      expect(await screen.findByText('Current')).toBeInTheDocument()
+      await user.click(trigger)
+      await user.click(await screen.findByRole('menuitem', { name: /Current/ }))
+      expect(reload).not.toHaveBeenCalled()
+      expect(screen.queryByText('Switching...')).not.toBeInTheDocument()
 
-      await user.click(screen.getByRole('menuitem', { name: nextOrganization.name }))
+      await user.click(screen.getByRole('button', { name: current.name }))
+      await user.click(await screen.findByRole('menuitem', { name: next.name }))
 
-      expect(localStorage.getItem('selectedOrganizationId')).toBe(nextOrganization.id)
       expect(reload).toHaveBeenCalledOnce()
       expect(screen.getByRole('button', { name: 'Switching...' })).toBeDisabled()
     } finally {
-      Object.defineProperty(window, 'location', {
-        value: originalLocation,
-        writable: true,
-      })
+      Object.defineProperty(window, 'location', { value: originalLocation, writable: true })
     }
   })
 })

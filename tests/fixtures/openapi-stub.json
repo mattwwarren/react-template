@@ -150,9 +150,14 @@
           "id": { "type": "string", "format": "uuid" },
           "created_at": { "type": "string", "format": "date-time" },
           "updated_at": { "type": "string", "format": "date-time" },
-          "users": { "type": "array", "items": { "$ref": "#/components/schemas/UserInfo" } }
+          "users": { "type": "array", "items": { "$ref": "#/components/schemas/UserInfo" } },
+          "enabled": { "type": "boolean", "readOnly": true },
+          "caller_role": {
+            "anyOf": [{ "$ref": "#/components/schemas/MembershipRole" }, { "type": "null" }],
+            "readOnly": true
+          }
         },
-        "required": ["name", "id", "created_at", "updated_at"]
+        "required": ["name", "id", "created_at", "updated_at", "enabled"]
       },
       "OrganizationCreate": {
         "type": "object",

@@ -1,6 +1,4 @@
 import {
-  Configuration,
-  FrontendApi,
   type RecoveryFlow,
   RecoveryFlowFromJSON,
   type Session,
@@ -11,7 +9,6 @@ import {
   type UpdateRecoveryFlowBody,
   type UpdateSettingsFlowBody,
 } from '@ory/client-fetch'
-import { getOryConfig } from './oryConfig'
 import {
   isSafeOryFlowAction,
   type OryFlowNode,
@@ -47,17 +44,6 @@ export interface OryActivationBinding {
   organizationId: string | null
   generation: number
   selectionValid: boolean
-}
-export async function createUncachedOryClient(): Promise<FrontendApi> {
-  const config = getOryConfig()
-  return new FrontendApi(
-    new Configuration({
-      basePath: config.sdkUrl,
-      credentials: 'include',
-      headers: { Accept: 'application/json' },
-      fetchApi: (input, init) => fetch(input, { ...init, cache: 'no-store' }),
-    })
-  )
 }
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)

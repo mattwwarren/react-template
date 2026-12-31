@@ -3,7 +3,6 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useMemo } from 'react'
 import {
   bindOryActivationSession,
-  createUncachedOryClient,
   isOryRecoverySession,
   type OryActivationBinding,
   type OryActivationOperation,
@@ -14,6 +13,7 @@ import {
 } from '@/auth/oryActivation'
 import { OryActivationNotice, SAVED } from '@/auth/oryActivationMessages'
 import { getOryConfig } from '@/auth/oryConfig'
+import { createUncachedOryClient } from '@/auth/oryUncachedClient'
 import { createOryFrontendApi } from '@/auth/providers/ory'
 import { getSelectedOrganization } from '@/lib/organization'
 

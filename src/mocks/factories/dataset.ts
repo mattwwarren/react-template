@@ -23,19 +23,18 @@ function generateDataset() {
   organizations.forEach((org, orgIndex) => {
     const orgUsers = users.slice(orgIndex * 5, orgIndex * 5 + 5)
 
-    // First user is owner
-    if (orgUsers[0]) {
+    // The demo actor owns the first organization and is a member in the second.
+    const owner = orgIndex === 1 ? orgUsers[1] : orgUsers[0]
+    const admins = orgIndex === 1 ? orgUsers.slice(2, 4) : orgUsers.slice(1, 3)
+    const members = orgIndex === 1 ? [users[0], orgUsers[4]] : orgUsers.slice(3)
+
+    if (owner) {
       memberships.push(
-        createMembership({
-          user_id: orgUsers[0].id,
-          organization_id: org.id,
-          role: 'owner',
-        })
+        createMembership({ user_id: owner.id, organization_id: org.id, role: 'owner' })
       )
     }
 
-    // Next 2 are admins
-    orgUsers.slice(1, 3).forEach((user) => {
+    admins.forEach((user) => {
       memberships.push(
         createMembership({
           user_id: user.id,
@@ -45,16 +44,17 @@ function generateDataset() {
       )
     })
 
-    // Rest are members
-    orgUsers.slice(3).forEach((user) => {
-      memberships.push(
-        createMembership({
-          user_id: user.id,
-          organization_id: org.id,
-          role: 'member',
-        })
-      )
-    })
+    members
+      .filter((user): user is User => user !== undefined)
+      .forEach((user) => {
+        memberships.push(
+          createMembership({
+            user_id: user.id,
+            organization_id: org.id,
+            role: 'member',
+          })
+        )
+      })
   })
 
   // Update users with their organization info

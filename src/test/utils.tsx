@@ -29,6 +29,16 @@ export function createTestQueryClient(): QueryClient {
   })
 }
 
+/** Retain inactive queries so mutation cache assertions can inspect them. */
+export function createRetainedQueryClient(): QueryClient {
+  return new QueryClient({
+    defaultOptions: {
+      queries: { gcTime: Infinity, retry: false },
+      mutations: { retry: false },
+    },
+  })
+}
+
 interface WrapperOptions {
   queryClient?: QueryClient
   routerProps?: MemoryRouterProps
@@ -43,14 +53,12 @@ export function createWrapper(options: WrapperOptions = {}) {
   const { queryClient = createTestQueryClient(), routerProps, withAuth = true } = options
 
   return function Wrapper({ children }: { children: ReactNode }): ReactElement {
-    const content = (
+    const routedContent = <MemoryRouter {...(routerProps ?? {})}>{children}</MemoryRouter>
+    return (
       <QueryClientProvider client={queryClient}>
-        <MemoryRouter {...(routerProps ?? {})}>{children}</MemoryRouter>
+        {withAuth ? <AuthProvider>{routedContent}</AuthProvider> : routedContent}
       </QueryClientProvider>
     )
-
-    // Wrap in AuthProvider for tests that need auth
-    return withAuth ? <AuthProvider>{content}</AuthProvider> : content
   }
 }
 

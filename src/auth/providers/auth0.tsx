@@ -1,5 +1,6 @@
 // Exports only non-component functions (createAuth0Provider, resetAuth0); the wrapper and bridge components are module-private.
 import { useEffect, useState } from 'react'
+import { assertSameActor } from '../sessionRevision'
 import type { AuthProviderImplementation, AuthState, AuthUser } from '../types'
 import { createExternalAuthStore } from './createExternalStore'
 
@@ -17,7 +18,7 @@ interface Auth0Context {
   user?: Auth0User
   error?: Error
   loginWithRedirect: () => Promise<void>
-  logout: (options?: { logoutParams?: { returnTo?: string } }) => void
+  logout: (options?: { logoutParams?: { returnTo?: string } }) => void | Promise<void>
 }
 
 interface Auth0ProviderProps {
@@ -134,9 +135,11 @@ export function createAuth0Provider(): AuthProviderImplementation {
     }
   }
 
-  const logout = (): void => {
+  const logout = async (expectedActorId?: string): Promise<void> => {
+    assertSameActor(expectedActorId, auth0Context?.user?.sub)
     if (auth0Context) {
-      auth0Context.logout({
+      // Redirects away. A failure surfaces as a rejection or the SDK's error state.
+      await auth0Context.logout({
         logoutParams: { returnTo: window.location.origin },
       })
     } else {
@@ -145,6 +148,13 @@ export function createAuth0Provider(): AuthProviderImplementation {
       const returnTo = encodeURIComponent(window.location.origin)
       window.location.href = `https://${config.domain}/v2/logout?client_id=${config.clientId}&returnTo=${returnTo}`
     }
+  }
+
+  const readActorId = async (): Promise<string | null> => {
+    const context = auth0Context
+    const state = store.getSnapshot()
+    if (!context || context.isLoading || !context.isAuthenticated || !context.user?.sub) return null
+    return !state.isLoading && state.user?.id === context.user.sub ? context.user.sub : null
   }
 
   // Create wrapper component that provides Auth0 context
@@ -180,6 +190,7 @@ export function createAuth0Provider(): AuthProviderImplementation {
     useAuthState,
     login,
     logout,
+    readActorId,
     wrapper: Auth0Wrapper,
   }
 }

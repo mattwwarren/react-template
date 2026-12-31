@@ -3,6 +3,7 @@ import { lazy, Suspense, useEffect, useMemo } from 'react'
 import { BrowserRouter, Outlet, Route, Routes } from 'react-router-dom'
 import { AuthProvider } from '@/auth'
 import { isLocalOryMode, isLocalOryRegistrationEnabled } from '@/auth/oryConfig'
+import { followSelectionAcrossTabs } from '@/auth/reloadGuard'
 import { Layout } from '@/components/layout'
 import { ErrorBoundary, LoadingSpinner } from '@/components/shared'
 import { Toaster } from '@/components/ui/sonner'
@@ -44,16 +45,7 @@ function App(): React.ReactElement {
   )
 
   // Cross-tab organization sync - reload page when org changes in another tab
-  useEffect(() => {
-    function handleStorageChange(e: StorageEvent) {
-      if (e.key === 'selectedOrganizationId' && e.newValue !== e.oldValue) {
-        window.location.reload()
-      }
-    }
-
-    window.addEventListener('storage', handleStorageChange)
-    return () => window.removeEventListener('storage', handleStorageChange)
-  }, [])
+  useEffect(() => followSelectionAcrossTabs(() => window.location.reload()), [])
 
   return (
     <ErrorBoundary>

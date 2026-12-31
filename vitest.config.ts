@@ -27,6 +27,7 @@ if (
   optionalAuthSdkIds.add('@ory/client-fetch')
   realOrySdkSuites.push(
     'src/auth/__tests__/ory{Activation,ActivationRedaction,Form,Sdk}.test.ts',
+    'src/auth/providers/__tests__/ory-actor-uncached.test.ts',
     'src/features/auth/__tests__/Ory*.test.tsx'
   )
 }

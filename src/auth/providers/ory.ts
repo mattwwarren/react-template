@@ -1,6 +1,9 @@
 import type { FrontendApi, Session } from '@ory/client-fetch'
 import { clearSelectedOrganization } from '@/lib/organization'
 import { getOryConfig, isLocalOryMode, OryConfigError } from '../oryConfig'
+import { createUncachedOryClient } from '../oryUncachedClient'
+import { assertSameActor, SessionActorChangedError } from '../sessionRevision'
+import { SIGN_OUT_FAILED } from '../signOutAttempt'
 import type { AuthProviderImplementation, AuthState } from '../types'
 import { createExternalAuthStore } from './createExternalStore'
 
@@ -127,27 +130,77 @@ async function login(): Promise<void> {
   window.location.href = `${config.sdkUrl}/self-service/login/browser?return_to=${returnTo}`
 }
 
-async function logout(): Promise<void> {
+/** The live session's identity, or null when there is no session left to sign out. */
+async function liveSession(client: FrontendApi): Promise<Session | null> {
+  try {
+    return await client.toSession()
+  } catch (error) {
+    if (responseStatus(error) === 401) return null
+    throw error
+  }
+}
+
+class SignOutIncompleteError extends Error {
+  constructor() {
+    super(SIGN_OUT_FAILED)
+    this.name = 'SignOutIncompleteError'
+  }
+}
+
+async function logout(expectedActorId?: string): Promise<void> {
+  assertSameActor(expectedActorId, store.getSnapshot().user?.id)
+  const actorBeforeLogout = store.getSnapshot().user?.id
   const generation = ++sessionGeneration
-  store.setState({ user: null, isLoading: true, error: null })
-  clearSelectedOrganization()
+  store.setState({ isLoading: true, error: null })
+  if (!expectedActorId) clearSelectedOrganization()
 
   try {
     const client = await createOryClient()
     if (generation !== sessionGeneration) return
     if (!client) {
-      store.setState({ user: null, isLoading: false, error: 'Sign out could not be completed.' })
+      // createOryClient already logged why.
+      store.setState({
+        ...(expectedActorId ? {} : { user: null }),
+        isLoading: false,
+        error: SIGN_OUT_FAILED,
+      })
+      if (expectedActorId) throw new SignOutIncompleteError()
       return
+    }
+    if (expectedActorId) {
+      const session = await liveSession(client)
+      if (generation !== sessionGeneration) return
+      if (session) {
+        const identityId = session.identity?.id
+        if (identityId && identityId !== expectedActorId) {
+          store.setState({ user: userFromSession(session), isLoading: false })
+          throw new SessionActorChangedError()
+        }
+      }
+      clearSelectedOrganization()
+      if (!session) {
+        store.setState({ user: null, isLoading: false, error: null })
+        return
+      }
     }
 
     const { logout_url } = await client.createBrowserLogoutFlow()
     if (generation !== sessionGeneration) return
     store.setState({ user: null, isLoading: false, error: null })
     window.location.href = logout_url
-  } catch {
+  } catch (error) {
+    if (error instanceof SessionActorChangedError || error instanceof SignOutIncompleteError) {
+      throw error
+    }
     if (generation !== sessionGeneration) return
     console.error('Ory logout failed')
-    store.setState({ user: null, isLoading: false, error: 'Sign out could not be completed.' })
+    store.setState({
+      // A guarded sign-out keeps the confirmed user so the retry stays guarded.
+      ...(expectedActorId && actorBeforeLogout ? {} : { user: null }),
+      isLoading: false,
+      error: SIGN_OUT_FAILED,
+    })
+    if (expectedActorId) throw new SignOutIncompleteError()
   }
 }
 
@@ -178,10 +231,25 @@ export function createOryProvider(): AuthProviderImplementation {
     }
   }
 
+  const readActorId = async (): Promise<string | null> => {
+    const before = store.getSnapshot()
+    if (before.isLoading || !before.user) return null
+
+    const session = await (await createUncachedOryClient()).toSession()
+    const verifiedUser = userFromSession(session)
+    const after = store.getSnapshot()
+    return verifiedUser?.id === before.user.id &&
+      !after.isLoading &&
+      after.user?.id === before.user.id
+      ? before.user.id
+      : null
+  }
+
   return {
     useAuthState,
     login,
     logout,
+    readActorId,
   }
 }
 

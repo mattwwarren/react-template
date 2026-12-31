@@ -10,6 +10,7 @@ export function createOrganization(overrides?: Partial<Organization>): Organizat
     updated_at: createdAt,
     users: [],
     enabled: true,
+    caller_role: null,
     ...overrides,
   }
   return organization
