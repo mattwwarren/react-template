@@ -6,10 +6,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AuthContext } from '@/auth/AuthContext'
 import { createMockProvider, resetMockAuth } from '@/auth/providers/mock'
 import { writeSignOutAttempt } from '@/auth/signOutAttempt'
+import type { AuthContextValue } from '@/auth/types'
 import { clearSelectedOrganization } from '@/lib/organization'
 import { apiUrl } from '@/mocks/handlers/utils'
 import { server } from '@/test/setup'
 import {
+  advanceSessionFromAnotherTab,
+  CONSENT_DISCARDED,
+  expectShown,
   holdDisablePost,
   holdDiscovery,
   loneOrganization,
@@ -23,33 +27,55 @@ import { OrganizationPicker } from '../OrganizationPicker'
 type User = ReturnType<typeof userEvent.setup>
 
 const EXPLANATION = 'Assign another enabled owner first.'
+const REPLACED =
+  'The confirmed account was disabled. A different account is signed in now, so it was not signed out.'
 const refusal = () => HttpResponse.json({ detail: EXPLANATION }, { status: 409 })
 const CLOSERS: Array<[string, (user: User) => Promise<void>]> = [
   ['Cancel', (user) => user.click(screen.getByRole('button', { name: 'Cancel' }))],
   ['Escape', (user) => user.keyboard('{Escape}')],
 ]
 
-function renderPicker(onSelect: (id: string) => void) {
-  return renderWithProviders(
+function renderPicker(onSelect: (id: string) => void, auth?: AuthContextValue) {
+  const routes = (
     <Routes>
       <Route path="/" element={<OrganizationPicker onSelect={onSelect} />} />
       <Route path="/login" element={<p>Signed out</p>} />
     </Routes>
   )
+  if (!auth) return renderWithProviders(routes)
+  return renderWithProviders(<AuthContext.Provider value={auth}>{routes}</AuthContext.Provider>, {
+    withAuth: false,
+  })
 }
 
 /** Open the confirmation on the loading picker, before the lone organization arrives. */
-async function openWhileLoading(user: User) {
+async function openWhileLoading(user: User, auth?: AuthContextValue) {
   const organization = loneOrganization()
   const releaseDiscovery = holdDiscovery([organization])
   const onSelect = vi.fn()
-  const view = renderPicker(onSelect)
+  const view = renderPicker(onSelect, auth)
   await openAccountConfirmation(user)
   const settleDiscovery = async () => {
     await act(async () => releaseDiscovery())
     await screen.findByText(`Selecting ${organization.name}...`)
   }
-  return { id: organization.id, onSelect, view, settleDiscovery }
+  return { id: organization.id, name: organization.name, onSelect, view, settleDiscovery }
+}
+
+/** The account message is on screen, nothing is selected, and dismissing it selects. */
+async function expectSelectionAfterDismissal(
+  user: User,
+  message: string,
+  { id, name, onSelect }: { id: string; name: string; onSelect: ReturnType<typeof vi.fn> }
+) {
+  expect(await screen.findByText(`Dismiss the account message to continue to ${name}.`))
+  await waitFor(() => expectShown(message))
+  expect(screen.queryByText(`Selecting ${name}...`)).not.toBeInTheDocument()
+  expect(onSelect).not.toHaveBeenCalled()
+
+  await user.click(screen.getByRole('button', { name: 'Dismiss' }))
+
+  await waitFor(() => expect(onSelect).toHaveBeenCalledExactlyOnceWith(id))
 }
 
 async function confirm(user: User) {
@@ -153,15 +179,39 @@ describe('OrganizationPicker auto-selection during self-disable', () => {
     expect(onSelect).not.toHaveBeenCalled()
   })
 
-  it('selects once a session change discards the confirmation', async () => {
+  it('keeps the discarded-consent message after the session changes', async () => {
     const user = userEvent.setup()
-    const { id, onSelect, settleDiscovery } = await openWhileLoading(user)
-    await settleDiscovery()
-    expect(onSelect).not.toHaveBeenCalled()
+    const picker = await openWhileLoading(user)
+    await picker.settleDiscovery()
+
+    act(() => advanceSessionFromAnotherTab())
+
+    await expectSelectionAfterDismissal(user, CONSENT_DISCARDED, picker)
+  })
+
+  it('keeps the message when the account cannot be verified on confirm', async () => {
+    const user = userEvent.setup()
+    const readActorId = () => Promise.reject(new Error('whoami failed'))
+    const picker = await openWhileLoading(user, signedInAuth({ readActorId }))
+    await picker.settleDiscovery()
+
+    await confirm(user)
+
+    await expectSelectionAfterDismissal(user, CONSENT_DISCARDED, picker)
+  })
+
+  it('says the confirmed account was disabled before selecting for its replacement', async () => {
+    const user = userEvent.setup()
+    const held = holdDisablePost()
+    const picker = await openWhileLoading(user)
+    await confirm(user)
+    await waitFor(() => expect(held.posts()).toBe(1))
+    await picker.settleDiscovery()
 
     act(() => replaceSessionFromAnotherTab('replacement-actor'))
+    await act(async () => held.release())
 
-    await waitFor(() => expect(onSelect).toHaveBeenCalledExactlyOnceWith(id))
+    await expectSelectionAfterDismissal(user, REPLACED, picker)
   })
 
   it('does not hold the next picker after an open confirmation is unmounted', async () => {
@@ -176,20 +226,20 @@ describe('OrganizationPicker auto-selection during self-disable', () => {
     await waitFor(() => expect(onSelect).toHaveBeenCalledExactlyOnceWith(id))
   })
 
-  it('holds for an unanswered request after its menu is gone, until it is refused', async () => {
+  it('holds for an unanswered request after its menu is gone, and keeps its refusal', async () => {
     const user = userEvent.setup()
     const held = holdDisablePost(refusal)
-    const { id, view, settleDiscovery } = await openWhileLoading(user)
+    const picker = await openWhileLoading(user)
     await confirm(user)
     await waitFor(() => expect(held.posts()).toBe(1))
-    view.unmount()
+    picker.view.unmount()
 
     const onSelect = vi.fn()
     renderPicker(onSelect)
-    await settleDiscovery()
+    await picker.settleDiscovery()
     expect(onSelect).not.toHaveBeenCalled()
     await act(async () => held.release())
 
-    await waitFor(() => expect(onSelect).toHaveBeenCalledExactlyOnceWith(id))
+    await expectSelectionAfterDismissal(user, EXPLANATION, { ...picker, onSelect })
   })
 })

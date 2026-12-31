@@ -77,6 +77,12 @@ export function replaceSessionFromAnotherTab(id: string): void {
   window.dispatchEvent(new StorageEvent('storage', { key: 'mock_auth_user' }))
 }
 
+/** The session moves on in another tab while the signed-in account stays the same. */
+export function advanceSessionFromAnotherTab(): void {
+  localStorage.setItem('auth_session_revision', 'in:elsewhere')
+  window.dispatchEvent(new StorageEvent('storage', { key: 'auth_session_revision' }))
+}
+
 export const DEV_USER = {
   id: '00000000-0000-0000-0000-000000000000',
   email: 'dev@example.com',

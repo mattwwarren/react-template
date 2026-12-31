@@ -1,6 +1,12 @@
 import type { Page } from '@playwright/test'
 import { capture, setTheme } from './support/capture'
 import { failRequestsAfterReload, settleRequest } from './support/failing-requests'
+import {
+  openConfirmation,
+  openLoadingPicker,
+  openLoneOrganizationPicker,
+  readDiscovery,
+} from './support/picker'
 import { expect, test } from './utils/fixtures'
 
 // Acceptance criteria, for the account confirmation opened while organizations load:
@@ -12,43 +18,6 @@ import { expect, test } from './utils/fixtures'
 const DISCARDED =
   'Your session changed or could not be verified. Check which account is signed in and confirm again.'
 const EXPLANATION = 'Assign another enabled owner first.'
-
-interface Discovery {
-  items: Array<{ enabled: boolean }>
-  page: number
-  size: number
-  total: number
-  pages: number
-}
-
-async function readDiscovery(page: Page): Promise<Discovery> {
-  return page.evaluate(async () => (await fetch('/api/organizations?page=1&size=100')).json())
-}
-
-/** Reload into the post-login picker with its organization read held. */
-async function openLoadingPicker(page: Page, body?: Discovery): Promise<void> {
-  await page.evaluate(() => {
-    localStorage.removeItem('selectedOrganizationId')
-    history.replaceState({}, '', '/auth/callback?aal=aal1')
-  })
-  // `body` answers the held read in place of the mock backend; status and detail then describe it.
-  await failRequestsAfterReload(page, {
-    method: 'GET',
-    path: '/api/organizations',
-    query: 'size=100',
-    status: body ? 200 : 503,
-    detail: 'Unused',
-    held: true,
-    ...(body ? { body } : {}),
-  })
-  await expect(page.getByText('Loading organizations...')).toBeVisible()
-}
-
-async function openConfirmation(page: Page): Promise<void> {
-  await page.getByRole('button', { name: /Account menu/ }).press('Enter')
-  await page.getByRole('menuitem', { name: 'Disable my account' }).press('Enter')
-  await expect(page.getByRole('alertdialog')).toBeVisible()
-}
 
 test('an account with no organizations keeps focus on the welcome title', async ({ page }) => {
   const discovery = await readDiscovery(page)
@@ -64,13 +33,6 @@ test('an account with no organizations keeps focus on the welcome title', async 
   await setTheme(page, true)
   await capture(page, 'picker-welcome-focus-dark', { dark: true })
 })
-
-/** Reload into the loading picker with one enabled organization still to arrive. */
-async function openLoneOrganizationPicker(page: Page): Promise<void> {
-  const discovery = await readDiscovery(page)
-  const items = discovery.items.filter((item) => item.enabled).slice(0, 1)
-  await openLoadingPicker(page, { ...discovery, items, total: 1, pages: 1 })
-}
 
 /** Deliver the held organization and see the picker wait for the confirmation. */
 async function expectSelectionHeld(page: Page): Promise<void> {

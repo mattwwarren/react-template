@@ -1,7 +1,7 @@
-import { type Ref, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { type Ref, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '@/auth'
-import { readIsConsentHeld, subscribeConsentHold } from '@/auth/consentHold'
+import { useIsDisableInProgress, useIsDisableUnsettled } from '@/auth/reloadGuard'
 import { LoadingSpinner, UserMenu } from '@/components/shared'
 import { handOffAccountFocus } from '@/components/shared/accountFocus'
 import { RetryButton } from '@/components/shared/RetryButton'
@@ -37,11 +37,20 @@ interface OrganizationPickerProps {
 const FOCUS_TARGET = 'rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring'
 
 // Centralized loading component (review fix #7)
-function CenteredLoading({ message, ref }: { message?: string; ref?: Ref<HTMLDivElement> }) {
+function CenteredLoading({
+  message,
+  ref,
+  isWaiting = false,
+}: {
+  message?: string
+  ref?: Ref<HTMLDivElement>
+  /** Nothing is loading: the person has something to do first. */
+  isWaiting?: boolean
+}) {
   return (
     <div className="flex min-h-screen items-center justify-center">
       <div ref={ref} tabIndex={-1} className={cn('text-center', FOCUS_TARGET)}>
-        <LoadingSpinner />
+        {!isWaiting && <LoadingSpinner />}
         {message && <p className="mt-4 text-sm text-muted-foreground">{message}</p>}
       </div>
     </div>
@@ -77,11 +86,8 @@ export function OrganizationPicker({
   const auth = useAuth()
   const navigate = useNavigate()
   const autoSelectedRef = useRef(false)
-  const isConsentHeld = useSyncExternalStore(
-    subscribeConsentHold,
-    readIsConsentHeld,
-    readIsConsentHeld
-  )
+  const isDisableInProgress = useIsDisableInProgress()
+  const isDisableUnsettled = useIsDisableUnsettled()
   const wasAuthenticatedRef = useRef(false)
   const [selectedOrgId, setSelectedOrgId] = useState<string>('')
   const discovery = useOrganizationDiscovery()
@@ -110,13 +116,13 @@ export function OrganizationPicker({
     const firstOrg = organizations?.[0]
     if (firstOrg?.enabled && organizations?.length === 1 && !autoSelectedRef.current) {
       // Selecting reloads the page, which would lose an account confirmation or its outcome.
-      if (isConsentHeld) return
+      if (isDisableUnsettled) return
       autoSelectedRef.current = true
       // Selecting leaves this page: the header's account control takes over any focus held here.
       if (document.activeElement !== document.body) handOffAccountFocus()
       onSelect(firstOrg.id)
     }
-  }, [organizations, onSelect, isConsentHeld])
+  }, [organizations, onSelect, isDisableUnsettled])
 
   // Checked first: while a retry runs, the query is back to pending and must not replace this.
   if (retry.isRetrying || isError) {
@@ -142,10 +148,21 @@ export function OrganizationPicker({
   }
 
   if (organizations.length === 1 && organizations[0]?.enabled) {
+    const { name } = organizations[0]
+    // Only an unread message is left: nothing loads until it is dismissed.
+    const isAwaitingDismissal = isDisableUnsettled && !isDisableInProgress
     return (
       <>
         <AccountControl lostFocusRef={lostAccountFocusRef} />
-        <CenteredLoading ref={targetRef} message={`Selecting ${organizations[0].name}...`} />
+        <CenteredLoading
+          ref={targetRef}
+          isWaiting={isAwaitingDismissal}
+          message={
+            isAwaitingDismissal
+              ? `Dismiss the account message to continue to ${name}.`
+              : `Selecting ${name}...`
+          }
+        />
       </>
     )
   }
