@@ -1,0 +1,103 @@
+import { useQueryClient } from '@tanstack/react-query'
+import { useEffect, useRef, useState } from 'react'
+import type { components } from '@/api/generated/types'
+import { useSocket } from './useSocket'
+
+type TaskStatusEvent = components['schemas']['TaskStatusEvent']
+type TaskProgressEvent = components['schemas']['TaskProgressEvent']
+type TaskCompletedEvent = components['schemas']['TaskCompletedEvent']
+type TaskFailedEvent = components['schemas']['TaskFailedEvent']
+
+type TaskEvent = TaskStatusEvent | TaskProgressEvent | TaskCompletedEvent | TaskFailedEvent
+
+interface UseTaskEventsOptions {
+  /** Filter events to a specific task. */
+  taskId?: string
+  /** Called on any task_status_changed event. */
+  onStatusChange?: (event: TaskStatusEvent) => void
+  /** Called on task_progress events. */
+  onProgress?: (event: TaskProgressEvent) => void
+  /** Called on task_completed events. */
+  onCompleted?: (event: TaskCompletedEvent) => void
+  /** Called on task_failed events. */
+  onFailed?: (event: TaskFailedEvent) => void
+}
+
+interface UseTaskEventsReturn {
+  lastEvent: TaskEvent | null
+  isConnected: boolean
+}
+
+export function useTaskEvents(options: UseTaskEventsOptions = {}): UseTaskEventsReturn {
+  const socket = useSocket()
+  const queryClient = useQueryClient()
+  const [lastEvent, setLastEvent] = useState<TaskEvent | null>(null)
+  const [isConnected, setIsConnected] = useState(false)
+  const optionsRef = useRef(options)
+
+  useEffect(() => {
+    optionsRef.current = options
+  }, [options])
+
+  useEffect(() => {
+    if (!socket) {
+      setIsConnected(false)
+      return
+    }
+
+    const onConnect = () => setIsConnected(true)
+    const onDisconnect = () => setIsConnected(false)
+
+    const matchesTask = (event: TaskEvent) =>
+      !optionsRef.current.taskId || event.task_id === optionsRef.current.taskId
+
+    const onStatusChanged = (data: TaskStatusEvent) => {
+      if (!matchesTask(data)) return
+      setLastEvent(data)
+      optionsRef.current.onStatusChange?.(data)
+      // Invalidate task queries so lists/details refresh
+      void queryClient.invalidateQueries({ queryKey: ['tasks'] })
+    }
+
+    const onProgress = (data: TaskProgressEvent) => {
+      if (!matchesTask(data)) return
+      setLastEvent(data)
+      optionsRef.current.onProgress?.(data)
+    }
+
+    const onCompleted = (data: TaskCompletedEvent) => {
+      if (!matchesTask(data)) return
+      setLastEvent(data)
+      optionsRef.current.onCompleted?.(data)
+      void queryClient.invalidateQueries({ queryKey: ['tasks'] })
+    }
+
+    const onFailed = (data: TaskFailedEvent) => {
+      if (!matchesTask(data)) return
+      setLastEvent(data)
+      optionsRef.current.onFailed?.(data)
+      void queryClient.invalidateQueries({ queryKey: ['tasks'] })
+    }
+
+    socket.on('connect', onConnect)
+    socket.on('disconnect', onDisconnect)
+    socket.on('task_status_changed', onStatusChanged)
+    socket.on('task_progress', onProgress)
+    socket.on('task_completed', onCompleted)
+    socket.on('task_failed', onFailed)
+
+    // Set initial state
+    setIsConnected(socket.connected)
+
+    return () => {
+      socket.off('connect', onConnect)
+      socket.off('disconnect', onDisconnect)
+      socket.off('task_status_changed', onStatusChanged)
+      socket.off('task_progress', onProgress)
+      socket.off('task_completed', onCompleted)
+      socket.off('task_failed', onFailed)
+    }
+  }, [socket, queryClient])
+
+  return { lastEvent, isConnected }
+}

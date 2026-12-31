@@ -1,0 +1,180 @@
+_min_copier_version: "9.0.0"
+_templates_suffix: ".jinja"
+_envops:
+  keep_trailing_newline: true
+_subdirectory: "."
+_exclude:
+  - ".github/workflows/validate-template.yml"
+  - ".github/workflows/publish-template.yml"
+  - "copier.yaml"
+  - "_post_copy.py"
+  - ".claude/commands/ship-it.md"
+  - "TEMPLATE-TESTING.md"
+  - "**/TEMPLATE-TESTING.md"
+  - "template-testing.md"
+  - "**/template-testing.md"
+  - "BRANCH-PROTECTION.md"
+  - "branch-protection.md"
+  - "**/branch-protection.md"
+  - "**/branch_protection.md"
+  - "branch-protection-notes.md"
+  - "**/branch-protection-notes.md"
+  - "**/branch_protection_notes.md"
+  - ".claude/project-config.yaml"
+  - "scripts/templatize.sh"
+  - "scripts/templatize-profiles.sh"
+  - "scripts/templatize-deployment.sh"
+  - "scripts/templatize-markdown.sh"
+  - "scripts/templatize-verify.sh"
+  - "scripts/test/copier-update-profiles.sh"
+  - "scripts/test/copier-answers.py"
+  - "scripts/test/copier-update.sh"
+  - "scripts/test/template-output.mjs"
+  - "scripts/test/template-output-startup.mjs"
+  - "scripts/test/template-boot/**"
+  - "scripts/test/ci-local.test.mjs"
+  - "scripts/test/ci-local-fixture.mjs"
+  - "tests/test_tasks.py"
+  - ".cw"
+  - ".cw/**"
+  - ".templatized"
+  - ".templatized/**"
+  - ".claude/cw-context.json*"
+  - ".claude/review-verdict.*"
+  - ".claude/prep-pr-state.json*"
+  - ".agents"
+  - ".aws"
+  - ".codex"
+  - ".git"
+  - ".git/**"
+  - ".*_cache"
+  - "__pycache__"
+  - "**/__pycache__/**"
+  - "node_modules"
+  - "node_modules/**"
+  - "dist"
+  - "dist/**"
+  - "playwright-report"
+  - "playwright-report/**"
+  - "test-results"
+  - "test-results/**"
+  - "package-lock.json"
+
+project_name:
+  type: str
+  help: "Project name (e.g., 'User Dashboard')"
+  # Source-only: the runnable checkout is not a Copier source, so this validator
+  # rejects before anything is written. scripts/templatize.sh replaces it.
+  validator: "This checkout is the runnable React app. Generate from the published template with --vcs-ref copier, or run ./scripts/templatize.sh and use .templatized/ as the Copier source."
+
+project_slug:
+  type: str
+  help: "Package name (auto-generated, lowercase with hyphens)"
+  default: "{{ project_name | lower | replace(' ', '-') | replace('_', '-') }}"
+  validator: "{% if not (project_slug | lower | list | select('in', 'abcdefghijklmnopqrstuvwxyz0123456789') | list) %}Slug must contain at least one ASCII letter or number{% endif %}"
+
+profile:
+  type: str
+  help: "Choose a project profile. demo includes a protected example app with sign-in, seeded API mocks, realtime, Docker and DevSpace. minimal includes a public home page and development tools without authentication, demo features or deployment files."
+  default: demo
+  choices:
+    - demo
+    - minimal
+  validator: >-
+    {% if profile not in ['demo', 'minimal'] %}Choose demo or minimal.
+    {% elif _copier_conf.data.get('port') is not none and (_copier_conf.data.get('port') | int < 1024 or _copier_conf.data.get('port') | int > 65535) %}Port must be 1024-65535
+    {% elif profile == 'minimal' and _copier_conf.data.get('auth_provider') not in [none, 'mock'] %}auth_provider is only supported by the demo profile
+    {% endif %}
+
+description:
+  type: str
+  help: "Brief project description"
+  default: "A React frontend application"
+
+port:
+  type: int
+  help: "Development server port"
+  default: 5173
+  validator: "{% if port < 1024 or port > 65535 %}Port must be 1024-65535{% endif %}"
+
+api_url:
+  type: str
+  help: "Backend API URL for development"
+  default: "http://localhost:8000"
+
+auth_provider:
+  type: str
+  help: "Choose the development sign-in provider for the protected demo. mock provides local sign-in. ory, auth0, keycloak and cognito require their SDK and public configuration for live sign-in. Configure production authentication separately."
+  default: mock
+  choices:
+    - mock
+    - ory
+    - auth0
+    - keycloak
+    - cognito
+  when: "{{ profile == 'demo' }}"
+
+ory_hosted_ui:
+  type: bool
+  help: "Use Ory's hosted login UI? Turn off to use local sign-in and invitation activation. Public signup is available only when you enable local registration."
+  default: true
+  when: "{{ profile == 'demo' and auth_provider == 'ory' }}"
+
+ory_registration_enabled:
+  type: bool
+  help: "Enable public registration in local Ory deployments? New local Ory deployments default to invitation-only."
+  default: false
+  when: "{{ profile == 'demo' and auth_provider == 'ory' and not ory_hosted_ui }}"
+
+use_mocks:
+  type: bool
+  help: "Start MSW automatically with npm run dev? Both profiles include MSW. demo includes seeded API handlers and minimal starts with no handlers. npm run dev:mock always starts MSW."
+  default: true
+
+_tasks:
+  - ["python3", "{{ _copier_conf.src_path }}/_post_copy.py", "{{ project_name }}"]
+
+_message_after_copy: |
+  {% if profile == 'demo' %}
+  Project {{ project_name }} generated successfully!
+
+  Demo profile
+    1. cd "{{ _copier_conf.dst_path }}"
+    2. Run npm install if setup did not install dependencies.
+    3. Run npm run dev.
+    4. Open http://localhost:{{ port }} and sign in to the protected demo.
+
+  Development sign-in provider: {{ auth_provider }}
+  {% if auth_provider == 'mock' %}Use the local mock sign-in form.
+  {% elif auth_provider == 'ory' %}For live sign-in, set the ory public configuration as described in CONFIGURATION-GUIDE.md; its SDK is already installed. {{ "Sign-in uses Ory's hosted UI." if ory_hosted_ui else 'Sign-in and invitation activation use local screens. Public signup is available only when local registration is enabled.' }} Configure production authentication separately.
+  {% else %}For live sign-in, install the {{ auth_provider }} SDK and set its public configuration as described in CONFIGURATION-GUIDE.md. Configure production authentication separately.
+  {% endif %}MSW on npm run dev: {{ 'on' if use_mocks else 'off' }}
+  Development API URL: {{ api_url }}
+  Run npm run dev:mock to start MSW with seeded demo handlers.
+  Run VITE_USE_MOCKS=false npm run dev to use the configured backend.
+  {% else %}
+  Project {{ project_name }} generated successfully!
+
+  Minimal profile
+    1. cd "{{ _copier_conf.dst_path }}"
+    2. Run npm install if setup did not install dependencies.
+    3. Run npm run dev.
+    4. Open http://localhost:{{ port }} to see your public home page.
+
+  The home page requires no sign-in or backend.
+  MSW on npm run dev: {{ 'on' if use_mocks else 'off' }}
+  MSW starts with no API handlers. Add handlers in src/mocks/handlers/ as needed.
+  Development API URL: {{ api_url }}
+  Run npm run dev:mock to start MSW explicitly.
+  Run VITE_USE_MOCKS=false npm run dev to start without MSW.
+  {% endif %}
+
+  Build and type generation use the bundled API snapshot and need no backend:
+    npm run build
+    npm run check:types
+    npm run generate:types
+    npm test
+
+  For a local backend export, set the same OPENAPI_FILE for generation and checking:
+    OPENAPI_FILE=../specs/openapi.json npm run generate:types
+    OPENAPI_FILE=../specs/openapi.json npm run check:types

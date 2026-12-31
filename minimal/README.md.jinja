@@ -1,0 +1,35 @@
+# {{ project_name }}
+
+Minimal React project generated from the React template.
+
+## Quick Start
+
+```bash
+npm install
+npm run dev
+```
+
+Open `http://localhost:{{ port }}`. The public home page needs no sign-in or backend.
+
+MSW starts with no handlers when `use_mocks` is enabled. Add handlers under
+`src/mocks/handlers/` as needed. Set `VITE_USE_MOCKS=false` to disable MSW for a run.
+Vite proxies `/api` to `{{ api_url }}` for future development API calls.
+
+## Development
+
+- `npm run dev` starts the public page on port `{{ port }}`.
+- `npm run dev:mock` explicitly starts MSW; no handlers ship in this profile.
+- `npm run build` and `npm run check:types` use the tracked API schema snapshot.
+- `npm test` runs unit tests, and `npm run test:e2e` runs the browser suite.
+- `CI=1 scripts/ci-local.sh` runs the full quality gate.
+
+Create generated API types from a local OpenAPI export with the same file for
+generation and checking:
+
+```bash
+OPENAPI_FILE=../specs/openapi.json npm run generate:types
+OPENAPI_FILE=../specs/openapi.json npm run check:types
+```
+
+See `TESTING_GUIDE.md` for the test and gate commands. This profile ships no
+authentication provider or deployment configuration.

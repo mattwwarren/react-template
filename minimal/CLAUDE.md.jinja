@@ -1,0 +1,59 @@
+# React Project Instructions
+
+React 19, TypeScript strict mode and Vite project.
+
+## Development Commands
+
+```bash
+npm install
+npm run dev          # Use the saved use_mocks default on port {{ port }}
+npm run dev:mock     # Explicitly start MSW
+npm test
+npm run test:e2e     # Ordinary deterministic mock-backed E2E
+npm run build
+npm run check:types
+```
+
+{% if profile == 'demo' %}The demo has protected auth, API CRUD, realtime, Docker and DevSpace. `auth_provider` selects development sign-in directly; `mock` is the default. Disabling MSW does not make protected routes public. External provider SDKs and public configuration are documented in `CONFIGURATION-GUIDE.md`; production auth is separate.
+{% else %}The minimal profile is a public home page with no auth, demo CRUD, socket or deployment modules. MSW has no handlers unless the project adds them. Keep project changes inside the retained app and shared harness.
+{% endif %}
+## Project Structure
+
+{% if profile == 'demo' %}```text
+src/api/          Generated API types, client and resource functions
+src/auth/         Auth context and provider implementations
+src/components/   shadcn/ui, layout and shared components
+src/features/     dashboard, users, organizations and documents
+src/hooks/        TanStack Query resource hooks
+src/mocks/        seeded factories and mutable MSW handlers
+src/realtime/     Socket.IO provider and task events
+tests/            Playwright E2E and integration checks
+```
+{% else %}```text
+src/api/generated/       Offline OpenAPI types
+src/components/ui/       shadcn/ui components
+src/components/shared/   ErrorBoundary
+src/lib/                 Shared utilities and pagination
+src/mocks/               Browser worker and empty handler list
+src/test/                Vitest setup and test environment
+tests/e2e/               Public home accessibility and reflow checks
+```
+{% endif %}
+## Code Patterns
+
+- Never hand-write generated API types. Use the bundled OpenAPI snapshot or the same explicit `OPENAPI_FILE` for generation and checking.
+- Use shadcn/ui and design tokens; do not add raw colors, one-off controls or suppression comments.
+- Use TanStack Query for server data in profiles that include data features.
+{% if profile == 'demo' %}- MSW is the shared mock system. Seed demo factories with `faker.seed(12345)` and keep browser and unit handler state resettable.
+{% else %}- MSW is the shared mock system. Add one handler module per resource and keep browser and unit handler state resettable.
+{% endif %}- Use strict TypeScript and preserve the existing compiler and coverage thresholds.
+{% if profile == 'demo' %}- Run `scripts/ci-local.sh` for the full gate. Ordinary Playwright runs use mock auth and `dev:mock`.
+{% else %}- Run `scripts/ci-local.sh` for the full gate. Ordinary Playwright runs use `dev:mock`.
+{% endif %}
+{% if profile == 'demo' %}Anchor every MSW handler path with `apiUrl('/…')` (from `src/mocks/handlers/utils`), which resolves against `API_BASE_URL`. Do not use a leading-wildcard `'*/…'` path: it also matches Vite module requests such as `/src/features/users/UsersPage.tsx`, and an unknown id then returns 404 where the lazy import needs the module.
+{% else %}Anchor every MSW handler path to the API base URL. Do not use a leading-wildcard `'*/…'` path: it also matches Vite module requests under `/src/`, and the handler then answers where a lazy import needs the module.
+{% endif %}
+## Interface Changes
+
+Before changing `src/`, read `ARCHITECTURE.md`, `UX-CONVENTIONS.md` and `docs/ux-baseline.md`. Follow `.claude/skills/ui-change/SKILL.md`, write the E2E flow first, read screenshots, and report what was and was not verified. Reviews use `.claude/agents/ux-reviewer.md` and its named accessibility, component and Tailwind specialists.
+

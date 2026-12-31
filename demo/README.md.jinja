@@ -1,0 +1,61 @@
+# {{ project_name }}
+
+React 19, TypeScript and Vite frontend for FastAPI backends.
+
+
+## Run the app
+
+```bash
+npm install
+npm run dev
+```
+
+`npm run dev` uses `VITE_USE_MOCKS` from the selected environment file. `npm run dev:mock` always starts seeded MSW handlers. To use a real API for one run, set `VITE_USE_MOCKS=false`; Vite proxies same-origin `/api` requests to `VITE_API_URL`.
+
+```bash
+VITE_USE_MOCKS=false npm run dev
+```
+
+See [CONFIGURATION-GUIDE.md](CONFIGURATION-GUIDE.md) for environment precedence, provider setup and production configuration.
+
+The repository includes a generated API type snapshot. `npm run build` works without a running backend or sibling checkout. `npm run check:types` verifies the snapshot against the bundled, backend-derived OpenAPI subset. `npm run generate:types` refreshes the snapshot from that specification.
+
+For a project using a local backend export, pass the same file to generation and verification:
+
+```bash
+OPENAPI_FILE=../specs/openapi.json npm run generate:types
+OPENAPI_FILE=../specs/openapi.json npm run check:types
+```
+
+
+## Project profile
+
+{% if profile == 'demo' %}This project uses the protected demo profile. It includes the dashboard, login and callback, user, organization, membership and document flows, realtime, seeded MSW handlers, Docker and DevSpace. Demo routes remain protected for every development provider and mock setting.
+{% else %}This project uses the minimal profile. It opens a public home page and retains React, TypeScript, Vite, the token system, shadcn/ui, the error boundary, query/router infrastructure, the development proxy, empty MSW support, offline type generation and the full quality harness. It does not include demo features, authentication or deployment files.
+{% endif %}
+{% if profile == 'demo' %}## Deployment
+
+The demo profile includes Docker and DevSpace. See [INSTANCES.md](INSTANCES.md) for deployment and template update guidance.
+
+Production Docker serves static assets through nginx on container port 8080 and keeps `/api` proxying configurable at runtime. Development containers use the selected `port` answer. DevSpace keeps the service port at 80 and uses the answer for local forwarding.
+
+The DevSpace `CLUSTER_NAME` and `NAMESPACE` defaults use the same DNS-safe project label. Set either environment variable to override the generated default.
+
+| Variable | Default | Purpose |
+|----------|---------|---------|
+| `CLUSTER_NAME` | `{{ project_slug | lower | replace("_", "-") | replace(".", "-") | select("in", "abcdefghijklmnopqrstuvwxyz0123456789-") | join | trim("-") | truncate(32, true, "", 0) | trim("-") }}` | Local k3d cluster name |
+| `NAMESPACE` | `{{ project_slug | lower | replace("_", "-") | replace(".", "-") | select("in", "abcdefghijklmnopqrstuvwxyz0123456789-") | join | trim("-") | truncate(32, true, "", 0) | trim("-") }}` | Kubernetes namespace |
+{% endif %}
+## Tests and quality gates
+
+```bash
+npm test
+npm run test:e2e
+npm run test:coverage
+CI=1 scripts/ci-local.sh
+```
+
+The E2E suite runs against `npm run dev:mock`.
+
+{% if profile == 'demo' %}It uses deterministic mock auth, independent of the selected development provider.
+{% endif %}
